@@ -17,7 +17,7 @@ data/mappings/
 data/runs/
 data/*.duckdb
 data/*.wal
-reports/
-exports/
+/reports/
+/exports/
 .env
 .DS_Store

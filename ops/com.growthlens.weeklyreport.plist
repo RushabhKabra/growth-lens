@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS launchd job: weekly report every Monday 07:00.
+     Copy to ~/Library/LaunchAgents/, then:
+     launchctl load ~/Library/LaunchAgents/com.growthlens.weeklyreport.plist -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.growthlens.weeklyreport</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/zsh</string><string>-lc</string><string>cd ~/growth-lens &amp;&amp; make report</string></array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/tmp/growthlens-report.log</string>
+  <key>StandardErrorPath</key><string>/tmp/growthlens-report.log</string>
+</dict>
+</plist>

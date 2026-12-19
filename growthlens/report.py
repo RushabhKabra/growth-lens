@@ -1,0 +1,305 @@
+"""Automated weekly report (feature I): PDF + Excel.
+
+Every number is computed here from the model. The written commentary is built
+from templates filled with those numbers. If an LLM is switched on, it may only
+rephrase: any number in its text that is not in the facts we gave it makes us
+throw the rephrasing away and keep the template text.
+
+Run:  python -m growthlens.report        (or `make report`, or POST /api/report)
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import datetime
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from . import analytics, config
+from .db import connect, q
+
+INK, MUTED, OURS, PL, OTHER = "#1f2a30", "#66737a", "#b4532a", "#2f6f8f", "#a9b4b9"
+
+
+def pct(x, d=1):
+    return "n/a" if x is None or pd.isna(x) else f"{x * 100:+.{d}f}%"
+
+
+def money(x):
+    return f"${x / 1e6:.2f}M" if abs(x) >= 1e6 else f"${x / 1e3:,.0f}K" if abs(x) >= 1e4 else f"${x:,.0f}"
+
+
+# ------------------------------------------------------------------ facts
+def promo_scorecard(weeks: int = 13) -> pd.DataFrame:
+    con = connect(read_only=True)
+    try:
+        combos = con.execute("SELECT DISTINCT brand, segment FROM dim_product WHERE is_ours").fetchall()
+        banners = [r[0] for r in con.execute("SELECT DISTINCT banner FROM dim_market").fetchall()]
+        lp = dict(((b, s), p) for b, s, p in con.execute(
+            "SELECT brand, segment, avg(list_price) FROM dim_product WHERE is_ours GROUP BY ALL").fetchall())
+        latest = con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]
+        rows = []
+        for brand, seg in combos:
+            for banner in banners:
+                s = q("promo_series", con, brand=brand, segment=seg, banner=banner)
+                if s.empty:
+                    continue
+                _, ev = analytics.promo_events(s, lp[(brand, seg)])
+                if ev.empty:
+                    continue
+                ev = ev[pd.to_datetime(ev.start) > pd.Timestamp(latest) - pd.Timedelta(weeks=weeks)]
+                for r in ev.itertuples():
+                    rows.append({"brand": brand, "segment": seg, "banner": banner, "start": r.start,
+                                 "weeks": r.weeks, "depth_pct": r.depth_pct, "lift_pct": r.lift_pct,
+                                 "incremental_units": r.incremental, "post_dip_pct": r.post_dip_pct,
+                                 "spend": r.spend, "roi": r.roi})
+    finally:
+        con.close()
+    return pd.DataFrame(rows)
+
+
+def build_facts() -> dict:
+    o = analytics.overview()
+    sh = analytics.share()
+    pr = analytics.pricing("Maple Hearth", "White Loaf")
+    sales_b = pd.DataFrame(analytics.sales("brand", "all")["by"])
+    banner = pd.DataFrame(analytics.sales("banner", "ours")["by"])
+    trend = pd.DataFrame(analytics.sales("brand", "ours")["trend"])
+    promos = promo_scorecard()
+    opp = pd.DataFrame(analytics.opportunities(5)["rows"])
+    qual = analytics.quality()
+    l4 = trend.tail(4)
+    return {
+        "overview": o,
+        "l4_dollars": float(l4.dollars.sum()), "l4_yoy": float(l4.dollars.sum() / l4.dollars_ya.sum() - 1),
+        "share_change": sh["change"], "who_took": sh["who_took_our_share"],
+        "elasticity": pr["elasticity"], "price_gaps": pr["gaps"],
+        "sales_by_brand": sales_b, "sales_by_banner": banner, "trend": trend,
+        "promos": promos, "opportunities": opp, "quality": qual,
+    }
+
+
+def insights(f: dict) -> list[str]:
+    o = f["overview"]
+    out = [
+        f"Week ending {o['latest_week']}: our sales were {money(o['latest_week_dollars'])}, "
+        f"{pct(o['latest_week_yoy'])} vs the same week last year. Latest 4 weeks: {money(f['l4_dollars'])}, "
+        f"{pct(f['l4_yoy'])} vs a year ago.",
+        f"Latest 52 weeks: our sales {pct(o['our_yoy'])} while the category moved {pct(o['cat_yoy'])}. "
+        f"Our dollar share is {o['our_share_l52'] * 100:.1f}% ({o['our_share_chg_pts']:+.1f} pts).",
+        f"Private label share is {o['pl_share_l52'] * 100:.1f}% ({o['pl_share_chg_pts']:+.1f} pts), "
+        "the biggest gainer in the category.",
+    ]
+    e = f["elasticity"]
+    if e:
+        out.append(f"Maple Hearth white loaf regular-price elasticity is {e['elasticity']:.2f} "
+                   f"(95% CI {e['ci_low']:.2f} to {e['ci_high']:.2f}): a 1% shelf price rise cuts units by about "
+                   f"{-e['elasticity']:.1f}%, so the March price increase lost volume while raising price per unit.")
+    p = f["promos"]
+    if len(p):
+        worst = p.sort_values("roi").iloc[0]
+        out.append(f"{len(p)} promo events in the latest 13 weeks: average lift {p.lift_pct.mean() * 100:.0f}%, "
+                   f"average ROI {p.roi.mean() * 100:.0f}%. Weakest: {worst.brand} {worst.segment} at "
+                   f"{worst.banner} ({worst.roi * 100:.0f}% ROI at {worst.depth_pct * 100:.0f}% off).")
+    if len(f["opportunities"]):
+        top = f["opportunities"].iloc[0]
+        out.append(f"Top growth opportunity: {top.description} at {top.market}, %ACV {top.acv:.0f} vs a "
+                   f"target of {top.target_acv:.0f}, worth about {money(top.upside_annual)} a year.")
+    hi = [i for i in f["quality"]["issues"] if i["severity"] == "high"]
+    out.append(f"Data quality: {len(f['quality']['issues'])} issues logged, {len(hi)} high severity. "
+               "See the Data quality section before quoting POS numbers for affected weeks.")
+    return out
+
+
+def llm_rephrase(lines: list[str]) -> tuple[list[str], str]:
+    """Optional. Rejects any rewrite that introduces a number we did not supply."""
+    if not os.getenv("ANTHROPIC_API_KEY") or os.getenv("GL_REPORT_LLM", "off") != "on":
+        return lines, "Commentary written from templates (no LLM)."
+    import httpx
+    allowed = set(re.findall(r"\d+(?:\.\d+)?", " ".join(lines)))
+    try:
+        r = httpx.post("https://api.anthropic.com/v1/messages", timeout=30,
+                       headers={"x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01"},
+                       json={"model": os.getenv("GL_LLM_MODEL", "claude-sonnet-5-5"), "max_tokens": 900,
+                             "messages": [{"role": "user", "content":
+                                 "Rephrase each line for a sales director, one line each, same order. "
+                                 "Use ONLY numbers that appear in the lines. Lines:\n" + "\n".join(lines)}]})
+        new = [l.strip("- ").strip() for l in r.json()["content"][0]["text"].splitlines() if l.strip()]
+        used = set(re.findall(r"\d+(?:\.\d+)?", " ".join(new)))
+        if len(new) != len(lines) or not used <= allowed:
+            return lines, "LLM rewrite rejected (new or missing numbers); template text kept."
+        return new, "Commentary rephrased by an LLM; every number checked against the computed facts."
+    except Exception as exc:  # network, quota, parsing: never block the report
+        return lines, f"LLM unavailable ({type(exc).__name__}); template text kept."
+
+
+LIMITATIONS = [
+    "[Assumption] All data is synthetic, generated for this demo. It mimics NielsenIQ-style, Numerator-style, "
+    "retailer POS and shipment formats; none of it is real.",
+    "[Assumption] Latest 52 weeks vs prior 52 weeks uses Saturday week-ending dates; year-ago weeks are 364 days back.",
+    "[Assumption] Promo baseline = median of the 8 prior clean weeks (no promo, not a post-promo week). "
+    "Overlapping competitor promos are not separated out.",
+    f"[Assumption] Promo ROI uses a {config.ASSUMPTIONS['gross_margin_pct']:.0%} gross margin, "
+    f"{config.ASSUMPTIONS['retailer_margin_pct']:.0%} retailer margin, a ${config.ASSUMPTIONS['promo_fixed_fee']:,.0f} "
+    "fixed fee per event, and assumes we fund the full discount.",
+    "[Assumption] Elasticity comes from one price step per item; other events in the same weeks could bias it. "
+    "Read the confidence interval, not just the point estimate.",
+    "[Confirmed] Missing weeks are not imputed (see Data quality). Totals for those weeks are understated.",
+    "[Unknown] Retailer-specific actions (shelf changes, out-of-stocks) are not in the data.",
+]
+
+
+# ------------------------------------------------------------------ charts
+def _style(ax):
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.spines["left"].set_color(MUTED)
+    ax.spines["bottom"].set_color(MUTED)
+    ax.tick_params(colors=MUTED, labelsize=8)
+
+
+def charts(f: dict, outdir) -> dict:
+    paths = {}
+    t = f["trend"].copy()
+    t["week_ending"] = pd.to_datetime(t.week_ending)
+    fig, ax = plt.subplots(figsize=(7, 2.6), dpi=150)
+    ax.plot(t.week_ending, t.dollars / 1e3, color=OURS, lw=1.8, label="Latest 52 weeks")
+    ax.plot(t.week_ending, t.dollars_ya / 1e3, color=OTHER, lw=1.4, label="Year ago")
+    ax.set_ylabel("Our sales, $K / week", color=MUTED, fontsize=8)
+    ax.legend(frameon=False, fontsize=8)
+    _style(ax)
+    fig.tight_layout()
+    paths["trend"] = outdir / "chart_trend.png"
+    fig.savefig(paths["trend"])
+    plt.close(fig)
+
+    sc = pd.DataFrame(f["share_change"]).sort_values("share_chg_pts")
+    fig, ax = plt.subplots(figsize=(7, 2.3), dpi=150)
+    colors = [OURS if o else PL if b == "Pantry Select" else OTHER for o, b in zip(sc.is_ours, sc.brand)]
+    ax.barh(sc.brand, sc.share_chg_pts, color=colors)
+    ax.axvline(0, color=MUTED, lw=0.8)
+    for y, v in enumerate(sc.share_chg_pts):
+        ax.text(v + (0.05 if v >= 0 else -0.05), y, f"{v:+.1f}", va="center",
+                ha="left" if v >= 0 else "right", fontsize=8, color=INK)
+    ax.set_xlabel("Dollar share change, pts (L52 vs P52)", color=MUTED, fontsize=8)
+    _style(ax)
+    fig.tight_layout()
+    paths["share"] = outdir / "chart_share.png"
+    fig.savefig(paths["share"])
+    plt.close(fig)
+    return paths
+
+
+# ------------------------------------------------------------------ writers
+def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import inch
+    from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    ss = getSampleStyleSheet()
+    body = ParagraphStyle("b", parent=ss["BodyText"], fontSize=9.5, leading=13, textColor=colors.HexColor(INK))
+    small = ParagraphStyle("s", parent=body, fontSize=8, leading=10.5, textColor=colors.HexColor(MUTED))
+    h1 = ParagraphStyle("h1", parent=ss["Heading1"], fontSize=17, textColor=colors.HexColor(INK))
+    h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontSize=12, textColor=colors.HexColor(INK), spaceBefore=10)
+
+    def table(df, cols, fmts, widths, headers, num_from=1):
+        cell = ParagraphStyle("c", parent=body, fontSize=7.5, leading=9.5)
+        data = [headers] + [[Paragraph(fmts[i](r[c]), cell) if i < num_from else fmts[i](r[c])
+                             for i, c in enumerate(cols)] for _, r in df.iterrows()]
+        t = Table(data, colWidths=widths, repeatRows=1)
+        t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 7.5), ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(MUTED)),
+                               ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.HexColor(MUTED)),
+                               ("ALIGN", (num_from, 0), (-1, -1), "RIGHT"), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+        return t
+
+    day = lambda x: str(pd.Timestamp(x).date())
+    p0 = lambda x: f"{x * 100:.0f}%"
+
+    o = f["overview"]
+    story = [Paragraph(f"{config.COMPANY}: weekly growth report", h1),
+             Paragraph(f"Week ending {o['latest_week']}. Generated {datetime.now():%Y-%m-%d %H:%M}.", small),
+             Paragraph(f"<b>{config.SYNTHETIC_LABEL}</b>", small), Spacer(1, 8),
+             Paragraph("Headlines", h2)]
+    story += [Paragraph(f"&bull; {l}", body) for l in lines]
+    story += [Paragraph(how, small),
+              KeepTogether([Paragraph("Our sales vs year ago", h2),
+                            Image(str(paths["trend"]), width=7 * inch, height=2.6 * inch)]),
+              KeepTogether([Paragraph("Who gained and lost share", h2),
+                            Image(str(paths["share"]), width=7 * inch, height=2.3 * inch)])]
+    bb = f["sales_by_banner"]
+    story += [Paragraph("Our sales by retailer, latest 52 weeks", h2),
+              table(bb, ["name", "dollars_l52", "yoy_pct", "contribution_pct"],
+                    [str, money, pct, pct], [2.6 * inch, 1.3 * inch, 1.1 * inch, 1.4 * inch],
+                    ["Retailer", "Sales $ L52", "YoY", "Contribution to our change"])]
+    p = f["promos"]
+    if len(p):
+        top = p.sort_values("roi").head(8)
+        story += [Paragraph("Promotions, latest 13 weeks (8 lowest ROI)", h2),
+                  table(top, ["brand", "segment", "banner", "start", "depth_pct", "lift_pct", "roi"],
+                        [str, str, str, day, p0, p0, p0],
+                        [1.0 * inch, 1.2 * inch, 1.4 * inch, 0.9 * inch, 0.7 * inch, 0.7 * inch, 0.7 * inch],
+                        ["Brand", "Segment", "Retailer", "Start", "Discount", "Lift", "ROI"], num_from=4)]
+    op = f["opportunities"]
+    if len(op):
+        story += [Paragraph("Top growth opportunities", h2),
+                  table(op, ["description", "market", "acv", "target_acv", "upside_annual"],
+                        [str, str, lambda x: f"{x:.0f}", lambda x: f"{x:.0f}", money],
+                        [2.4 * inch, 2.0 * inch, 0.6 * inch, 0.8 * inch, 1.0 * inch],
+                        ["Product", "Market", "%ACV", "Target %ACV", "Upside / yr"], num_from=2)]
+    issues = pd.DataFrame(f["quality"]["summary"])
+    story += [Paragraph("Data quality", h2),
+              table(issues, ["check_name", "severity", "source", "issues", "action"],
+                    [str, str, str, str, str], [1.3 * inch, 0.7 * inch, 1.2 * inch, 0.5 * inch, 3.2 * inch],
+                    ["Check", "Severity", "Source", "Issues", "Action"], num_from=5),
+              Paragraph("Assumptions &amp; limitations", h2)]
+    story += [Paragraph(f"&bull; {l}", body) for l in LIMITATIONS]
+    doc = SimpleDocTemplate(str(out), pagesize=letter, leftMargin=0.6 * inch, rightMargin=0.6 * inch,
+                            topMargin=0.6 * inch, bottomMargin=0.6 * inch, title="Weekly growth report")
+    doc.build(story)
+
+
+def write_excel(f: dict, lines: list[str], out) -> None:
+    with pd.ExcelWriter(out, engine="openpyxl") as xw:
+        pd.DataFrame({"Headlines": lines + ["", config.SYNTHETIC_LABEL]}).to_excel(xw, "Headlines", index=False)
+        f["trend"].to_excel(xw, "Weekly trend", index=False)
+        f["sales_by_brand"].to_excel(xw, "Sales by brand", index=False)
+        f["sales_by_banner"].to_excel(xw, "Our sales by retailer", index=False)
+        pd.DataFrame(f["share_change"]).to_excel(xw, "Share change", index=False)
+        pd.DataFrame(f["price_gaps"]).to_excel(xw, "Price gaps", index=False)
+        f["promos"].to_excel(xw, "Promotions L13", index=False)
+        f["opportunities"].to_excel(xw, "Opportunities", index=False)
+        pd.DataFrame(f["quality"]["issues"]).to_excel(xw, "Data quality", index=False)
+        pd.DataFrame({"Assumptions & limitations": LIMITATIONS}).to_excel(xw, "Assumptions", index=False)
+        for ws in xw.book.worksheets:
+            for col in ws.columns:
+                ws.column_dimensions[col[0].column_letter].width = min(
+                    60, max(10, max(len(str(c.value or "")) for c in col[:50]) + 2))
+
+
+def run() -> dict:
+    f = build_facts()
+    lines, how = llm_rephrase(insights(f))
+    week = f["overview"]["latest_week"]
+    outdir = config.REPORT_DIR / week
+    outdir.mkdir(parents=True, exist_ok=True)
+    paths = charts(f, outdir)
+    pdf, xlsx = outdir / f"weekly_report_{week}.pdf", outdir / f"weekly_report_{week}.xlsx"
+    write_pdf(f, lines, how, paths, pdf)
+    write_excel(f, lines, xlsx)
+    meta = {"week": week, "pdf": str(pdf.relative_to(config.ROOT)), "xlsx": str(xlsx.relative_to(config.ROOT)),
+            "headlines": lines, "commentary": how, "generated_at": datetime.now().isoformat(timespec="seconds")}
+    (outdir / "report.json").write_text(json.dumps(meta, indent=2))
+    (config.REPORT_DIR / "latest.json").write_text(json.dumps(meta, indent=2))
+    return meta
+
+
+if __name__ == "__main__":
+    print(json.dumps(run(), indent=2))

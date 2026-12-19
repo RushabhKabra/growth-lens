@@ -2,6 +2,11 @@
 
 All dates 2026-12-19. Synthetic demo data only.
 
+## M3: automated weekly report (0.3.0)
+- `make report` / Weekly report page: PDF (reportlab + matplotlib) and Excel (openpyxl) with headlines, charts, retailer table, promo scorecard, opportunities, data quality, and Assumptions & limitations.
+- Template commentary; optional LLM rephrase that is rejected if it changes any number.
+- Schedule examples for cron and launchd in `ops/`.
+
 ## M2: dashboards C–F (0.2.0)
 - FastAPI service and Next.js app: Overview, Data hub, Quality & reconciliation, Sales, Share, Pricing, Promotions.
 - Log-log elasticity with regular and promo price terms and 95% CIs.

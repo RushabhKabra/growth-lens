@@ -1,0 +1,2 @@
+# Weekly report every Monday at 07:00. Install with: crontab -e (replace /Users/YOU).
+0 7 * * 1 cd /Users/YOU/growth-lens && make report >> reports/cron.log 2>&1
