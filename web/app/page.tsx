@@ -1,0 +1,92 @@
+"use client";
+import Link from "next/link";
+import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Card, Kpi, Legend, PageHead, Status } from "@/components/ui";
+import { useApi } from "@/lib/api";
+import { AXIS, C, colourFor, money, pct, pts } from "@/lib/format";
+
+type Overview = {
+  latest_week: string; our_dollars_l52: number; our_yoy: number; our_units_yoy: number; cat_yoy: number;
+  our_share_l52: number; our_share_chg_pts: number; pl_share_l52: number; pl_share_chg_pts: number;
+  latest_week_dollars: number; latest_week_yoy: number; dq_high: number; dq_total: number;
+};
+type Trend = { week_ending: string; dollars: number; dollars_ya: number | null };
+type ShareRow = { brand: string; share_chg_pts: number; share_l52: number; is_ours: boolean };
+
+export default function OverviewPage() {
+  const o = useApi<Overview>("/api/overview");
+  const s = useApi<{ trend: Trend[] }>("/api/sales?scope=ours");
+  const sh = useApi<{ change: ShareRow[] }>("/api/share");
+  const rep = useApi<{ headlines?: string[]; week?: string; commentary?: string }>("/api/report/latest");
+  const d = o.data;
+  return (
+    <>
+      <PageHead
+        title="Overview"
+        lede={d ? `Latest 52 weeks to week ending ${d.latest_week}, all tracked banners. Our brands: Maple Hearth and Hearthstone.` : undefined}
+      />
+      <Status loading={o.loading} error={o.error} />
+      {d && (
+        <div className="grid g4" style={{ marginBottom: 16 }}>
+          <Kpi testId="kpi-sales" label="Our sales, latest 52 weeks" value={money(d.our_dollars_l52)}
+               delta={`${pct(d.our_yoy)} vs prior 52 weeks (category ${pct(d.cat_yoy)})`} deltaValue={d.our_yoy} />
+          <Kpi label="Our dollar share" value={`${(d.our_share_l52 * 100).toFixed(1)}%`}
+               delta={pts(d.our_share_chg_pts)} deltaValue={d.our_share_chg_pts} />
+          <Kpi label="Private label share" value={`${(d.pl_share_l52 * 100).toFixed(1)}%`}
+               delta={`${pts(d.pl_share_chg_pts)}: the share is moving here`} deltaValue={-d.pl_share_chg_pts} />
+          <Kpi label="Latest week, our sales" value={money(d.latest_week_dollars)}
+               delta={`${pct(d.latest_week_yoy)} vs same week last year`} deltaValue={d.latest_week_yoy} />
+        </div>
+      )}
+      <div className="grid g3">
+        <Card title="Our weekly sales vs a year ago" className="span2"
+              note="Year-ago line = the same week 52 weeks earlier. Dips after spikes are post-promo weeks.">
+          <Legend items={[{ name: "Latest 52 weeks", colour: C.ours }, { name: "Year ago", colour: C.comp2 }]} />
+          <div style={{ height: 260 }}>
+            <ResponsiveContainer>
+              <LineChart data={s.data?.trend ?? []} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+                <CartesianGrid stroke={C.line} vertical={false} />
+                <XAxis dataKey="week_ending" tick={AXIS} minTickGap={40} />
+                <YAxis tick={AXIS} tickFormatter={(v) => money(v)} width={60} />
+                <Tooltip formatter={(v: number) => money(v)} />
+                <Line dataKey="dollars_ya" name="Year ago" stroke={C.comp2} dot={false} strokeWidth={1.5} isAnimationActive={false} />
+                <Line dataKey="dollars" name="Latest 52 weeks" stroke={C.ours} dot={false} strokeWidth={2} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+        <Card title="Share change, pts" note={<Link href="/share">Who took our share →</Link>}>
+          <div style={{ height: 260 }}>
+            <ResponsiveContainer>
+              <BarChart data={sh.data?.change ?? []} layout="vertical" margin={{ left: 10, right: 16 }}>
+                <XAxis type="number" tick={AXIS} />
+                <YAxis type="category" dataKey="brand" tick={AXIS} width={96} />
+                <Tooltip formatter={(v: number) => pts(v)} />
+                <Bar dataKey="share_chg_pts" name="Share change" isAnimationActive={false}>
+                  {(sh.data?.change ?? []).map((r) => <Cell key={r.brand} fill={colourFor(r.brand)} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+        <Card title="This week's headlines" className="span2"
+              note={rep.data?.week ? `From the weekly report for ${rep.data.week}. ${rep.data.commentary ?? ""}` : "Run the weekly report to fill this in."}>
+          {rep.data?.headlines ? (
+            <ul className="list-clean">{rep.data.headlines.map((h) => <li key={h}>{h}</li>)}</ul>
+          ) : (
+            <Link className="btn secondary" href="/reports">Open the weekly report</Link>
+          )}
+        </Card>
+        <Card title="Data quality">
+          {d && (
+            <>
+              <p><strong>{d.dq_total}</strong> issues logged in the last load, <strong className="neg">{d.dq_high}</strong> high severity.</p>
+              <p className="small muted">Check these before quoting POS numbers for the affected weeks.</p>
+              <Link className="btn secondary" href="/quality">Review the discrepancy log</Link>
+            </>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}

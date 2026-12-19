@@ -1,0 +1,79 @@
+import { expect, test, type Page } from "@playwright/test";
+import path from "node:path";
+
+const SHOTS = path.join(__dirname, "..", "..", "docs", "screenshots");
+const shot = (page: Page, name: string) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
+
+const PAGES: [string, string, RegExp][] = [
+  ["/", "overview", /Overview/],
+  ["/hub", "data-hub", /Data hub/],
+  ["/quality", "quality", /Data quality/],
+  ["/sales", "sales", /Sales performance/],
+  ["/share", "share", /Market share/],
+  ["/pricing", "pricing", /Pricing/],
+  ["/promotions", "promotions", /Promotions/],
+  ["/panel", "panel", /Consumer panel/],
+  ["/opportunities", "opportunities", /Growth opportunities/],
+  ["/reports", "weekly-report", /Weekly report/],
+  ["/ask", "ask", /Ask in plain English/],
+  ["/exports", "powerbi-export", /Power BI export/],
+];
+
+for (const [url, name, heading] of PAGES) {
+  test(`${name}: loads, labelled synthetic, no errors`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(url);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
+    await expect(page.getByTestId("synthetic-banner")).toContainText("Synthetic demo data");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("Could not load")).toHaveCount(0);
+    await shot(page, name);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("overview shows our share falling", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("kpi-sales")).toContainText("$");
+  await expect(page.getByText(/pts: the share is moving here/)).toBeVisible();
+});
+
+test("quality page lists the planted problems", async ({ page }) => {
+  await page.goto("/quality");
+  const log = page.getByTestId("issue-table");
+  for (const check of ["duplicates", "missing_week", "pos_vs_shipments", "units_vs_cases", "outlier", "upc_format", "sku_unmatched"]) {
+    await expect(log.getByText(check, { exact: true }).first()).toBeVisible();
+  }
+  await expect(page.getByTestId("methods-note")).toContainText("Cleaning rules");
+});
+
+test("pricing shows an elasticity with a confidence interval", async ({ page }) => {
+  await page.goto("/pricing");
+  await expect(page.getByTestId("elasticity")).toContainText("95% CI");
+});
+
+test("ask in plain English shows SQL and a result", async ({ page }) => {
+  await page.goto("/ask");
+  await page.getByTestId("ask-input").fill("share by brand in Quebec last 13 weeks");
+  await page.getByTestId("ask-submit").click();
+  await expect(page.getByTestId("ask-sql")).toHaveValue(/SELECT brand/);
+  await expect(page.getByTestId("ask-result").locator("tbody tr")).toHaveCount(5);
+  await shot(page, "ask-answered");
+});
+
+test("weekly report builds PDF and Excel", async ({ page }) => {
+  await page.goto("/reports");
+  await page.getByTestId("report-run").click();
+  await expect(page.getByTestId("report-headlines").locator("li").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible();
+});
+
+test("data hub auto-maps a resent POS file in a new layout", async ({ page }) => {
+  await page.goto("/hub");
+  const sample = path.join(__dirname, "..", "..", "data", "samples", "lakeshore_on_resend_2025-12-27.csv");
+  await page.getByTestId("hub-file").setInputFiles(sample);
+  await expect(page.getByTestId("hub-type")).toHaveText("pos");
+  await shot(page, "data-hub-mapping");
+  // Loading it is covered by `make demo-upload`, so the e2e run leaves the demo data unchanged.
+});

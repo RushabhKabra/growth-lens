@@ -1,0 +1,68 @@
+"use client";
+import type { ReactNode } from "react";
+import { tone } from "@/lib/format";
+
+export function PageHead({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="page-head">
+      <div>
+        <h1>{title}</h1>
+        {lede && <p className="lede">{lede}</p>}
+      </div>
+      {children && <div className="toolbar">{children}</div>}
+    </div>
+  );
+}
+
+export function Card({ title, note, children, className = "" }: { title?: string; note?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={`card ${className}`}>
+      {title && <h2>{title}</h2>}
+      {children}
+      {note && <p className="note">{note}</p>}
+    </section>
+  );
+}
+
+export function Kpi({ label, value, delta, deltaValue, testId }: { label: string; value: string; delta?: string; deltaValue?: number | null; testId?: string }) {
+  return (
+    <div className="card kpi" data-testid={testId}>
+      <div className="label">{label}</div>
+      <div className="value">{value}</div>
+      {delta && <div className={`delta ${tone(deltaValue)}`}>{delta}</div>}
+    </div>
+  );
+}
+
+export function Select({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
+  return (
+    <label className="field">
+      {label}
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o} value={o}>{o.replace("|", ": ")}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function Status({ loading, error }: { loading: boolean; error: string | null }) {
+  if (error) return <p className="error" role="alert">Could not load: {error}. Is the API running (make dev)?</p>;
+  if (loading) return <p className="muted" aria-live="polite">Loading…</p>;
+  return null;
+}
+
+export function Severity({ level }: { level: string }) {
+  return <span className={`sev ${level}`}>{level}</span>;
+}
+
+export function Legend({ items }: { items: { name: string; colour: string }[] }) {
+  return (
+    <div className="legend" aria-hidden="true">
+      {items.map((i) => (
+        <span key={i.name}><i style={{ background: i.colour }} />{i.name}</span>
+      ))}
+    </div>
+  );
+}
