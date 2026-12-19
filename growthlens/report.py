@@ -268,16 +268,16 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
 
 def write_excel(f: dict, lines: list[str], out) -> None:
     with pd.ExcelWriter(out, engine="openpyxl") as xw:
-        pd.DataFrame({"Headlines": lines + ["", config.SYNTHETIC_LABEL]}).to_excel(xw, "Headlines", index=False)
-        f["trend"].to_excel(xw, "Weekly trend", index=False)
-        f["sales_by_brand"].to_excel(xw, "Sales by brand", index=False)
-        f["sales_by_banner"].to_excel(xw, "Our sales by retailer", index=False)
-        pd.DataFrame(f["share_change"]).to_excel(xw, "Share change", index=False)
-        pd.DataFrame(f["price_gaps"]).to_excel(xw, "Price gaps", index=False)
-        f["promos"].to_excel(xw, "Promotions L13", index=False)
-        f["opportunities"].to_excel(xw, "Opportunities", index=False)
-        pd.DataFrame(f["quality"]["issues"]).to_excel(xw, "Data quality", index=False)
-        pd.DataFrame({"Assumptions & limitations": LIMITATIONS}).to_excel(xw, "Assumptions", index=False)
+        pd.DataFrame({"Headlines": lines + ["", config.SYNTHETIC_LABEL]}).to_excel(xw, sheet_name="Headlines", index=False)
+        f["trend"].to_excel(xw, sheet_name="Weekly trend", index=False)
+        f["sales_by_brand"].to_excel(xw, sheet_name="Sales by brand", index=False)
+        f["sales_by_banner"].to_excel(xw, sheet_name="Our sales by retailer", index=False)
+        pd.DataFrame(f["share_change"]).to_excel(xw, sheet_name="Share change", index=False)
+        pd.DataFrame(f["price_gaps"]).to_excel(xw, sheet_name="Price gaps", index=False)
+        f["promos"].to_excel(xw, sheet_name="Promotions L13", index=False)
+        f["opportunities"].to_excel(xw, sheet_name="Opportunities", index=False)
+        pd.DataFrame(f["quality"]["issues"]).to_excel(xw, sheet_name="Data quality", index=False)
+        pd.DataFrame({"Assumptions & limitations": LIMITATIONS}).to_excel(xw, sheet_name="Assumptions", index=False)
         for ws in xw.book.worksheets:
             for col in ws.columns:
                 ws.column_dimensions[col[0].column_letter].width = min(
