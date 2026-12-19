@@ -1,0 +1,56 @@
+# Growth Lens. Run `make setup` once, then `make dev` and open http://localhost:3000
+SHELL := /bin/bash
+PY := .venv/bin/python
+PIP := .venv/bin/pip
+
+.PHONY: help setup data model dev api web test e2e report powerbi
+
+help:
+	@echo "make setup   install Python and Node dependencies (once)"
+	@echo "make dev     generate data if needed, build the model, start API :8000 + web :3000"
+	@echo "make test    pytest (metrics, quality rules, NLQ guard, API, report)"
+	@echo "make e2e     Playwright end-to-end tests + screenshots into docs/screenshots"
+	@echo "make report  build this week's PDF + Excel report into reports/"
+	@echo "make powerbi export the star schema + DAX measures into exports/powerbi/"
+
+.venv:
+	python3 -m venv .venv
+	$(PIP) install -q --upgrade pip
+
+setup: .venv
+	$(PIP) install -q -r requirements.txt
+	cd web && npm install --no-audit --no-fund
+	cd web && npx playwright install chromium
+
+data/raw/syndicated_market.csv:
+	$(PY) -m growthlens.generate
+
+data: data/raw/syndicated_market.csv
+
+model: data
+	$(PY) -m growthlens.pipeline
+
+dev: model
+	@echo "API http://localhost:8000/docs   Web http://localhost:3000"
+	@trap 'kill 0' EXIT; \
+	  .venv/bin/uvicorn api.main:app --port 8000 --reload --reload-dir api --reload-dir growthlens & \
+	  (cd web && npm run dev) & \
+	  wait
+
+api: model
+	.venv/bin/uvicorn api.main:app --port 8000 --reload
+
+web:
+	cd web && npm run dev
+
+test: data
+	$(PY) -m pytest -q
+
+e2e: model
+	cd web && npx playwright test
+
+report: model
+	$(PY) -m growthlens.report
+
+powerbi: model
+	$(PY) -m growthlens.powerbi

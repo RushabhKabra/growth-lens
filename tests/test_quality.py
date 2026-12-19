@@ -1,0 +1,85 @@
+"""The pipeline must find every planted problem and apply each documented fix."""
+import pandas as pd
+import pytest
+
+from growthlens import db, generate
+
+
+@pytest.fixture(scope="module")
+def issues():
+    con = db.connect(read_only=True)
+    try:
+        return con.execute("SELECT * FROM dq_issues").df()
+    finally:
+        con.close()
+
+
+def has(issues, check, entity_contains="", week=None):
+    hit = issues[(issues.check_name == check) & issues.entity.str.contains(entity_contains, case=False)]
+    if week:
+        hit = hit[pd.to_datetime(hit.week_ending) == pd.Timestamp(week)]
+    return len(hit) > 0
+
+
+def test_missing_weeks_found(issues):
+    assert has(issues, "missing_week", "Cedar Market - Atlantic", "2025-08-09")
+    assert has(issues, "missing_week", "Cedar Market - Atlantic", "2025-08-16")
+    assert has(issues, "missing_week", "LAKESHORE FOODS ON", "2025-12-27")
+
+
+def test_duplicates_found_and_removed(issues):
+    assert has(issues, "duplicates", "NORTHWAY", "2026-06-13")
+    con = db.connect(read_only=True)
+    n = con.execute("""SELECT count(*) - count(DISTINCT (store, upc, week_ending)) FROM fact_pos""").fetchone()[0]
+    con.close()
+    assert n == 0
+
+
+def test_upc_mismatch_found_and_fixed(issues):
+    assert has(issues, "upc_format", "11-digit")
+    assert has(issues, "sku_unmatched", "MH-WHT-675-B")
+    con = db.connect(read_only=True)
+    unmatched = con.execute("SELECT count(*) FROM fact_pos WHERE upc NOT IN (SELECT upc FROM dim_product)").fetchone()[0]
+    ship_unmatched = con.execute("SELECT count(*) FROM fact_shipments WHERE upc IS NULL").fetchone()[0]
+    con.close()
+    assert unmatched == 0 and ship_unmatched == 0
+
+
+def test_units_vs_cases_found_and_fixed(issues):
+    assert has(issues, "units_vs_cases", "VALUMAX DC ON")
+    con = db.connect(read_only=True)
+    fixed = con.execute("""SELECT min(week_ending), max(week_ending) FROM fact_shipments
+                           WHERE units_as_cases_fixed""").fetchone()
+    con.close()
+    assert str(fixed[0]) == "2026-07-04" and str(fixed[1]) == "2026-07-25"
+
+
+def test_pos_vs_shipments_disagreement_found(issues):
+    row = issues[(issues.check_name == "pos_vs_shipments") & (issues.entity == "Lakeshore Foods - Quebec")]
+    assert len(row) == 1
+    assert row.rows_affected.iloc[0] == 5          # the 5 weeks with missing stores
+
+
+def test_outlier_found(issues):
+    assert has(issues, "outlier", "NAB004", "2026-02-14")
+
+
+def test_no_false_alarms_on_clean_streams(issues):
+    flagged = set(issues[issues.check_name == "pos_vs_shipments"].entity)
+    assert flagged == {"Lakeshore Foods - Quebec"}
+
+
+def test_methods_note_written():
+    from growthlens import config
+    note = (config.RUNS_DIR / "latest_methods.md").read_text()
+    assert "## Cleaning rules" in note and "[Assumption]" in note and "[Confirmed]" in note
+
+
+def test_upc_check_digit_sql_matches_python():
+    con = db.connect(read_only=True)
+    try:
+        for eleven in ("06234500107", "07123400149", "04999900233"):
+            sql = con.execute(f"SELECT upc12('{eleven}')").fetchone()[0]
+            assert sql == eleven + generate.upc_check_digit(eleven)
+    finally:
+        con.close()

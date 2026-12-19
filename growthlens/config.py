@@ -1,0 +1,42 @@
+"""Shared configuration: paths, the fictional company, and business assumptions.
+
+Every name in this file is FICTIONAL. Nothing here describes a real company,
+brand, retailer or data provider.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.getenv("GL_DATA_DIR", ROOT / "data"))
+RAW_DIR = DATA_DIR / "raw"            # the 4 source files, as a vendor would send them
+UPLOAD_DIR = DATA_DIR / "uploads"     # files added through the Data hub
+MAPPING_DIR = DATA_DIR / "mappings"   # saved column mappings (JSON)
+RUNS_DIR = DATA_DIR / "runs"
+SAMPLE_DIR = DATA_DIR / "samples"     # demo files to try in the Data hub          # methods notes, one per pipeline run
+REPORT_DIR = ROOT / "reports"
+EXPORT_DIR = ROOT / "exports"
+SQL_DIR = ROOT / "sql"
+DB_PATH = Path(os.getenv("GL_DB_PATH", DATA_DIR / "growth_lens.duckdb"))
+
+SYNTHETIC_LABEL = "Synthetic demo data. Not real NielsenIQ, Numerator or retailer data."
+
+COMPANY = "Maple Hearth Bakeries"          # fictional "our company"
+OUR_MANUFACTURER = "Maple Hearth Bakeries"
+
+SEED = 20261219
+N_WEEKS = 104
+LAST_WEEK = "2026-12-12"                    # Saturday week-ending date
+
+# Business assumptions used by promo ROI and the opportunity finder.
+# They are assumptions, not facts, and every report prints them.
+ASSUMPTIONS = {
+    "gross_margin_pct": 0.38,          # our gross margin on net revenue at list price
+    "retailer_margin_pct": 0.30,       # retailer margin: shelf price -> our net price
+    "promo_fixed_fee": 1500.0,         # flat fee per promo event per market (C$)
+    "baseline_window_weeks": 8,        # non-promo weeks used for the rolling baseline
+    "pos_vs_shipment_tolerance": 0.15, # flag weekly POS/shipment gaps above 15 %
+    "syndicated_vs_pos_tolerance": 0.10,
+    "acv_target_percentile": 0.75,     # opportunity finder: distribution target
+}

@@ -1,0 +1,2 @@
+alias_sku,sku,approved_by,approved_on,note
+MH-WHT-675-B,MH-WHT-675,analyst,2026-12-19,Cedar Market NS DC uses a -B suffix; flagged by DQ rule upc_sku_unmatched and confirmed against the order guide
