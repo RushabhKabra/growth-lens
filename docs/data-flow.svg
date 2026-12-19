@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <title>Growth Lens data flow, one pipeline run</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2d3142"/>
+    </marker>
+  </defs>
+  <rect width="960" height="400" fill="#f5f5f5"/>
+  <text x="32" y="40" font-size="20" font-weight="600" fill="#2d3142">Data flow: one pipeline run</text>
+  <text x="32" y="62" font-size="13" fill="#6b6f80">Built into a side file, then swapped in, so the app never reads a half-built model.</text>
+
+  <g font-size="13" fill="#2d3142">
+    <rect x="32" y="100" width="140" height="92" rx="6" fill="#fff" stroke="#2d3142"/>
+    <text x="46" y="126" font-weight="600">1. Map</text>
+    <text x="46" y="148" font-size="12" fill="#6b6f80">raw file to</text>
+    <text x="46" y="164" font-size="12" fill="#6b6f80">canonical columns</text>
+
+    <rect x="212" y="100" width="140" height="92" rx="6" fill="#fff" stroke="#2d3142"/>
+    <text x="226" y="126" font-weight="600">2. Stage</text>
+    <text x="226" y="148" font-size="12" fill="#6b6f80">one stg_ table</text>
+    <text x="226" y="164" font-size="12" fill="#6b6f80">per source type</text>
+
+    <rect x="392" y="100" width="140" height="92" rx="6" fill="#fff" stroke="#2d3142"/>
+    <text x="406" y="126" font-weight="600">3. Clean + model</text>
+    <text x="406" y="148" font-size="12" fill="#6b6f80">sql/10, 20, 30</text>
+    <text x="406" y="164" font-size="12" fill="#6b6f80">dims, facts, v_sales</text>
+
+    <rect x="572" y="100" width="160" height="92" rx="6" fill="#bf4520"/>
+    <text x="586" y="126" font-weight="600" fill="#fff">4. Check + reconcile</text>
+    <text x="586" y="148" font-size="12" fill="#fff">rules on staged data,</text>
+    <text x="586" y="164" font-size="12" fill="#fff">3-way reconciliation</text>
+
+    <rect x="772" y="100" width="168" height="92" rx="6" fill="#fff" stroke="#2d3142"/>
+    <text x="786" y="126" font-weight="600">5. Write</text>
+    <text x="786" y="148" font-size="12" fill="#6b6f80">dq_issues, recon_weekly</text>
+    <text x="786" y="164" font-size="12" fill="#6b6f80">methods note (.md)</text>
+  </g>
+  <g stroke="#2d3142" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M172 146 H208"/><path d="M352 146 H388"/><path d="M532 146 H568"/><path d="M732 146 H768"/>
+  </g>
+
+  <text x="32" y="236" font-size="14" font-weight="600" fill="#2d3142">Cleaning rules and the issue each one answers</text>
+  <g font-size="12.5" fill="#2d3142">
+    <text x="32" y="262">UPC check digit restored (11 to 12 digits)</text>
+    <text x="400" y="262" fill="#6b6f80">upc_format: Lakeshore POS</text>
+    <text x="32" y="284">One row kept per natural key</text>
+    <text x="400" y="284" fill="#6b6f80">duplicates: Northway ON week sent twice</text>
+    <text x="32" y="306">Quantity &gt; 20x store-item median replaced by median</text>
+    <text x="400" y="306" fill="#6b6f80">outlier: store NAB004</text>
+    <text x="32" y="328">Rows at units-per-case x normal divided back</text>
+    <text x="400" y="328" fill="#6b6f80">units_vs_cases: ValuMax DC ON, 4 weeks</text>
+    <text x="32" y="350">Approved SKU aliases applied</text>
+    <text x="400" y="350" fill="#6b6f80">sku_unmatched: MH-WHT-675-B</text>
+    <text x="32" y="372">Missing weeks and store gaps flagged, never imputed</text>
+    <text x="400" y="372" fill="#6b6f80">missing_week, pos_vs_shipments, syndicated_vs_pos</text>
+  </g>
+</svg>

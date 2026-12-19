@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <title>Growth Lens architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2d3142"/>
+    </marker>
+  </defs>
+  <rect width="960" height="520" fill="#f5f5f5"/>
+  <text x="32" y="40" font-size="20" font-weight="600" fill="#2d3142">Growth Lens: architecture</text>
+  <text x="32" y="62" font-size="13" fill="#6b6f80">One command (make dev) runs everything locally. Synthetic data only.</text>
+
+  <!-- column labels -->
+  <g font-size="12" fill="#6b6f80">
+    <text x="32" y="100">Sources (files)</text>
+    <text x="262" y="100">Python package: growthlens</text>
+    <text x="552" y="100">API</text>
+    <text x="742" y="100">Browser</text>
+  </g>
+
+  <!-- sources -->
+  <g font-size="13" fill="#2d3142">
+    <rect x="32" y="112" width="190" height="44" rx="6" fill="#fff" stroke="#2d3142"/>
+    <text x="44" y="138">NielsenIQ-style CSV</text>
+    <rect x="32" y="166" width="190" height="44" rx="6" fill="#fff" stroke="#2d3142"/>
+    <text x="44" y="192">Numerator-style CSV</text>
+    <rect x="32" y="220" width="190" height="44" rx="6" fill="#fff" stroke="#2d3142"/>
+    <text x="44" y="246">Retailer POS CSV</text>
+    <rect x="32" y="274" width="190" height="44" rx="6" fill="#fff" stroke="#2d3142"/>
+    <text x="44" y="300">Shipments .xlsx</text>
+    <rect x="32" y="328" width="190" height="44" rx="6" fill="#fff" stroke="#2d3142" stroke-dasharray="4 3"/>
+    <text x="44" y="354">Uploads (Data hub)</text>
+  </g>
+
+  <!-- package -->
+  <rect x="262" y="112" width="250" height="360" rx="8" fill="#fff" stroke="#2d3142"/>
+  <g font-size="13" fill="#2d3142">
+    <text x="278" y="140" font-weight="600">mapping.py</text>
+    <text x="278" y="158" fill="#6b6f80" font-size="12">detect type, map, save mapping</text>
+    <text x="278" y="190" font-weight="600">pipeline.py + sql/*.sql</text>
+    <text x="278" y="208" fill="#6b6f80" font-size="12">stage, clean, model (star schema)</text>
+    <text x="278" y="240" font-weight="600">quality.py</text>
+    <text x="278" y="258" fill="#6b6f80" font-size="12">rules, reconciliation, methods note</text>
+    <text x="278" y="290" font-weight="600">metrics.py + analytics.py</text>
+    <text x="278" y="308" fill="#6b6f80" font-size="12">share, ACV, baseline, ROI, elasticity</text>
+    <text x="278" y="340" font-weight="600">report.py / powerbi.py / nlq.py</text>
+    <text x="278" y="358" fill="#6b6f80" font-size="12">PDF + Excel, star export, read-only SQL</text>
+  </g>
+  <rect x="278" y="390" width="218" height="66" rx="6" fill="#bf4520"/>
+  <text x="292" y="418" font-size="14" font-weight="600" fill="#fff">DuckDB file</text>
+  <text x="292" y="438" font-size="12" fill="#fff">data/growth_lens.duckdb</text>
+
+  <!-- API -->
+  <rect x="552" y="112" width="150" height="160" rx="8" fill="#fff" stroke="#2d3142"/>
+  <text x="566" y="140" font-size="14" font-weight="600" fill="#2d3142">FastAPI :8000</text>
+  <g font-size="12" fill="#6b6f80">
+    <text x="566" y="164">/api/overview, sales</text>
+    <text x="566" y="182">share, pricing, promos</text>
+    <text x="566" y="200">quality, hub, panel</text>
+    <text x="566" y="218">opportunities, ask</text>
+    <text x="566" y="236">report, powerbi, files</text>
+  </g>
+
+  <!-- web -->
+  <rect x="742" y="112" width="186" height="160" rx="8" fill="#fff" stroke="#2d3142"/>
+  <text x="756" y="140" font-size="14" font-weight="600" fill="#2d3142">Next.js :3000</text>
+  <g font-size="12" fill="#6b6f80">
+    <text x="756" y="164">TypeScript + Recharts</text>
+    <text x="756" y="182">12 screens</text>
+    <text x="756" y="200">/api/* rewritten to :8000</text>
+    <text x="756" y="218">"Synthetic" banner on</text>
+    <text x="756" y="236">every screen</text>
+  </g>
+
+  <!-- outputs -->
+  <rect x="552" y="312" width="376" height="76" rx="8" fill="#fff" stroke="#2d3142"/>
+  <text x="566" y="338" font-size="14" font-weight="600" fill="#2d3142">Outputs</text>
+  <text x="566" y="358" font-size="12" fill="#6b6f80">reports/WEEK/*.pdf, *.xlsx (make report, cron or launchd)</text>
+  <text x="566" y="376" font-size="12" fill="#6b6f80">exports/powerbi/ Parquet + CSV + measures.dax</text>
+
+  <!-- arrows -->
+  <g stroke="#2d3142" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M222 242 H258"/>
+    <path d="M387 368 V386"/>
+    <path d="M512 192 H548"/>
+    <path d="M702 192 H738"/>
+    <path d="M512 350 H548"/>
+  </g>
+  <text x="32" y="500" font-size="12" fill="#6b6f80">Tests: pytest (metrics fixtures, planted-issue detection, SQL guard, API, report) and Playwright (every screen + key flows).</text>
+</svg>

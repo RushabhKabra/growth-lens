@@ -1,0 +1,25 @@
+# Render.com blueprint, free instance types. NOT deployed. Deploying needs your go-ahead.
+# Both services build the synthetic data at build time; no secrets are needed.
+services:
+  - type: web
+    name: growth-lens-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python -m growthlens.generate && python -m growthlens.pipeline
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+  - type: web
+    name: growth-lens-web
+    runtime: node
+    plan: free
+    rootDir: web
+    buildCommand: npm install && npm run build
+    startCommand: npm run start -- -p $PORT
+    envVars:
+      # Set to the API service's public URL after the first deploy,
+      # e.g. https://growth-lens-api.onrender.com (shown in the Render dashboard).
+      - key: API_URL
+        sync: false

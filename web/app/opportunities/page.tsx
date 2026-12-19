@@ -1,0 +1,39 @@
+"use client";
+import { Card, PageHead, Status } from "@/components/ui";
+import { useApi } from "@/lib/api";
+import { C, money } from "@/lib/format";
+
+type Row = { description: string; market: string; acv: number; target_acv: number; acv_gap: number; velocity: number; median_velocity: number; price_index: number | null; upside_annual: number; why: string };
+
+export default function OpportunitiesPage() {
+  const { data, loading, error } = useApi<{ rows: Row[]; method: string }>("/api/opportunities");
+  const rows = data?.rows ?? [];
+  const total = rows.reduce((a, r) => a + r.upside_annual, 0);
+  const max = Math.max(1, ...rows.map((r) => r.upside_annual));
+  return (
+    <>
+      <PageHead title="Growth opportunities" lede="Our item × retailer-region gaps, ranked by estimated annual $ upside. Inputs: %ACV gap, velocity and price gap, latest 13 weeks." />
+      <Status loading={loading} error={error} />
+      <Card title={`Top ${rows.length} opportunities, about ${money(total)} a year combined`} note={data?.method}>
+        <div className="table-wrap">
+          <table data-testid="opp-table">
+            <thead><tr><th>#</th><th>Item</th><th>Market</th><th className="n">%ACV</th><th className="n">Target</th><th className="n">Velocity $/pt/wk</th><th className="n">Price index</th><th className="n">Upside / yr</th><th style={{ width: 140 }}></th><th>Why</th></tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.description + r.market}>
+                  <td>{i + 1}</td><td>{r.description}</td><td>{r.market}</td>
+                  <td className="n">{r.acv.toFixed(0)}</td><td className="n">{r.target_acv.toFixed(0)}</td>
+                  <td className="n">{r.velocity.toFixed(1)}</td>
+                  <td className="n" style={{ color: (r.price_index ?? 0) > 110 ? C.neg : undefined }}>{r.price_index?.toFixed(0) ?? "–"}</td>
+                  <td className="n"><strong>{money(r.upside_annual)}</strong></td>
+                  <td><div style={{ height: 10, width: `${(100 * r.upside_annual) / max}%`, background: C.ours, borderRadius: 2 }} /></td>
+                  <td className="small">{r.why}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}

@@ -2,6 +2,13 @@
 
 All dates 2026-12-19. Synthetic demo data only.
 
+## M4: v2 features (0.4.0)
+- Consumer panel page: penetration, buy rate, trips, brand switching (G).
+- Growth opportunity finder: %ACV gaps × velocity × price index, ranked by $ upside (H).
+- Ask in plain English: rule-based question-to-SQL, optional LLM mode, read-only guard (J).
+- Power BI export: star schema in Parquet/CSV, `measures.dax`, connection guide (K).
+- Tests: NLQ guard, Power BI export, Playwright flows for Ask and the Data hub.
+
 ## M3: automated weekly report (0.3.0)
 - `make report` / Weekly report page: PDF (reportlab + matplotlib) and Excel (openpyxl) with headlines, charts, retailer table, promo scorecard, opportunities, data quality, and Assumptions & limitations.
 - Template commentary; optional LLM rephrase that is rejected if it changes any number.
