@@ -80,7 +80,19 @@ def _results() -> dict[str, pd.DataFrame]:
         [{"Type": "Own items", "AppliesTo": k, **v} for k, v in sw["own_rate"].items()]
         + [{"Type": "Competitors", "AppliesTo": k, **v} for k, v in sw["competitor_rate"].items()]
     ).rename(columns={"rate": "Rate", "low": "Low95", "high": "High95", "events": "Events"})
-    return {"FactPromoEvent": promo, "FactPromoPlan": plan, "SwitchRates": rates}
+    o = analytics.overview()
+    pf = analytics.promo_portfolio(52)["summary"]
+    kpi = pd.DataFrame([{
+        "LatestWeek": pd.Timestamp(o["latest_week"]), "OurSalesL52": o["our_dollars_l52"], "OurSalesYoY": o["our_yoy"],
+        "CategoryYoY": o["cat_yoy"], "OurShare": o["our_share_l52"], "OurShareChgPts": o["our_share_chg_pts"],
+        "PrivateLabelShare": o["pl_share_l52"], "PrivateLabelShareChgPts": o["pl_share_chg_pts"],
+        "PromoEventsL52": pf["events"], "TradeSpendL52": pf["total_spend"], "PromoNetL52": pf["net_after_spend"],
+        "RetailerGainL52": pf["retailer_gain"], "MedianLift": pf["median_lift_pct"],
+        "MedianNetLift": pf["median_net_lift_pct"], "Plan2027Events": len(plan),
+        "Plan2027OurMargin": float(plan.OurMargin.sum()) if len(plan) else 0.0,
+        "Plan2027RetailerGain": float(plan.RetailerGain.sum()) if len(plan) else 0.0,
+        "Basis": "Like-for-like, latest 52 weeks vs prior 52; same figures as the app's landing page"}])
+    return {"FactPromoEvent": promo, "FactPromoPlan": plan, "SwitchRates": rates, "KpiOverview": kpi}
 
 
 DAX = """// Growth Lens measures. Paste into a new measure table in Power BI Desktop.
@@ -164,6 +176,18 @@ def run() -> dict:
         df.to_parquet(out / "parquet" / f"{name}.parquet", index=False)
         df.to_csv(out / "csv" / f"{name}.csv", index=False)
         counts[name] = int(len(df))
+    # every table in one DuckDB file too, for tools that read DuckDB (bi/evidence, Tableau via JDBC);
+    # written in an older storage format so older DuckDB engines can open it
+    import duckdb
+    bi = out / "growthlens_bi.duckdb"
+    bc = duckdb.connect()
+    try:
+        bc.execute(f"ATTACH '{bi}' AS bi (STORAGE_VERSION 'v1.0.0')")
+        for name in counts:
+            bc.execute(f"CREATE TABLE bi.{name} AS SELECT * FROM read_parquet('{out / 'parquet' / name}.parquet')")
+        bc.execute("DETACH bi")
+    finally:
+        bc.close()
     (out / "measures.dax").write_text(DAX)
     (out / "README.txt").write_text(
         "Star schema for Power BI. See docs/POWERBI_GUIDE.md.\n" + config.SYNTHETIC_LABEL + "\n"

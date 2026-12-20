@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data model dev api web test e2e report powerbi weekly weather calibrate tune plan
+.PHONY: help setup data model dev api web test e2e report powerbi weekly weather calibrate tune plan bi bi-dev
 
 help:
 	@echo "make setup   install Python and Node dependencies (once)"
@@ -16,6 +16,8 @@ help:
 	@echo "make weather fetch real weather history (Open-Meteo, free, no key), then regenerate and rebuild"
 	@echo "make tune    choose model settings on held-out weeks, write config/tuned.json (~1 min)"
 	@echo "make plan    next year's promo plan (both sides gain) into exports/promo_plan_2027.csv"
+	@echo "make bi      build the Evidence dashboards (bi/evidence) from the export: open bi/evidence/build/index.html"
+	@echo "make bi-dev  the same, with a live dev server on http://localhost:3000"
 	@echo "make calibrate  re-run the M5 calibration (downloads the public M5 data from GitHub, ~50 MB)"
 
 .venv:
@@ -79,3 +81,15 @@ tune: model
 
 plan: model
 	$(PY) -m growthlens.planner
+
+# Evidence (open source, SQL + Markdown on DuckDB). Its DuckDB downloads extensions from
+# extensions.duckdb.org the first time; NODE_USE_ENV_PROXY lets Node use a proxy if one is set.
+bi-data: powerbi
+	cp exports/powerbi/growthlens_bi.duckdb bi/evidence/sources/growthlens/
+	cd bi/evidence && npm install --no-audit --no-fund && NODE_USE_ENV_PROXY=1 npm run sources
+
+bi: bi-data
+	cd bi/evidence && NODE_USE_ENV_PROXY=1 npm run build
+
+bi-dev: bi-data
+	cd bi/evidence && NODE_USE_ENV_PROXY=1 npm run dev

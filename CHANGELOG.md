@@ -2,6 +2,11 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.11.0: dashboards outside the app
+- `bi/evidence`: five dashboard pages in open-source Evidence (SQL + Markdown on DuckDB), built with `make bi` from the same export, each labelled as synthetic data.
+- docs/TABLEAU_GUIDE.md: building the main views in Tableau Public on a Mac from the CSV export, with the DAX measures written as Tableau calculations.
+- The export adds `KpiOverview` (the app's headline figures) and one DuckDB file with every table.
+
 ## 0.10.0: feed checks and a fuller Power BI export
 - Reconciliation judges each week against the previous 13 weeks, and a new check compares each POS feed's usual level with the other feeds', naming the biggest stores that never send data. The demo data plants one such feed (Northway West); the check finds it and the three stores.
 - The "Don't quote" list and the landing story include a feed that has always been off.

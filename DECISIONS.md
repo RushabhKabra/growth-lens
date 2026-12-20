@@ -106,6 +106,14 @@ Design and plan: `docs/superpowers/specs/2026-12-20-cannibalization-retailer-opt
 6. **The planner enumerates, it doesn't learn.** About 50 weeks × 5 depths × 3 lengths per item-market is small enough to try every option, so no optimisation library. A gradient-boosted forecaster was rejected: two years of weekly data is too little, and it would be harder to explain to the people who act on the plan.
 7. **The finding changed the story.** Under the stated assumptions none of this year's 640 promotions paid back for us and 639 lost value for both sides together. I checked this by hand: on mainstream lines a fifth of the lift is our own sales and the dip takes another fifth, so the extra margin can't cover the discount. The plan for 2027 is a few premium events; mainstream lines would need a much lower event fee or a different mechanic.
 
+## 1g. Dashboards outside the app (0.11)
+
+Power BI Desktop runs only on Windows, and Rushabh works on a Mac, so the Power BI export couldn't be his only route to a dashboard.
+1. **Evidence (open source) for dashboards I can build and test.** It reads DuckDB and Parquet directly and builds a static site. Evidence has since moved its starter template to a hosted product (Evidence Studio) that needs an account and its own CLI; I used the last open-source template (`@evidence-dev/evidence` 40.1.8, February 2026) instead, which needs neither. [Assumption] the open-source framework stays usable; if it stops being maintained, the pages are plain SQL and move easily.
+2. **Tableau Public for drag-and-drop on a Mac.** A guide, not files: Tableau workbooks are built by hand. [Assumption] Tableau Public publishes publicly, so it's only for synthetic data; the guide says so.
+3. **Looker Studio** would also read the CSVs (free, browser); not set up, to keep one guide.
+4. **Same numbers everywhere.** Raw sums in any BI tool drop the like-for-like rule, so the export carries a `KpiOverview` table with the app's own headline figures.
+
 ## 2. Stack
 
 Kept the default stack: DuckDB (SQL in /sql), Python (pandas, statsmodels), FastAPI, Next.js + TypeScript + Recharts, pytest + Playwright, `make dev`. No change needed.

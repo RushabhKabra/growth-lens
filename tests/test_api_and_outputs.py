@@ -38,14 +38,16 @@ def test_report_has_assumptions_section():
 
 
 def test_powerbi_export():
+    import pandas as pd
+    from growthlens import analytics
     r = powerbi.run()
     assert r["tables"]["FactMarketSales"] > 0
     assert (config.EXPORT_DIR / "powerbi" / "measures.dax").exists()
     assert {"FactPromoEvent", "FactPromoPlan", "SwitchRates", "FactDataQuality", "FactReconciliation",
-            "DimHoliday", "FactWeather"} <= set(r["tables"])
+            "DimHoliday", "FactWeather", "KpiOverview"} <= set(r["tables"])
+    k = pd.read_parquet(config.EXPORT_DIR / "powerbi" / "parquet" / "KpiOverview.parquet").iloc[0]
+    assert k.OurShare == pytest.approx(analytics.overview()["our_share_l52"])
     # the promo table gives the same totals as the app for the latest 52 weeks
-    import pandas as pd
-    from growthlens import analytics
     ev = pd.read_parquet(config.EXPORT_DIR / "powerbi" / "parquet" / "FactPromoEvent.parquet")
     latest = pd.Timestamp(analytics.overview()["latest_week"])
     l52 = ev[ev.StartWeek > latest - pd.Timedelta(weeks=52)]
@@ -56,6 +58,9 @@ def test_powerbi_export():
     assert ev.UPC.notna().all()                       # every event links to DimProduct
     wx = pd.read_parquet(config.EXPORT_DIR / "powerbi" / "parquet" / "FactWeather.parquet")
     assert wx.WeekEnding.max() <= latest              # no made-up future weather
+    import duckdb                                     # one-file copy for DuckDB tools
+    with duckdb.connect(str(config.EXPORT_DIR / "powerbi" / "growthlens_bi.duckdb"), read_only=True) as bi:
+        assert bi.execute("SELECT count(*) FROM FactPromoEvent").fetchone()[0] == len(ev)
 
 
 def test_promotions_are_measured_per_market():

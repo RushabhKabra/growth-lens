@@ -15,15 +15,16 @@ make powerbi          # or the "Export star schema" button on the Power BI expor
 ```
 parquet/  loaded data:  DimProduct, DimMarket, DimWeek, FactMarketSales, FactPOS, FactShipments, FactPanel
           app results: FactPromoEvent, FactPromoPlan, SwitchRates, FactDataQuality, FactReconciliation,
-                       DimHoliday, FactWeather
-csv/      the same tables as CSV
+                       DimHoliday, FactWeather, KpiOverview (the app's headline figures)
+csv/      the same tables as CSV (Tableau Public, Looker Studio and Excel read these; see docs/TABLEAU_GUIDE.md)
+growthlens_bi.duckdb   every table in one DuckDB file (bi/evidence reads it)
 measures.dax
 manifest.json   row counts
 ```
 
 ## 2. Load the tables
 
-1. Power BI Desktop → **Get data → Parquet** (or **Folder** and pick `exports/powerbi/parquet`). Load all fourteen tables.
+1. Power BI Desktop → **Get data → Parquet** (or **Folder** and pick `exports/powerbi/parquet`). Load all fifteen tables.
 2. In Power Query, check types: `WeekEnding` = Date, `UPC` = Text (keep leading zeros), money columns = Decimal.
 
 ## 3. Relationships (Model view)

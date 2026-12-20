@@ -1,0 +1,5 @@
+# Growth Lens tables (copied here by `make bi` from exports/powerbi/growthlens_bi.duckdb).
+name: growthlens
+type: duckdb
+options:
+  filename: growthlens_bi.duckdb

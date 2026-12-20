@@ -24,6 +24,7 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | H | Growth opportunities: SKU × retailer gaps ranked by year-1 net margin after the retailer's margin and a listing fee (v2) | `/opportunities` |
 | I | Weekly report: PDF + Excel in one click or on a schedule, with an Assumptions & limitations section | `/reports`, `make report` |
 | J | Ask in plain English: the question becomes read-only SQL, shown and editable (v2) | `/ask` |
+| | Dashboards outside the app: open-source Evidence pages built from the same export, and a Tableau Public guide for Mac | `bi/evidence`, `make bi`, docs/TABLEAU_GUIDE.md |
 | K | Power BI export: star schema in Parquet/CSV, DAX measures, a connection guide; also the app's results (promo events with switching and the retailer's side, the plan, data quality, holidays, weather), so reports match the app | `/exports`, `make powerbi` |
 | | Trade-spend P&L for all promotions by segment and market, with the margin and funding assumptions editable on screen | `/trade-spend` |
 | | Premium (Hearthstone) growth by segment next to how widely it is stocked | `/premium` |
@@ -81,6 +82,7 @@ make e2e      # Playwright: all 17 screens and the key flows (31 tests), refresh
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
 make plan     # next year's promo plan into exports/promo_plan_2027.csv
+make bi       # Evidence dashboards (open source, SQL + Markdown) into bi/evidence/build/
 make calibrate # re-run the M5 (Walmart) calibration: downloads the public data, ~50 MB
 make weekly   # Monday routine: sort data/inbox, rebuild, write the report with "since the last report"
 make report   # this week's PDF, Excel and sales edition into reports/<week>/
