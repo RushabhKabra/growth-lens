@@ -18,6 +18,8 @@ Planted data problems (the Quality page should find every one):
 - units vs cases: ValuMax ON shipments, W/E 2026-07-04 to 2026-07-25, keyed in units
 - POS vs shipments disagreement: Lakeshore Quebec POS, W/E 2026-09-05 to 2026-10-03,
                   6 of 14 stores missing from the feed
+- feed always off: Northway West POS has never included three of its stores (about 15% of
+                  sales), so its POS runs low against shipments in every week
 - outlier:        one POS row keyed with 100x the real quantity
 
 Planted market patterns:
@@ -406,6 +408,17 @@ def write_pos(truth: pd.DataFrame, products: pd.DataFrame, acv_frame: dict) -> p
     gap_weeks = pd.date_range("2026-09-05", "2026-10-03", freq="W-SAT").strftime("%Y-%m-%d")
     lost = [f"LQC{i:03d}" for i in (1, 3, 5, 8, 11, 13)]
     pos = pos[~(pos.WK_END_DT.isin(gap_weeks) & pos.STORE_NBR.isin(lost))]
+    # PLANTED: Northway West POS has never sent three stores (the store master lists them)
+    sm = pd.DataFrame(store_master)
+    nw = sm[(sm.banner == "Northway Grocers") & (sm.region == "West")].set_index("store").acv_weight
+    never, w = [], 0.0
+    for i in (2, 7, 12, 17, 22, 5, 10, 15, 20):
+        if w >= 0.13 or len(never) >= 3 and w >= 0.10:
+            break
+        s = f"NAB{i:03d}"
+        never.append(s)
+        w += float(nw[s])
+    pos = pos[~pos.STORE_NBR.isin(never)]
     # PLANTED: Lakeshore Ontario missing one week. The "resent" file is saved as a Data hub demo:
     # same rows, a different vendor layout (new column names, US-style dates).
     resend = pos[(pos.BANNER == "LAKESHORE FOODS") & (pos.PROVINCE == "ON") & (pos.WK_END_DT == "2025-12-27")]

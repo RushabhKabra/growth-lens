@@ -166,16 +166,27 @@ def build_reconciliation(con) -> None:
     LEFT JOIN shp USING (banner, region, week_ending)
     LEFT JOIN pos_streams ps ON ps.banner = g.banner AND ps.region = g.region
     ORDER BY 1, 2, 3""")
-    # Normal ratio per stream = its median; a week is flagged when it strays past tolerance.
+    # Each week is judged against the stream's own previous weeks (a rolling median), so a
+    # change is caught from the week it starts; the first weeks, with little history, use the
+    # whole-history median. A stream that has ALWAYS been off is caught by check_feed_levels.
+    w = int(config.ASSUMPTIONS["recon_window_weeks"])
     con.execute(f"""
     CREATE OR REPLACE TABLE recon_weekly AS
-    SELECT *,
-      median(pos_to_ship) OVER (PARTITION BY banner, region) AS pos_to_ship_norm,
-      median(syn_to_ship) OVER (PARTITION BY banner, region) AS syn_to_ship_norm,
-      abs(pos_to_ship / median(pos_to_ship) OVER (PARTITION BY banner, region) - 1)
+    WITH r AS (
+      SELECT *,
+        median(pos_to_ship) OVER (PARTITION BY banner, region ORDER BY week_ending
+                                  ROWS BETWEEN {w} PRECEDING AND 1 PRECEDING) AS pos_roll,
+        count(pos_to_ship) OVER (PARTITION BY banner, region ORDER BY week_ending
+                                 ROWS BETWEEN {w} PRECEDING AND 1 PRECEDING) AS pos_hist,
+        median(pos_to_ship) OVER (PARTITION BY banner, region) AS pos_all,
+        median(syn_to_ship) OVER (PARTITION BY banner, region) AS syn_to_ship_norm
+      FROM recon_weekly)
+    SELECT * EXCLUDE (pos_roll, pos_hist, pos_all),
+      CASE WHEN pos_hist >= {w // 2} THEN pos_roll ELSE pos_all END AS pos_to_ship_norm,
+      abs(pos_to_ship / CASE WHEN pos_hist >= {w // 2} THEN pos_roll ELSE pos_all END - 1)
           > {config.ASSUMPTIONS['pos_vs_shipment_tolerance']} AS flag_pos_vs_ship,
       abs(syn_to_pos - 1) > {config.ASSUMPTIONS['syndicated_vs_pos_tolerance']} AS flag_syn_vs_pos
-    FROM recon_weekly""")
+    FROM r""")
 
 
 def check_reconciliation(con) -> list[dict]:
@@ -203,12 +214,50 @@ def check_reconciliation(con) -> list[dict]:
     return out
 
 
+def check_feed_levels(con) -> list[dict]:
+    """A feed that has always been off never strays from its own history. Compare each POS
+    feed's usual POS-to-shipments ratio with the middle of all feeds' ratios instead (shipments
+    run a few % high everywhere because of stales and returns), and name the stores in the
+    store master that never appear in the feed."""
+    lv = con.execute("""
+        SELECT banner, region, median(pos_to_ship) AS ratio, count(pos_to_ship) AS n_weeks
+        FROM recon_weekly WHERE has_pos_feed AND pos_to_ship IS NOT NULL GROUP BY 1, 2""").df()
+    if len(lv) < 3:
+        return []
+    fleet = float(lv.ratio.median())
+    tol = config.ASSUMPTIONS["feed_level_tolerance"]
+    out = []
+    # stores in the store master that never send a row, per feed: small stores that don't stock
+    # our items are normal everywhere, so compare the missing share with the other feeds
+    miss = con.execute("""
+        SELECT s.banner, s.region, s.store, s.acv_weight FROM dim_store s
+        WHERE NOT EXISTS (SELECT 1 FROM fact_pos p WHERE p.banner = s.banner AND p.region = s.region
+                          AND p.store = s.store)""").df()
+    share = miss.groupby(["banner", "region"]).acv_weight.sum()
+    for r in lv[(lv.ratio / fleet - 1).abs() > tol].itertuples():
+        own = float(share.get((r.banner, r.region), 0.0))
+        usual = float(share.drop((r.banner, r.region), errors="ignore").median()) if len(share) > 1 else 0.0
+        hint = " Every store in the store master appears, so check units or item coverage."
+        if own > usual + 0.03:
+            m = miss[(miss.banner == r.banner) & (miss.region == r.region)].sort_values("acv_weight", ascending=False)
+            top = m[m.acv_weight.cumsum().shift(fill_value=0) < own - usual]
+            hint = (f" Stores that never send data cover {own:.0%} of the banner's sales there, against about "
+                    f"{usual:.0%} for the other feeds (small stores that don't stock our items). Start with the "
+                    f"biggest: {', '.join(f'{x.store} ({x.acv_weight:.0%})' for x in top.itertuples())}.")
+        out.append(_issue("feed_level", "recon_weekly", "high", f"{r.banner} - {r.region}",
+                          f"POS has run {r.ratio / fleet - 1:+.0%} against shipments compared with the other feeds "
+                          f"for its whole history ({r.n_weeks} weeks): ratio {r.ratio:.2f} vs {fleet:.2f}. "
+                          f"A weekly check can't see this because nothing changes." + hint,
+                          int(r.n_weeks)))
+    return out
+
+
 # ----------------------------------------------------------------- run + methods note
 def run_all(con, load_log: list[dict]) -> dict:
     run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
     build_reconciliation(con)
     issues = (check_nulls(con) + check_duplicates(con) + check_gaps(con) + check_upcs(con)
-              + check_fixes(con) + check_reconciliation(con))
+              + check_fixes(con) + check_reconciliation(con) + check_feed_levels(con))
     df = pd.DataFrame(issues, columns=["check_name", "source", "severity", "entity", "week_ending",
                                        "detail", "rows_affected", "action"])
     df.insert(0, "run_id", run_id)
@@ -267,10 +316,13 @@ def methods_note(con, run_id: str, issues: pd.DataFrame, load_log: list[dict]) -
         "## Reconciliation method",
         "",
         "Units for our UPCs are compared weekly by banner and region across three sources. "
-        "Each stream's normal POS-to-shipments ratio is its own median (shipments run a little high because of "
-        f"stales and returns); a week is flagged when the ratio strays more than "
-        f"{config.ASSUMPTIONS['pos_vs_shipment_tolerance']:.0%} from that norm. Syndicated vs POS is flagged past "
-        f"{config.ASSUMPTIONS['syndicated_vs_pos_tolerance']:.0%}.",
+        f"Each week's POS-to-shipments ratio is compared with the stream's previous "
+        f"{config.ASSUMPTIONS['recon_window_weeks']} weeks (shipments run a little high because of stales and "
+        f"returns); a week is flagged when it strays more than "
+        f"{config.ASSUMPTIONS['pos_vs_shipment_tolerance']:.0%} from that rolling norm. A feed whose usual ratio "
+        f"sits more than {config.ASSUMPTIONS['feed_level_tolerance']:.0%} away from the other feeds' is flagged "
+        f"as always off, with the stores the store master lists but the feed never sends. Syndicated vs POS is "
+        f"flagged past {config.ASSUMPTIONS['syndicated_vs_pos_tolerance']:.0%}.",
         "",
         "## Findings this run",
         "",

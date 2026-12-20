@@ -14,6 +14,13 @@ def issues():
         con.close()
 
 
+@pytest.fixture()
+def con():
+    c = db.connect(read_only=True)
+    yield c
+    c.close()
+
+
 def has(issues, check, entity_contains="", week=None):
     hit = issues[(issues.check_name == check) & issues.entity.str.contains(entity_contains, case=False)]
     if week:
@@ -102,3 +109,20 @@ def test_stream_table_counts_each_flagged_week_once():
     from growthlens import analytics
     lq = [s for s in analytics.quality()["streams"] if s["banner"] == "Lakeshore Foods" and s["region"] == "Quebec"][0]
     assert lq["flagged_weeks"] == 5    # same 5 weeks the discrepancy log and the chart show
+
+
+def test_feed_that_was_always_off_is_flagged_with_its_missing_stores(con):
+    df = con.execute("SELECT entity, detail FROM dq_issues WHERE check_name = 'feed_level'").df()
+    assert list(df.entity) == ["Northway Grocers - West"]          # planted: never sent 3 stores
+    for store in ("NAB002", "NAB007", "NAB012"):
+        assert store in df.detail.iloc[0]
+    # the weekly check alone sees nothing there, because nothing changes
+    n = con.execute("""SELECT count(*) FROM recon_weekly WHERE flag_pos_vs_ship
+                       AND banner = 'Northway Grocers' AND region = 'West'""").fetchone()[0]
+    assert n == 0
+
+
+def test_rolling_norm_still_catches_the_five_week_gap(con):
+    weeks = con.execute("""SELECT week_ending FROM recon_weekly WHERE flag_pos_vs_ship
+                           AND banner = 'Lakeshore Foods' AND region = 'Quebec' ORDER BY 1""").df()
+    assert len(weeks) == 5 and str(weeks.week_ending.iloc[0])[:10] == "2026-09-05"

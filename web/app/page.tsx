@@ -29,6 +29,8 @@ export default function OverviewPage() {
   const d = o.data;
   const gap = q.data?.issues.find((i) => i.check_name === "pos_vs_shipments");
   const gapPct = gap?.detail.match(/by ([+-]?\d+%)/)?.[1];
+  const level = q.data?.issues.find((i) => i.check_name === "feed_level");
+  const levelPct = level?.detail.match(/run ([+-]?\d+%)/)?.[1];
   const pl = sh.data?.change.find((c) => c.brand === "Pantry Select");
   return (
     <>
@@ -42,7 +44,7 @@ export default function OverviewPage() {
         <p className="small muted">Fictional bakery, synthetic NielsenIQ-style, Numerator-style, POS and shipment files generated for this demo. Every problem below was planted on purpose and is listed in growthlens/generate.py.</p>
         <ol>
           <li><Link href="/quality">Why don&apos;t the numbers agree?</Link>{" "}
-            {gap ? <>POS for {gap.entity} is {gapPct ?? "well"} off its normal ratio to shipments for {gap.rows_affected} weeks. Before anyone calls that a sales drop, the drill-down shows stores missing from the feed.</> : "Loading the reconciliation flag…"}</li>
+            {gap ? <>POS for {gap.entity} is {gapPct ?? "well"} off its normal ratio to shipments for {gap.rows_affected} weeks. Before anyone calls that a sales drop, the drill-down shows stores missing from the feed.{level && <> And {level.entity} POS has run {levelPct} against the other feeds for its whole history, which a week-by-week check never sees.</>}</> : "Loading the reconciliation flag…"}</li>
           <li><Link href="/share">Who is taking our share?</Link>{" "}
             {d && pl ? <>Our dollar share is down {Math.abs(d.our_share_chg_pts).toFixed(1)} pts in a flat category; private label (Pantry Select) is up {pl.share_chg_pts.toFixed(1)} pts.</> : null}</li>
           <li><Link href="/promotions">Which promotions pay back?</Link>{" "}

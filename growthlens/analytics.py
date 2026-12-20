@@ -50,7 +50,8 @@ def overview() -> dict:
         lfl = con.execute("SELECT count(DISTINCT (market, week_ending)), string_agg(DISTINCT market, ', ') "
                           "FROM v_lfl_excluded").fetchone()
         dq_rows = con.execute("SELECT check_name, entity, detail, week_ending FROM dq_issues "
-                              "WHERE check_name IN ('pos_vs_shipments', 'missing_week') ORDER BY 1, 2, 4").fetchall()
+                              "WHERE check_name IN ('feed_level', 'pos_vs_shipments', 'missing_week') "
+                              "ORDER BY 1, 2, 4").fetchall()
     finally:
         con.close()
     return {
@@ -80,7 +81,11 @@ def do_not_quote(rows) -> list[str]:
     import re
     out, missing = [], {}
     for check, entity, detail, week in rows:
-        if check == "pos_vs_shipments":
+        if check == "feed_level":
+            m = re.search(r"run ([+-]\d+%)", detail)
+            out.append(f"{entity} POS, every week: runs {m.group(1) if m else 'off'} against the other feeds "
+                       "(stores never in the feed); use syndicated for this market")
+        elif check == "pos_vs_shipments":
             m = re.search(r"(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})", detail)
             span = f"weeks ending {m.group(1)} to {m.group(2)}" if m else "flagged weeks"
             out.append(f"{entity} POS, {span}: stores missing from the feed")

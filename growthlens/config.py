@@ -41,6 +41,8 @@ ASSUMPTIONS = {
     "post_promo_weeks": 2,             # weeks after a promo counted as the dip, kept out of baseline
     "pos_vs_shipment_tolerance": 0.15, # flag weekly POS/shipment gaps above 15 %
     "syndicated_vs_pos_tolerance": 0.10,
+    "feed_level_tolerance": 0.10,      # a feed's usual POS/shipment ratio vs the other feeds'
+    "recon_window_weeks": 13,          # each week is judged against the previous 13 weeks
     "acv_target_percentile": 0.75,     # opportunity finder: distribution target
     "listing_fee_per_item_market": 2000.0,  # one-time fee to list one item in one banner-region (C$)
 }
