@@ -24,7 +24,6 @@ import statsmodels.api as sm
 from . import calendar, config
 from .db import connect
 
-WARM_NORMAL_C = config.SEASONAL["warm_normal_c"]          # default; a fitted model carries its own
 MIN_OCCURRENCES = 3            # holiday groups seen fewer times (region x year) fall back to the M5 prior
 
 _CACHE: dict = {}
@@ -182,3 +181,10 @@ def drivers_index(model: dict, base_price, acv) -> np.ndarray:
     e = model["price_elasticity"] if np.isfinite(model["price_elasticity"]) else 0.0
     out = np.exp(e * np.log(p / p.mean()) + model["acv_elasticity"] * np.log(a / a.mean()))
     return out.fillna(1.0).to_numpy()
+
+
+def series_index(segment: str, region: str, series: pd.DataFrame, model: dict | None = None) -> np.ndarray:
+    """Season x holidays x weather x regular price x distribution, per week of a promo_series
+    frame: everything the promo baseline divides out before taking its median."""
+    m = model or fit(segment)
+    return index(segment, region, series.week_ending, model=model) * drivers_index(m, series.base_price, series.acv)

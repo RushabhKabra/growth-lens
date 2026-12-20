@@ -36,7 +36,6 @@ Run:  python -m growthlens.generate
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -202,12 +201,6 @@ def seasonality(seg: str, weeks: pd.DataFrame, region: str, wx: pd.DataFrame | N
 
 
 # --------------------------------------------------------------------------- promotions
-@dataclass
-class Promo:
-    depth: float
-    weeks: list
-
-
 def promo_calendar(products: pd.DataFrame, weeks: pd.DataFrame) -> dict:
     """Promo events per (upc, banner). Same weeks across a banner's regions."""
     cal = {}
@@ -317,10 +310,7 @@ def build_truth(products: pd.DataFrame, weeks: pd.DataFrame):
     return truth.drop(columns=["n_promo", "segment", "promo_mult"]), acv_frame
 
 
-OUR_BRANDS = ("Maple Hearth", "Hearthstone")
-SIBLING_GROUP = {"Hamburger Buns": "buns", "Hot Dog Buns": "buns",
-                 "White Loaf": "loaves", "Whole Wheat Loaf": "loaves", "Multigrain Loaf": "loaves",
-                 "Bagels": "breakfast", "English Muffins": "breakfast"}
+OUR_BRANDS, SIBLING_GROUP = config.OUR_BRANDS, config.SIBLING_GROUP
 OWN_SWITCH_RATE = 0.20     # share of a promoted item's extra units taken from our other items. [Assumption]
 
 

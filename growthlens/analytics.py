@@ -274,11 +274,7 @@ def _season_index(segment: str, market: str, series: pd.DataFrame, seasonal_on: 
     """Season x holidays x weather, times regular price and distribution moves, per week."""
     if not seasonal_on:
         return None
-    region = market.split(" - ")[-1]
-    ix = seasonal.index(segment, region, series.week_ending)
-    if "acv" in series and "base_price" in series:
-        ix = ix * seasonal.drivers_index(seasonal.fit(segment), series.base_price, series.acv)
-    return ix
+    return seasonal.series_index(segment, market.split(" - ")[-1], series)
 
 
 def add_switching(ev: pd.DataFrame, segment: str) -> pd.DataFrame:
@@ -560,7 +556,7 @@ def talking_points() -> dict:
     dnq = overview()["do_not_quote"]
     out = []
     for r in sc.itertuples():
-        pts = [f"Our sales here were {_m(r.our_l52)} in the latest 52 weeks, {r.our_yoy * 100:+.1f}% on the year before; "
+        pts = [f"Our sales here were {money(r.our_l52)} in the latest 52 weeks, {r.our_yoy * 100:+.1f}% on the year before; "
                f"our dollar share is {r.our_share * 100:.1f}% ({r.our_share_chg_pts:+.1f} pts)."]
         if r.pl_share_chg_pts > 0.5:
             pts.append(f"Private label gained {r.pl_share_chg_pts:.1f} pts here.")
@@ -570,7 +566,7 @@ def talking_points() -> dict:
         if len(o):
             top = o.iloc[0]
             pts.append(f"Ask: list {top.description} in {top.region} (in stores doing {top.acv:.0f}% of sales vs "
-                       f"{top.target_acv:.0f}% where it does best), about {_m(top.upside_annual)} a year in sales for you.")
+                       f"{top.target_acv:.0f}% where it does best), about {money(top.upside_annual)} a year in sales for you.")
         e = pf[pf.market.str.startswith(r.banner + " - ")] if len(pf) else pf
         if len(e):
             pts.append(f"Promotions here: {len(e)} events in 52 weeks, {int((e.roi > 0).sum())} paid back for us. "
@@ -582,7 +578,7 @@ def talking_points() -> dict:
     return {"banners": out, "note": "Built from the same numbers as the rest of the app; synthetic demo data."}
 
 
-def _m(x: float) -> str:
+def money(x: float) -> str:
     return f"${x / 1e6:.2f}M" if abs(x) >= 1e6 else f"${x / 1e3:,.0f}K" if abs(x) >= 1e4 else f"${x:,.0f}"
 
 

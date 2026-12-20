@@ -21,10 +21,10 @@ def test_retailer_gain_by_hand():
     # I=150, D=20, U=250, d=0.50, p=4.00, r=0.30, we fund 25%; 30 units switched from a $3.00 item
     r = metrics.retailer_gain(150, 20, 250, 0.50, 4.00, 0.30, 0.25, [(30, 3.00)])
     category = 130 * 4.00 * 0.30 - 30 * 3.00 * 0.30            # 156 - 27 = 129
-    assert r["retailer_category_margin"] == pytest.approx(129.0)
+    assert r["retailer_category_margin"] == pytest.approx(category)
     assert r["retailer_discount_cost"] == pytest.approx(250 * 0.75 * 0.50)
-    assert r["retailer_gain"] == pytest.approx(129.0 - 93.75)
-    assert 1 - 129.0 / 125.0 < 0                                # the category gain covers the whole discount,
+    assert r["retailer_gain"] == pytest.approx(category - 93.75)
+    assert 1 - category / (250 * 0.50) < 0                      # the category gain covers the whole discount,
     assert r["retailer_breakeven_funded_pct"] == 0.0            # so they'd break even with us funding nothing
 
 

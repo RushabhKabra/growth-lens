@@ -1,7 +1,6 @@
 """Hosting basics from Council 3 (engineer): API key, upload cap, audit log, input checks."""
 import io
 
-import pytest
 from fastapi.testclient import TestClient
 
 import api.main as main

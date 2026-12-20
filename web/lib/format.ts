@@ -26,7 +26,7 @@ export const C = {
   ours: "#b4532a", ours2: "#d98b4f", pl: "#2f6f8f", comp1: "#8f9a9f", comp2: "#b9c1c5",
   ink: "#1f2a30", muted: "#6b767c", line: "#e3ded6", pos: "#2c7a4b", neg: "#b23a2e",
 };
-export const BRAND_COLOUR: Record<string, string> = {
+const BRAND_COLOUR: Record<string, string> = {
   "Maple Hearth": C.ours, Hearthstone: C.ours2, "Pantry Select": C.pl, Sunfield: C.comp1, "Prairie Oven": C.comp2,
 };
 export const colourFor = (brand: string) => BRAND_COLOUR[brand] ?? C.comp2;

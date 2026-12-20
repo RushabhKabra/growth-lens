@@ -45,6 +45,13 @@ ASSUMPTIONS = {
     "listing_fee_per_item_market": 2000.0,  # one-time fee to list one item in one banner-region (C$)
 }
 
+# Our brands, and our items that trade shoppers between them (a promo on one pulls from the
+# others). sql/00_macros.sql has the same groups as sibling_group(); keep the two in step.
+OUR_BRANDS = ("Maple Hearth", "Hearthstone")
+SIBLING_GROUP = {"Hamburger Buns": "buns", "Hot Dog Buns": "buns",
+                 "White Loaf": "loaves", "Whole Wheat Loaf": "loaves", "Multigrain Loaf": "loaves",
+                 "Bagels": "breakfast", "English Muffins": "breakfast"}
+
 # Model settings chosen by `make tune` (growthlens/tune.py) on held-out weeks, when that has run.
 # The values above and below are the defaults it starts from.
 SEASONAL = {"fourier_k": 3, "warm_normal_c": 12.0}

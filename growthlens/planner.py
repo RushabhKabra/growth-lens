@@ -28,7 +28,7 @@ import pandas as pd
 import statsmodels.api as sm
 
 from . import analytics, calendar, config, metrics, seasonal, switching
-from .db import connect, promo_series, q
+from .db import connect, promo_series
 
 DEPTHS = [0.15, 0.20, 0.25, 0.30, 0.35]
 LENGTHS = [1, 2, 3]            # weeks per event; one fee per event. [Assumption] lift holds each week

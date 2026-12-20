@@ -23,7 +23,7 @@ import pandas as pd
 from scipy import stats
 
 from . import config, metrics, seasonal
-from .db import connect, promo_series, q
+from .db import connect, promo_series
 
 HOLDOUT_WEEKS = 26
 GRID = {"baseline_window_weeks": [4, 6, 8, 10, 13], "baseline_trend": [False, True],
@@ -41,7 +41,7 @@ def _our_series() -> list[dict]:
                         "weeks": pd.to_datetime(s.week_ending), "units": s.units.astype(float).to_numpy(),
                         "on": s.on_promo.to_numpy(bool),
                         "exclude": (s.competitor_promo.astype(bool) | s.sibling_promo.astype(bool)).to_numpy(),
-                        "price": s.base_price.to_numpy(float), "acv": s.acv.to_numpy(float)})
+                        "frame": s})
         return out
     finally:
         con.close()
@@ -51,8 +51,7 @@ def post_promo_weeks(series: list[dict], max_lag: int = 4) -> dict:
     """How many weeks after a promo are sales significantly under baseline?"""
     devs = {k: [] for k in range(1, max_lag + 1)}
     for s in series:
-        ix = seasonal.index(s["segment"], s["region"], s["weeks"]) * \
-            seasonal.drivers_index(seasonal.fit(s["segment"]), s["price"], s["acv"])
+        ix = seasonal.series_index(s["segment"], s["region"], s["frame"])
         b = metrics.baseline(s["units"], s["on"], 8, max_lag, s["exclude"], index=ix)
         ends = np.flatnonzero(s["on"][:-1] & ~s["on"][1:])
         for e in ends:
@@ -80,8 +79,7 @@ def _index(s: dict, k: int, warm: float, cutoff) -> np.ndarray:
     key = (s["brand"], s["segment"], s["market"], k, warm, cutoff)
     if key not in _IX:
         m = seasonal.fit(s["segment"], k=k, warm_c=warm, cutoff=cutoff)
-        _IX[key] = seasonal.index(s["segment"], s["region"], s["weeks"], model=m) * \
-            seasonal.drivers_index(m, s["price"], s["acv"])
+        _IX[key] = seasonal.series_index(s["segment"], s["region"], s["frame"], model=m)
     return _IX[key]
 
 

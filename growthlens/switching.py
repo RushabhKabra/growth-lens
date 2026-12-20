@@ -21,12 +21,9 @@ import pandas as pd
 import statsmodels.api as sm
 
 from . import config, metrics, seasonal
-from .db import connect, promo_series, q
+from .db import connect, promo_series
 
-OUR_BRANDS = ("Maple Hearth", "Hearthstone")
-SIBLING_GROUP = {"Hamburger Buns": "buns", "Hot Dog Buns": "buns",
-                 "White Loaf": "loaves", "Whole Wheat Loaf": "loaves", "Multigrain Loaf": "loaves",
-                 "Bagels": "breakfast", "English Muffins": "breakfast"}
+OUR_BRANDS, SIBLING_GROUP = config.OUR_BRANDS, config.SIBLING_GROUP
 
 _CACHE: dict = {}
 
@@ -36,13 +33,10 @@ def _series() -> pd.DataFrame:
     con = connect(read_only=True)
     try:
         combos = con.execute("SELECT DISTINCT brand, segment, market FROM v_sales").fetchall()
-        frames, idx_cache = [], {}
+        frames = []
         for brand, seg, market in combos:
             s = promo_series(brand, seg, market, con)
-            region = market.split(" - ")[-1]
-            if (seg, region) not in idx_cache:
-                idx_cache[(seg, region)] = seasonal.index(seg, region, s.week_ending)
-            ix = idx_cache[(seg, region)] * seasonal.drivers_index(seasonal.fit(seg), s.base_price, s.acv)
+            ix = seasonal.series_index(seg, market.split(" - ")[-1], s)
             s["units"] = s.units.astype(float)
             s["baseline"] = metrics.baseline(s.units, s.on_promo, config.ASSUMPTIONS["baseline_window_weeks"],
                                              config.ASSUMPTIONS["post_promo_weeks"],

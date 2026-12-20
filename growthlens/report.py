@@ -21,7 +21,6 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from . import analytics, config
-from .db import connect, q
 
 INK, MUTED, OURS, PL, OTHER = "#1f2a30", "#66737a", "#b4532a", "#2f6f8f", "#a9b4b9"
 
@@ -30,15 +29,10 @@ def pct(x, d=1):
     return "n/a" if x is None or pd.isna(x) else f"{x * 100:+.{d}f}%"
 
 
-def money(x):
-    return f"${x / 1e6:.2f}M" if abs(x) >= 1e6 else f"${x / 1e3:,.0f}K" if abs(x) >= 1e4 else f"${x:,.0f}"
+money = analytics.money
 
 
 # ------------------------------------------------------------------ facts
-def promo_scorecard(weeks: int = 52) -> pd.DataFrame:
-    return pd.DataFrame(analytics.promo_portfolio(weeks)["events"])
-
-
 def build_facts() -> dict:
     o = analytics.overview()
     sh = analytics.share()

@@ -11,7 +11,7 @@ os.environ.setdefault("GL_AS_OF", "2026-12-20")
 
 import pytest  # noqa: E402
 
-from growthlens import config, generate, pipeline  # noqa: E402
+from growthlens import generate, pipeline  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
