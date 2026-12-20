@@ -3,13 +3,13 @@ title: Data quality
 ---
 
 <Alert status=warning>
-<b>Synthetic demo data</b> for a fictional bakery (Maple Hearth Bakeries). NielsenIQ-style and Numerator-style files, not real data. Built from Growth Lens (`make bi`); the numbers match the app.
+<b>Synthetic demo data</b> for a fictional bakery (Maple Hearth Bakeries). NielsenIQ-style and Numerator-style files, not real data. Built from Growth Lens with make bi; the numbers match the app.
 </Alert>
 
 Issues from the latest load, and how POS compares with shipments week by week. Each week is judged against the previous 13 weeks; a feed that has always been off is caught by comparing it with the other feeds.
 
 ```sql issues
-select severity, check_name, entity, week_ending, detail, status, owner
+select severity, check_name, entity, coalesce(strftime(week_ending, '%Y-%m-%d'), 'all weeks') as week, detail, status, owner
 from growthlens.data_quality
 order by case severity when 'high' then 0 when 'medium' then 1 else 2 end, check_name
 ```
@@ -18,7 +18,7 @@ order by case severity when 'high' then 0 when 'medium' then 1 else 2 end, check
   <Column id=severity/>
   <Column id=check_name title="Check"/>
   <Column id=entity/>
-  <Column id=week_ending fmt="yyyy-mm-dd"/>
+  <Column id=week/>
   <Column id=detail wrap=true/>
   <Column id=status/>
 </DataTable>

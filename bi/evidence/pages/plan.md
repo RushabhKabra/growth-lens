@@ -3,7 +3,7 @@ title: The 2027 promotion plan
 ---
 
 <Alert status=warning>
-<b>Synthetic demo data</b> for a fictional bakery (Maple Hearth Bakeries). NielsenIQ-style and Numerator-style files, not real data. Built from Growth Lens (`make bi`); the numbers match the app.
+<b>Synthetic demo data</b> for a fictional bakery (Maple Hearth Bakeries). NielsenIQ-style and Numerator-style files, not real data. Built from Growth Lens with make bi; the numbers match the app.
 </Alert>
 
 Only events where both we and the retailer come out ahead: every week, discount (15–35%) and length (1–3 weeks) was tried for each item and market. "We fund" is the middle of the range both sides accept, which splits the gain evenly. Assumes no competitor promotions and normal weather.
@@ -12,12 +12,11 @@ Only events where both we and the retailer come out ahead: every week, discount 
 select * from growthlens.promo_plan order by start_week, market
 ```
 
-<BigValue data={plan} value=count(*) title="Events" fmt=num0/>
-
 ```sql plan_totals
 select count(*) as events, sum(our_margin) as our_margin, sum(retailer_gain) as retailer_gain from growthlens.promo_plan
 ```
 
+<BigValue data={plan_totals} value=events title="Events where both sides gain" fmt=num0/>
 <BigValue data={plan_totals} value=our_margin title="Our margin from the plan" fmt=usd0k/>
 <BigValue data={plan_totals} value=retailer_gain title="The retailer's gain" fmt=usd0k/>
 

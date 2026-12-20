@@ -3,7 +3,7 @@ title: Promotions
 ---
 
 <Alert status=warning>
-<b>Synthetic demo data</b> for a fictional bakery (Maple Hearth Bakeries). NielsenIQ-style and Numerator-style files, not real data. Built from Growth Lens (`make bi`); the numbers match the app.
+<b>Synthetic demo data</b> for a fictional bakery (Maple Hearth Bakeries). NielsenIQ-style and Numerator-style files, not real data. Built from Growth Lens with make bi; the numbers match the app.
 </Alert>
 
 Every promotion of our items in the latest 52 weeks, measured against a baseline that allows for season, holidays, weather, price and distribution. Our net counts only extra units not taken from our own other items; the retailer's gain is their margin on what the whole category gained, less their share of the discount. Funding share assumed: 50%.

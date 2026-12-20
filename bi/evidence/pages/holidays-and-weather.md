@@ -3,30 +3,26 @@ title: Holidays and weather
 ---
 
 <Alert status=warning>
-<b>Synthetic demo data</b> for a fictional bakery (Maple Hearth Bakeries). NielsenIQ-style and Numerator-style files, not real data. Built from Growth Lens (`make bi`); the numbers match the app.
+<b>Synthetic demo data</b> for a fictional bakery (Maple Hearth Bakeries). NielsenIQ-style and Numerator-style files, not real data. Built from Growth Lens with make bi; the numbers match the app.
 </Alert>
 
 ```sql regions
 select distinct region from growthlens.holidays order by 1
 ```
 
-```sql years
-select distinct year from growthlens.holidays where year >= 2025 order by 1
-```
-
 <Dropdown data={regions} name=region value=region defaultValue="Ontario"/>
-<Dropdown data={years} name=year value=year defaultValue=2027/>
 
-## Holidays to plan for
+## Holidays to plan for, 2027 and 2028
 
 ```sql hol
-select holiday_date, holiday, holiday_group, kind, shopping_week_ending
+select year, holiday_date, holiday, holiday_group, kind, shopping_week_ending
 from growthlens.holidays
-where region = '${inputs.region.value}' and year = ${inputs.year.value}
+where region = '${inputs.region.value}' and year between 2027 and 2028
 order by holiday_date
 ```
 
-<DataTable data={hol} rows=all>
+<DataTable data={hol} rows=all groupBy=year>
+  <Column id=year fmt="0"/>
   <Column id=holiday_date fmt="ddd mmm d"/>
   <Column id=holiday/>
   <Column id=holiday_group title="Group"/>
