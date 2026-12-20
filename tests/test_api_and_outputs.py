@@ -41,6 +41,21 @@ def test_powerbi_export():
     r = powerbi.run()
     assert r["tables"]["FactMarketSales"] > 0
     assert (config.EXPORT_DIR / "powerbi" / "measures.dax").exists()
+    assert {"FactPromoEvent", "FactPromoPlan", "SwitchRates", "FactDataQuality", "FactReconciliation",
+            "DimHoliday", "FactWeather"} <= set(r["tables"])
+    # the promo table gives the same totals as the app for the latest 52 weeks
+    import pandas as pd
+    from growthlens import analytics
+    ev = pd.read_parquet(config.EXPORT_DIR / "powerbi" / "parquet" / "FactPromoEvent.parquet")
+    latest = pd.Timestamp(analytics.overview()["latest_week"])
+    l52 = ev[ev.StartWeek > latest - pd.Timedelta(weeks=52)]
+    s = analytics.promo_portfolio(52)["summary"]
+    assert len(l52) == s["events"]
+    assert l52.Spend.sum() == pytest.approx(s["total_spend"])
+    assert l52.RetailerGain.sum() == pytest.approx(s["retailer_gain"])
+    assert ev.UPC.notna().all()                       # every event links to DimProduct
+    wx = pd.read_parquet(config.EXPORT_DIR / "powerbi" / "parquet" / "FactWeather.parquet")
+    assert wx.WeekEnding.max() <= latest              # no made-up future weather
 
 
 def test_promotions_are_measured_per_market():

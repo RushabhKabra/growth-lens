@@ -13,7 +13,9 @@ make powerbi          # or the "Export star schema" button on the Power BI expor
 [Confirmed] This writes `exports/powerbi/`:
 
 ```
-parquet/  DimProduct, DimMarket, DimWeek, FactMarketSales, FactPOS, FactShipments, FactPanel
+parquet/  loaded data:  DimProduct, DimMarket, DimWeek, FactMarketSales, FactPOS, FactShipments, FactPanel
+          app results: FactPromoEvent, FactPromoPlan, SwitchRates, FactDataQuality, FactReconciliation,
+                       DimHoliday, FactWeather
 csv/      the same tables as CSV
 measures.dax
 manifest.json   row counts
@@ -21,7 +23,7 @@ manifest.json   row counts
 
 ## 2. Load the tables
 
-1. Power BI Desktop → **Get data → Parquet** (or **Folder** and pick `exports/powerbi/parquet`). Load all seven tables.
+1. Power BI Desktop → **Get data → Parquet** (or **Folder** and pick `exports/powerbi/parquet`). Load all fourteen tables.
 2. In Power Query, check types: `WeekEnding` = Date, `UPC` = Text (keep leading zeros), money columns = Decimal.
 
 ## 3. Relationships (Model view)
@@ -33,14 +35,21 @@ All are many-to-one, single direction, from the fact to the dimension:
 | FactMarketSales[UPC], FactPOS[UPC], FactShipments[UPC] | DimProduct[UPC] |
 | FactMarketSales[Market], FactPOS[Market], FactShipments[Market] | DimMarket[Market] |
 | FactMarketSales[WeekEnding], FactPOS[WeekEnding], FactShipments[WeekEnding] | DimWeek[WeekEnding] |
+| FactPromoEvent[UPC], FactPromoPlan[UPC] | DimProduct[UPC] |
+| FactPromoEvent[Market], FactPromoPlan[Market], FactReconciliation[Market] | DimMarket[Market] |
+| FactPromoEvent[StartWeek], FactReconciliation[WeekEnding] | DimWeek[WeekEnding] |
 
 [Assumption] Don't mark DimWeek as a date table: it holds one row per week, not per day, and the measures don't use built-in time intelligence. Year-ago is done with a 364-day shift in `Sales $ YA` instead, which keeps the weeks aligned (same weekday, same week of year).
+
+Leave these unjoined: FactPromoPlan[StartWeek] and DimHoliday run past the last week in DimWeek (the plan year and holidays to 2035); FactWeather and DimHoliday are by region, not market; SwitchRates is one row per rate. Slice them on their own pages, or add a DimRegion if you want them alongside the sales.
+
+[Confirmed] FactPromoEvent gives the same totals as the app: for the latest 52 weeks, its event count, trade spend and retailer gain match the promotions pages exactly (tested). Its rows hold each event's gross and net lift, our spend and margin, the retailer's gain and the funding range where both sides gain. FactWeather stops at the latest sales week; its Source column says whether it is real Open-Meteo history or the synthetic stand-in.
 
 FactPanel sits at brand × region × 4-week period and doesn't join to the weekly facts. Use it on its own page, or add a small DimBrand if you want to slice it with the others.
 
 ## 4. Measures
 
-Create an empty table named `_Measures`, then paste each line of `measures.dax` as a new measure. The file covers sales $, units, average price, YoY, dollar share, L52 vs P52 share change, %ACV, velocity, promo share of sales and the POS-to-shipments ratio.
+Create an empty table named `_Measures`, then paste each line of `measures.dax` as a new measure. The file covers sales $, units, average price, YoY, dollar share, L52 vs P52 share change, %ACV, velocity, promo share of sales and the POS-to-shipments ratio; trade spend, promo net, the retailer's gain, joint value, median gross and net lift, events paying back and events where both sides gain; the plan's margin for us and the retailer; open and high data-quality issues and flagged POS weeks; and temperature against normal.
 
 ## 5. A first report page
 
@@ -48,6 +57,8 @@ Create an empty table named `_Measures`, then paste each line of `measures.dax` 
 - Line: `Sales $` by `DimWeek[WeekEnding]`, legend `DimProduct[Brand]`
 - Matrix: rows `DimMarket[Banner]`, values `Sales $ L52`, `Sales $ YoY %`
 - Slicers: `DimProduct[Segment]`, `DimMarket[Region]`
+
+A second page for trade spend: cards `Trade Spend`, `Promo Net`, `Retailer Gain`, `Events Both Sides Gain`; a matrix of `DimProduct[Segment]` by `DimMarket[Banner]` with `Promo Joint Value`; and a table of FactPromoPlan for next year.
 
 ## 6. Refresh
 

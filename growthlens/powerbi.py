@@ -1,11 +1,17 @@
 """Power BI export (feature K): star schema as Parquet + CSV, plus a DAX measures file.
 
+Two kinds of table: the loaded data (straight from DuckDB) and the results the app works out
+(promo events with switching and the retailer's side, the plan, holidays, weather, data
+quality), so a Power BI report shows the same numbers as the app.
+
 Run:  python -m growthlens.powerbi      -> exports/powerbi/
 """
 from __future__ import annotations
 
 import json
 import shutil
+
+import pandas as pd
 
 from . import config
 from .db import connect
@@ -26,7 +32,56 @@ TABLES = {
     "FactPanel": "SELECT brand AS Brand, region AS Region, period AS Period, period_end AS PeriodEnd, "
                  "penetration_pct AS PenetrationPct, buy_rate AS BuyRate, trips_per_buyer AS TripsPerBuyer, "
                  "buyers_000 AS Buyers000 FROM fact_panel",
+    "FactDataQuality": "SELECT check_name AS CheckName, severity AS Severity, entity AS Entity, week_ending AS WeekEnding, "
+                       "detail AS Detail, rows_affected AS RowsAffected, action AS Action, status AS Status, "
+                       "owner AS Owner, first_seen AS FirstSeen FROM dq_issues",
+    "FactReconciliation": "SELECT banner || ' - ' || region AS Market, week_ending AS WeekEnding, syn_units AS SyndicatedUnits, "
+                          "pos_units AS POSUnits, ship_units AS ShipmentUnits, pos_to_ship AS POSToShipRatio, "
+                          "pos_to_ship_norm AS POSToShipNorm, flag_pos_vs_ship AS FlagPOSvsShip, "
+                          "flag_syn_vs_pos AS FlagSyndicatedVsPOS FROM recon_weekly",
+    "DimHoliday": "SELECT region AS Region, holiday_date AS HolidayDate, holiday AS Holiday, label AS HolidayGroup, "
+                  "kind AS Kind, week_ending AS ShoppingWeekEnding FROM dim_holiday",
+    "FactWeather": "SELECT region AS Region, week_ending AS WeekEnding, temp_c AS TempC, temp_normal_c AS TempNormalC, "
+                   "temp_anomaly_c AS TempVsNormalC, precip_mm AS PrecipMm, source AS Source FROM fact_weather "
+                   "WHERE week_ending <= (SELECT max(week_ending) FROM dim_week)",
 }
+
+
+def _results() -> dict[str, pd.DataFrame]:
+    """Tables the app works out in Python, renamed for Power BI."""
+    from . import analytics, planner, switching
+    ev = analytics.add_roi(analytics._portfolio_events(104))
+    con = connect(read_only=True)
+    try:
+        upc = con.execute("SELECT brand, segment, upc FROM dim_product WHERE is_ours").df()
+    finally:
+        con.close()
+    ev = ev.merge(upc, on=["brand", "segment"], how="left")
+    promo = pd.DataFrame({
+        "UPC": ev.upc, "Brand": ev.brand, "Segment": ev.segment, "Market": ev.market,
+        "StartWeek": pd.to_datetime(ev.start), "Weeks": ev.weeks, "DiscountPct": ev.depth_pct,
+        "BaselineUnits": ev.baseline, "PromoUnits": ev.units, "IncrementalUnits": ev.incremental,
+        "NetIncrementalUnits": ev.net_incremental, "CategoryIncrementalUnits": ev.category_incremental,
+        "LiftPct": ev.lift_pct, "NetLiftPct": ev.net_lift_pct, "DipUnits": ev.dip_units,
+        "Spend": ev.spend, "IncrementalMargin": ev.incremental_margin, "ROI": ev.roi,
+        "BreakevenLiftPct": ev.breakeven_lift, "BreakevenFundedPct": ev.breakeven_funded_pct,
+        "RetailerGain": ev.retailer_gain, "RetailerBreakevenFundedPct": ev.retailer_breakeven_funded_pct,
+        "WinWin": ev.win_win, "OwnSwitchRate": ev.own_switch_rate, "CompetitorSwitchRate": ev.comp_switch_rate})
+    p = planner.plan(2027)
+    sl = pd.DataFrame(p["slots"])
+    plan = pd.DataFrame() if sl.empty else sl.merge(upc, on=["brand", "segment"], how="left").pipe(lambda d: pd.DataFrame({
+        "PlanYear": p["year"], "UPC": d.upc, "Brand": d.brand, "Segment": d.segment, "Market": d.market,
+        "StartWeek": pd.to_datetime(d.week_ending), "Weeks": d.weeks, "Holiday": d.holiday, "DiscountPct": d.depth,
+        "FundingSharePct": d.fair_funded_pct, "FundingMinPct": d.f_retailer, "FundingMaxPct": d.f_us,
+        "NetIncrementalUnits": d.net_incremental, "OurMargin": d.our_margin, "RetailerGain": d.retailer_gain,
+        "JointValue": d.joint_value}))
+    sw = switching.summary()
+    rates = pd.DataFrame(
+        [{"Type": "Own items", "AppliesTo": k, **v} for k, v in sw["own_rate"].items()]
+        + [{"Type": "Competitors", "AppliesTo": k, **v} for k, v in sw["competitor_rate"].items()]
+    ).rename(columns={"rate": "Rate", "low": "Low95", "high": "High95", "events": "Events"})
+    return {"FactPromoEvent": promo, "FactPromoPlan": plan, "SwitchRates": rates}
+
 
 DAX = """// Growth Lens measures. Paste into a new measure table in Power BI Desktop.
 // Synthetic demo data only.
@@ -62,6 +117,31 @@ Promo Share of Sales % = DIVIDE ( [Promo $], [Sales $] )
 POS Units = SUM ( FactPOS[Units] )
 Shipment Units = SUM ( FactShipments[Units] )
 POS to Shipments Ratio = DIVIDE ( [POS Units], [Shipment Units] )
+
+// Promotions: same numbers as the app (FactPromoEvent, one row per event)
+Promo Events = COUNTROWS ( FactPromoEvent )
+Trade Spend = SUM ( FactPromoEvent[Spend] )
+Promo Incremental Margin = SUM ( FactPromoEvent[IncrementalMargin] )
+Promo Net = [Promo Incremental Margin] - [Trade Spend]
+Retailer Gain = SUM ( FactPromoEvent[RetailerGain] )
+Promo Joint Value = [Promo Net] + [Retailer Gain]
+Lift % (median) = MEDIAN ( FactPromoEvent[LiftPct] )
+Net Lift % (median) = MEDIAN ( FactPromoEvent[NetLiftPct] )
+Events Paying Back = CALCULATE ( [Promo Events], FactPromoEvent[ROI] > 0 )
+Events Both Sides Gain = CALCULATE ( [Promo Events], FactPromoEvent[WinWin] = TRUE () )
+
+// The plan (FactPromoPlan)
+Plan Events = COUNTROWS ( FactPromoPlan )
+Plan Our Margin = SUM ( FactPromoPlan[OurMargin] )
+Plan Retailer Gain = SUM ( FactPromoPlan[RetailerGain] )
+
+// Data quality
+Open Issues = CALCULATE ( COUNTROWS ( FactDataQuality ), FactDataQuality[Status] <> "resolved" )
+High Issues = CALCULATE ( [Open Issues], FactDataQuality[Severity] = "high" )
+Flagged POS Weeks = CALCULATE ( COUNTROWS ( FactReconciliation ), FactReconciliation[FlagPOSvsShip] = TRUE () )
+
+// Weather
+Temp vs Normal C = AVERAGE ( FactWeather[TempVsNormalC] )
 """
 
 
@@ -80,13 +160,19 @@ def run() -> dict:
             counts[name] = con.execute(f"SELECT count(*) FROM ({sql})").fetchone()[0]
     finally:
         con.close()
+    for name, df in _results().items():
+        df.to_parquet(out / "parquet" / f"{name}.parquet", index=False)
+        df.to_csv(out / "csv" / f"{name}.csv", index=False)
+        counts[name] = int(len(df))
     (out / "measures.dax").write_text(DAX)
     (out / "README.txt").write_text(
         "Star schema for Power BI. See docs/POWERBI_GUIDE.md.\n" + config.SYNTHETIC_LABEL + "\n"
         "Relationships: Fact*[UPC] -> DimProduct[UPC]; Fact*[Market] -> DimMarket[Market]; "
-        "Fact*[WeekEnding] -> DimWeek[WeekEnding] (all many-to-one, single direction).\n")
+        "Fact*[WeekEnding] -> DimWeek[WeekEnding] (all many-to-one, single direction). "
+        "FactPromoEvent[StartWeek] -> DimWeek[WeekEnding]. FactPromoPlan, DimHoliday, FactWeather and SwitchRates "
+        "stand alone: they reach beyond the weeks in DimWeek or sit at another grain.\n")
     (out / "manifest.json").write_text(json.dumps(counts, indent=2))
-    return {"folder": str(out.relative_to(config.ROOT)), "tables": counts}
+    return {"folder": config.rel(out), "tables": counts}
 
 
 if __name__ == "__main__":

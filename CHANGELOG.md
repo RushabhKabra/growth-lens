@@ -2,6 +2,13 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.10.0: feed checks and a fuller Power BI export
+- Reconciliation judges each week against the previous 13 weeks, and a new check compares each POS feed's usual level with the other feeds', naming the biggest stores that never send data. The demo data plants one such feed (Northway West); the check finds it and the three stores.
+- The "Don't quote" list and the landing story include a feed that has always been off.
+- The Power BI export adds the app's results: promo events (gross and net lift, our money, the retailer's side), the 2027 plan, switching rates, data-quality issues, weekly reconciliation, holidays and weather, with matching DAX measures. Its promo totals match the app.
+- Docs describe Growth Lens as a tool for the day-to-day job; the council reviews note their wording was edited.
+- 91 pytest and 31 Playwright tests.
+
 ## 0.9.0: cannibalization, the retailer's view, self-tuning and a promo planner
 - Own-item switching planted in the demo data (20% of a promo's extra units, within buns, loaves and breakfast) and measured: lift is now shown gross and net of our own items, with what competitors lost.
 - The retailer's side of every promotion: their category margin less their share of the discount, and the funding range where both sides come out ahead. Our ROI uses extra units net of our own items.

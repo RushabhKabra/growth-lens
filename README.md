@@ -24,7 +24,7 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | H | Growth opportunities: SKU × retailer gaps ranked by year-1 net margin after the retailer's margin and a listing fee (v2) | `/opportunities` |
 | I | Weekly report: PDF + Excel in one click or on a schedule, with an Assumptions & limitations section | `/reports`, `make report` |
 | J | Ask in plain English: the question becomes read-only SQL, shown and editable (v2) | `/ask` |
-| K | Power BI export: star schema in Parquet/CSV, DAX measures, a connection guide (v2) | `/exports`, `make powerbi` |
+| K | Power BI export: star schema in Parquet/CSV, DAX measures, a connection guide; also the app's results (promo events with switching and the retailer's side, the plan, data quality, holidays, weather), so reports match the app | `/exports`, `make powerbi` |
 | | Trade-spend P&L for all promotions by segment and market, with the margin and funding assumptions editable on screen | `/trade-spend` |
 | | Premium (Hearthstone) growth by segment next to how widely it is stocked | `/premium` |
 | | Promo planner: next year's events where both we and the retailer gain, the funding share that splits the gain, and the fee each product line would need | `/planner`, `make plan` |
@@ -58,7 +58,7 @@ These are the planted patterns, recovered by the tool (week ending 2026-12-12, l
 - The planner's answer for 2027: 24 three-week events on Hearthstone sourdough and ancient grains (plus two on bagels) are the only ones that leave both sides ahead; everything else runs at regular price. Mainstream lines would need the per-event fee to fall from $250 to $140 (buns) or less; loaves don't work at any fee.
 - The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $44K a year in retail sales, or about $10K of year-1 net margin to us after the retailer's margin and a $2,000 listing fee. The top 25 gaps add up to about $50K of year-1 net margin; 20 of them are positive.
 - Holidays and weather: buns sell about 25–30% more on summer long weekends and 2.6% more per °C above normal; loaves dip about 10% at Christmas and New Year. The promo baseline expects those weeks, which cut the error on summer bun lifts from about 41 points to 11.
-- Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, and 5 weeks of POS missing 6 stores.
+- Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, 5 weeks of POS missing 6 stores, and a POS feed that has never sent three of its stores (11% low in every week, so only a check against the other feeds can see it).
 
 The full story is in [docs/CASE_STUDY.md](docs/CASE_STUDY.md).
 
@@ -76,7 +76,7 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (89 tests)
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (91 tests)
 make e2e      # Playwright: all 17 screens and the key flows (31 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
