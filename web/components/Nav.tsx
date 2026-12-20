@@ -20,6 +20,7 @@ const GROUPS: { name: string; links: { href: string; label: string }[] }[] = [
     links: [
       { href: "/sales", label: "How are we selling?" },
       { href: "/pricing", label: "Did the price increase hurt?" },
+      { href: "/trade-spend", label: "What is trade spend buying?" },
       { href: "/panel", label: "Who buys, and who switched?" },
       { href: "/opportunities", label: "Where can we grow?" },
       { href: "/hub", label: "Load and map files" },

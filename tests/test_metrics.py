@@ -107,3 +107,11 @@ def test_elasticity_recovers_known_value():
     assert est["elasticity"] == pytest.approx(-1.5, abs=0.05)
     assert est["ci_low"] < -1.5 < est["ci_high"]
     assert est["promo_elasticity"] == pytest.approx(-3.0, abs=0.1)
+
+
+def test_lift_interval():
+    lo, hi = m.lift_interval(units=250, baseline_units=100, sigma=0.10, weeks=1)
+    assert lo == pytest.approx(250 / (100 * np.exp(0.196)) - 1)
+    assert hi == pytest.approx(250 / (100 * np.exp(-0.196)) - 1)
+    lo2, hi2 = m.lift_interval(250, 100, 0.10, weeks=4)          # more weeks, narrower range
+    assert hi2 - lo2 < hi - lo

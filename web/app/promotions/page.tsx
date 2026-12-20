@@ -2,17 +2,19 @@
 import { useMemo, useState } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Kpi, Legend, PageHead, Select, Status } from "@/components/ui";
+import { AssumptionsPanel, useAssumptions, type Money } from "@/components/Assumptions";
 import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, money, num, pct, tone } from "@/lib/format";
 
-type Ev = { event: number; start: string; weeks: number; depth_pct: number; units: number; baseline: number; incremental: number; lift_pct: number; post_dip_pct: number | null; spend: number; roi: number; breakeven_lift: number | null; breakeven_funded_pct: number; competitor_promo_weeks: number };
+type Ev = { event: number; start: string; weeks: number; depth_pct: number; units: number; baseline: number; incremental: number; lift_pct: number; post_dip_pct: number | null; spend: number; roi: number; breakeven_lift: number | null; breakeven_funded_pct: number; competitor_promo_weeks: number; lift_low: number | null; lift_high: number | null };
 type Data = {
   series: { week_ending: string; units: number; baseline: number; on_promo: boolean }[];
   events: Ev[];
   summary: { events?: number; avg_lift_pct?: number; avg_post_dip_pct?: number; total_incremental?: number; total_spend?: number; avg_roi?: number; events_paying_back?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number; scope?: string };
   calendar: { week_ending: string; banner: string; brand: string; upcs_on_promo: number; avg_discount: number }[];
   assumptions: Record<string, number>;
+  defaults: Money;
 };
 
 export default function PromotionsPage() {
@@ -21,7 +23,8 @@ export default function PromotionsPage() {
   const [market, setMarket] = useState("Northway Grocers - Ontario");
   const [brand, segment] = pick.split("|");
   const banner = market.split(" - ")[0];
-  const { data, loading, error } = useApi<Data>(`/api/promotions?${qs({ brand, segment, market })}`);
+  const asm = useAssumptions();
+  const { data, loading, error } = useApi<Data>(`/api/promotions?${qs({ brand, segment, market })}${asm.query ? `&${asm.query}` : ""}`);
   const s = data?.summary ?? {};
   const cal = useMemo(() => {
     const rows = (data?.calendar ?? []).filter((c) => c.banner === banner);
@@ -37,6 +40,8 @@ export default function PromotionsPage() {
         <Select label="Our product line" value={pick} options={f.data?.our_segments ?? [pick]} onChange={setPick} />
         <Select label="Market (retailer and region)" value={market} options={f.data?.markets ?? [market]} onChange={setMarket} />
       </PageHead>
+      <Card title="Assumptions" className="small"><AssumptionsPanel defaults={data?.defaults} values={asm.values} setValues={asm.setValues} /></Card>
+      <div style={{ height: 12 }} />
       <Status loading={loading} error={error} />
       {s.scope && <p className="small muted" style={{ margin: "0 0 8px" }} data-testid="promo-scope">Scope: {s.scope}. The portfolio figure for all items and markets is on the landing page and in the Monday report.</p>}
       <div className="grid g4" style={{ marginBottom: 16 }}>
@@ -76,7 +81,7 @@ export default function PromotionsPage() {
                 {(data?.events ?? []).slice().reverse().map((e) => (
                   <tr key={e.event}>
                     <td>{e.start}</td><td className="n">{e.weeks}</td><td className="n">{pct(e.depth_pct, 0, false)}</td><td className="n">{num(e.units)}</td>
-                    <td className="n">{num(e.baseline)}</td><td className="n">{num(e.incremental)}</td><td className="n">{pct(e.lift_pct, 0)}</td>
+                    <td className="n">{num(e.baseline)}</td><td className="n">{num(e.incremental)}</td><td className="n">{pct(e.lift_pct, 0)}{e.lift_low !== null && e.lift_high !== null && <div className="small muted">{(e.lift_low * 100).toFixed(0)} to {(e.lift_high * 100).toFixed(0)}%</div>}</td>
                     <td className="n">{e.breakeven_lift === null ? "n/a" : pct(e.breakeven_lift, 0)}</td>
                     <td className={`n ${tone(e.post_dip_pct)}`}>{pct(e.post_dip_pct, 0)}</td><td className="n">{money(e.spend)}</td>
                     <td className={`n ${tone(e.roi)}`}>{pct(e.roi, 0)}</td><td className="n">{pct(e.breakeven_funded_pct, 0, false)}</td>

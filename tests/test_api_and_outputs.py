@@ -89,3 +89,34 @@ def test_overview_names_what_not_to_quote():
     o = client.get("/api/overview").json()
     assert any("Lakeshore Foods - Quebec POS" in x for x in o["do_not_quote"])
     assert o["our_brands"] == "Maple Hearth + Hearthstone"
+
+
+def test_what_if_assumptions_move_the_answer():
+    base = client.get("/api/trade-spend").json()["summary"]
+    low = client.get("/api/trade-spend?funded_pct=0.25").json()["summary"]
+    assert low["funded_pct"] == 0.25 and low["events_paying_back"] > base["events_paying_back"]
+    assert low["total_spend"] < base["total_spend"]
+    assert client.get("/api/trade-spend?funded_pct=2").status_code == 400      # out of range
+    # break-even funding is a property of each event, not of the assumed funding
+    assert low["median_breakeven_funded_pct"] == pytest.approx(base["median_breakeven_funded_pct"])
+
+
+def test_trade_spend_pnl_adds_up():
+    d = client.get("/api/trade-spend").json()
+    seg = d["pnl"]["by_segment"]
+    assert sum(r["spend"] for r in seg) == pytest.approx(d["summary"]["total_spend"])
+    assert sum(r["net"] for r in seg) == pytest.approx(d["summary"]["net_after_spend"])
+
+
+def test_opportunity_net_margin():
+    from growthlens import analytics, config
+    r = analytics.opportunities(5)["rows"][0]
+    a = config.ASSUMPTIONS
+    expect = r["upside_annual"] * (1 - a["retailer_margin_pct"]) * a["gross_margin_pct"] - a["listing_fee_per_item_market"]
+    assert r["year1_net_margin"] == pytest.approx(expect)
+
+
+def test_lift_interval_contains_lift():
+    from growthlens import analytics
+    ev = analytics.promotions()["events"]
+    assert all(e["lift_low"] <= e["lift_pct"] <= e["lift_high"] for e in ev if e["lift_low"] is not None)

@@ -42,6 +42,7 @@ ASSUMPTIONS = {
     "pos_vs_shipment_tolerance": 0.15, # flag weekly POS/shipment gaps above 15 %
     "syndicated_vs_pos_tolerance": 0.10,
     "acv_target_percentile": 0.75,     # opportunity finder: distribution target
+    "listing_fee_per_item_market": 2000.0,  # one-time fee to list one item in one banner-region (C$)
 }
 
 # When each feed is due: the period it covers (days) and how many days after the period ends

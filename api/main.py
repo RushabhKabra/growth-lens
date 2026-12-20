@@ -84,9 +84,31 @@ def pricing(brand: str = "Maple Hearth", segment: str = "White Loaf"):
     return analytics.pricing(brand, segment)
 
 
+def _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee) -> dict:
+    return {"trade_funded_pct": funded_pct, "gross_margin_pct": gross_margin_pct,
+            "retailer_margin_pct": retailer_margin_pct, "promo_fixed_fee": promo_fixed_fee}
+
+
 @app.get("/api/promotions")
-def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", market: str = "Northway Grocers - Ontario"):
-    return analytics.promotions(brand, segment, market)
+def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", market: str = "Northway Grocers - Ontario",
+               funded_pct: float | None = None, gross_margin_pct: float | None = None,
+               retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None):
+    try:
+        return analytics.promotions(brand, segment, market,
+                                    _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/trade-spend")
+def trade_spend(funded_pct: float | None = None, gross_margin_pct: float | None = None,
+                retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None):
+    """Portfolio trade-spend P&L (latest 52 weeks) under default or what-if assumptions."""
+    try:
+        out = analytics.promo_portfolio(52, _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {k: out[k] for k in ("summary", "pnl", "assumptions", "defaults")}
 
 
 @app.get("/api/promotions/portfolio")

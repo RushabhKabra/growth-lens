@@ -182,11 +182,33 @@ def price_margin(brand: str = "Maple Hearth", segment: str = "White Loaf", chang
 
 
 # ------------------------------------------------------------------ promotions (F)
-def promo_events(series: pd.DataFrame, list_price: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+MONEY_KEYS = ("gross_margin_pct", "retailer_margin_pct", "promo_fixed_fee", "trade_funded_pct")
+LIMITS = {"gross_margin_pct": (0.0, 0.9), "retailer_margin_pct": (0.0, 0.6),
+          "promo_fixed_fee": (0.0, 20000.0), "trade_funded_pct": (0.0, 1.0)}
+
+
+def assumptions(overrides: dict | None = None) -> dict:
+    """The config assumptions with any on-screen overrides applied (Council 3, finance:
+    "let me change the funding share, margin and fee and watch the answer move")."""
+    a = dict(A)
+    for k, v in (overrides or {}).items():
+        if v is None:
+            continue
+        if k not in LIMITS:
+            raise ValueError(f"Unknown assumption: {k}")
+        lo, hi = LIMITS[k]
+        if not lo <= float(v) <= hi:
+            raise ValueError(f"{k} must be between {lo} and {hi}")
+        a[k] = float(v)
+    return a
+
+
+def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Baseline, incremental, dip and ROI per promo event for one market's weekly series.
 
     `series` comes from sql/analytics/promo_series.sql: one row per calendar week, NULL
-    units for missing weeks, and a competitor_promo flag.
+    units for missing weeks, and a competitor_promo flag. The volume side (baseline, lift,
+    dip) does not depend on the money assumptions; add_roi() prices it.
     """
     s = series.reset_index(drop=True).copy()
     s["units"] = s.units.astype(float)
@@ -194,6 +216,12 @@ def promo_events(series: pd.DataFrame, list_price: float) -> tuple[pd.DataFrame,
     exclude = s.competitor_promo.astype(bool) if "competitor_promo" in s else None
     s["baseline"] = metrics.baseline(s.units, s.on_promo, A["baseline_window_weeks"], post_weeks, exclude)
     s["incremental"] = np.where(s.on_promo, metrics.incremental(s.units, s.baseline), 0.0)
+    # how noisy is this series around its baseline in clean weeks? (gives each lift an error bar)
+    clean = (~s.on_promo.astype(bool)) & s.units.notna() & s.baseline.notna() & (s.units > 0)
+    if exclude is not None:
+        clean &= ~exclude
+    resid = np.log(s.units[clean] / s.baseline[clean])
+    sigma = float(resid.std()) if len(resid) > 8 else float("nan")
     events, prev = [], False
     for i, r in s.iterrows():
         if r.on_promo and not prev:
@@ -202,8 +230,6 @@ def promo_events(series: pd.DataFrame, list_price: float) -> tuple[pd.DataFrame,
             events[-1]["rows"].append(i)
         prev = bool(r.on_promo)
     out = []
-    net_price = list_price * (1 - A["retailer_margin_pct"])
-    unit_margin = net_price * A["gross_margin_pct"]
     for e in events:
         rows = s.loc[e["rows"]]
         if rows.units.isna().any():
@@ -220,24 +246,46 @@ def promo_events(series: pd.DataFrame, list_price: float) -> tuple[pd.DataFrame,
         if len(win) and not win.units.isna().any():
             dip = metrics.post_promo_dip(win.units.sum(), win.baseline.sum())
             dip_units = float((win.baseline - win.units).clip(lower=0).sum())
-        discount = float((rows.base_price - rows.price).mean())
-        roi = metrics.promo_roi(rows.incremental.sum(), dip_units, rows.units.sum(), discount,
-                                unit_margin, A["promo_fixed_fee"], A["trade_funded_pct"])
+        base, units = float(rows.baseline.sum()), float(rows.units.sum())
+        lo, hi = metrics.lift_interval(units, base, sigma, len(rows))
         out.append({
             "event": e["event"], "start": e["start"], "weeks": len(rows),
             "depth_pct": float(1 - rows.price.mean() / rows.base_price.mean()),
-            "units": float(rows.units.sum()), "baseline": float(rows.baseline.sum()),
-            "incremental": float(rows.incremental.sum()),
-            "lift_pct": metrics.lift(rows.incremental.sum(), rows.baseline.sum()),
-            "post_dip_pct": dip, "dip_weeks_measured": len(win) if dip is not None else 0,
+            "units": units, "baseline": base, "incremental": units - base,
+            "lift_pct": metrics.lift(units - base, base), "lift_low": lo, "lift_high": hi,
+            "post_dip_pct": dip, "dip_units": dip_units, "dip_weeks_measured": len(win) if dip is not None else 0,
             "competitor_promo_weeks": int(rows.competitor_promo.sum()) if "competitor_promo" in rows else 0,
-            **roi,
+            "discount_per_unit": float((rows.base_price - rows.price).mean()), "list_price": float(list_price),
         })
-    return s, pd.DataFrame(out)
+    ev = pd.DataFrame(out)
+    return s, add_roi(ev, a)
+
+
+def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
+    """Price each event under the money assumptions: spend, margin, ROI, break-even values."""
+    if ev.empty:
+        return ev
+    a = a or A
+    ev = ev.copy()
+    unit_margin = ev.list_price * (1 - a["retailer_margin_pct"]) * a["gross_margin_pct"]
+    rois = [metrics.promo_roi(r.incremental, r.dip_units, r.units, r.discount_per_unit, m,
+                              a["promo_fixed_fee"], a["trade_funded_pct"])
+            for r, m in zip(ev.itertuples(), unit_margin)]
+    for k in ("spend", "incremental_margin", "roi", "breakeven_lift", "breakeven_funded_pct"):
+        ev[k] = [r[k] for r in rois]
+    # what our share of the discount would cost if each event were funded at its break-even share
+    ev["spend_saving_at_breakeven"] = (np.clip(a["trade_funded_pct"] - ev.breakeven_funded_pct, 0, None)
+                                       * ev.discount_per_unit * ev.units)
+    return ev
+
+
+def _money(a: dict) -> dict:
+    return {k: a[k] for k in MONEY_KEYS}
 
 
 def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
-               market: str = "Northway Grocers - Ontario") -> dict:
+               market: str = "Northway Grocers - Ontario", overrides: dict | None = None) -> dict:
+    a = assumptions(overrides)
     con = connect(read_only=True)
     try:
         series = q("promo_series", con, brand=brand, segment=segment, market=market)
@@ -249,7 +297,7 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
         cal = q("promo_calendar", con)
     finally:
         con.close()
-    s, ev = promo_events(series, lp)
+    s, ev = promo_events(series, lp, a)
     summary = {}
     if len(ev):
         summary = {"events": int(len(ev)), "avg_lift_pct": float(ev.lift_pct.mean()),
@@ -263,18 +311,18 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
     summary["scope"] = f"{brand} {segment}, {market}, all events in 2 years"
     return {"series": _records(s), "events": _records(ev), "summary": summary,
             "calendar": _records(cal), "market": market,
-            "assumptions": {k: A[k] for k in ("gross_margin_pct", "retailer_margin_pct", "promo_fixed_fee",
-                                              "trade_funded_pct", "baseline_window_weeks", "post_promo_weeks")}}
+            "assumptions": {**_money(a), "baseline_window_weeks": A["baseline_window_weeks"],
+                            "post_promo_weeks": A["post_promo_weeks"]},
+            "defaults": _money(A)}
 
 
 _PORTFOLIO_CACHE: dict = {}
 
 
-def promo_portfolio(weeks: int = 52) -> dict:
-    """Every promo event for our items in every market in the latest `weeks` weeks, with the
-    portfolio totals. This is the one promo figure the overview, report and docs quote
-    (Council 3: three different scopes read as contradictions). Cached per model build."""
-    key = (weeks, config.DB_PATH.stat().st_mtime, tuple(sorted(A.items())))
+def _portfolio_events(weeks: int) -> pd.DataFrame:
+    """Volume side of every promo event for our items in every market (slow: ~4 s), cached
+    per model build. Money assumptions are applied afterwards, so what-ifs are instant."""
+    key = (weeks, config.DB_PATH.stat().st_mtime, A["baseline_window_weeks"], A["post_promo_weeks"])
     if key in _PORTFOLIO_CACHE:
         return _PORTFOLIO_CACHE[key]
     con = connect(read_only=True)
@@ -282,18 +330,36 @@ def promo_portfolio(weeks: int = 52) -> dict:
         lp = con.execute("SELECT s.brand, s.segment, s.market, sum(p.list_price * s.units) / sum(s.units) "
                          "FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL").fetchall()
         latest = pd.Timestamp(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0])
-        rows = []
+        frames = []
         for brand, seg, market, price in lp:
             _, ev = promo_events(q("promo_series", con, brand=brand, segment=seg, market=market), price)
             if ev.empty:
                 continue
             ev = ev[pd.to_datetime(ev.start) > latest - pd.Timedelta(weeks=weeks)]
-            for r in ev.to_dict(orient="records"):
-                rows.append({"brand": brand, "segment": seg, "market": market, **r})
+            frames.append(ev.assign(brand=brand, segment=seg, market=market))
     finally:
         con.close()
-    ev = pd.DataFrame(rows)
-    summary = {}
+    ev = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    _PORTFOLIO_CACHE.clear()
+    _PORTFOLIO_CACHE[key] = ev
+    return ev
+
+
+def _pnl(ev: pd.DataFrame, by: str) -> list[dict]:
+    g = ev.groupby(by).agg(events=("event", "size"), paying_back=("roi", lambda r: int((r > 0).sum())),
+                           spend=("spend", "sum"), incremental_margin=("incremental_margin", "sum"),
+                           saving_at_breakeven=("spend_saving_at_breakeven", "sum")).reset_index()
+    g["net"] = g.incremental_margin - g.spend
+    return _records(g.sort_values("net"))
+
+
+def promo_portfolio(weeks: int = 52, overrides: dict | None = None) -> dict:
+    """Every promo event for our items in every market in the latest `weeks` weeks, with the
+    portfolio totals and a trade-spend P&L by segment and market. This is the one promo
+    figure the overview, report and docs quote (Council 3)."""
+    a = assumptions(overrides)
+    ev = add_roi(_portfolio_events(weeks), a)
+    summary, pnl = {}, {}
     if len(ev):
         be = ev.breakeven_lift.replace(np.inf, np.nan)
         summary = {"scope": f"All our items in all markets, latest {weeks} weeks", "events": int(len(ev)),
@@ -304,11 +370,11 @@ def promo_portfolio(weeks: int = 52) -> dict:
                    "total_spend": float(ev.spend.sum()),
                    "total_incremental_margin": float(ev.incremental_margin.sum()),
                    "net_after_spend": float(ev.incremental_margin.sum() - ev.spend.sum()),
-                   "funded_pct": A["trade_funded_pct"]}
-    out = {"summary": summary, "events": _records(ev)}
-    _PORTFOLIO_CACHE.clear()
-    _PORTFOLIO_CACHE[key] = out
-    return out
+                   "saving_at_breakeven": float(ev.spend_saving_at_breakeven.sum()),
+                   "funded_pct": a["trade_funded_pct"]}
+        pnl = {"by_segment": _pnl(ev, "segment"), "by_market": _pnl(ev, "market")}
+    return {"summary": summary, "pnl": pnl, "events": _records(ev),
+            "assumptions": _money(a), "defaults": _money(A)}
 
 
 # ------------------------------------------------------------------ data quality (B)
@@ -379,8 +445,15 @@ def opportunities(limit: int = 25) -> dict:
         return text[:1].upper() + text[1:] + "."
 
     d["why"] = d.apply(why, axis=1)
-    d = d[d.upside_annual > 0].sort_values("upside_annual", ascending=False).head(limit)
+    # Council 3 (finance): gross retail sales are not money we keep. Our year-1 net margin =
+    # retail upside x our net share (1 - retailer margin) x gross margin - one-time listing fee.
+    d["margin_upside_annual"] = d.upside_annual * (1 - A["retailer_margin_pct"]) * A["gross_margin_pct"]
+    d["year1_net_margin"] = d.margin_upside_annual - A["listing_fee_per_item_market"]
+    d = d[d.upside_annual > 0].sort_values("year1_net_margin", ascending=False).head(limit)
     return {"rows": _records(d), "method": (
         f"Target %ACV = the item's {int(A['acv_target_percentile'] * 100)}th percentile %ACV across markets. "
         "Upside = (target - current %ACV) x velocity x 52 weeks, using the lower of this market's velocity and "
-        "the item's median velocity. Price index above 110 cuts the estimate by 25%.")}
+        "the item's median velocity. Price index above 110 cuts the estimate by 25%. "
+        f"Year-1 net margin = that retail upside x {1 - A['retailer_margin_pct']:.0%} (our share after the retailer's margin) "
+        f"x {A['gross_margin_pct']:.0%} gross margin - a ${A['listing_fee_per_item_market']:,.0f} one-time listing fee. "
+        "Ranked by year-1 net margin.")}

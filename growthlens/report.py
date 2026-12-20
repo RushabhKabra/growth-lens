@@ -94,8 +94,9 @@ def insights(f: dict) -> list[str]:
     if len(f["opportunities"]):
         top = f["opportunities"].iloc[0]
         out.append(f"Biggest listing gap: {top.description} at {top.market}. It's in stores doing {top.acv:.0f}% of "
-                   f"the market's sales, against {top.target_acv:.0f}% in its best markets; closing the gap is worth "
-                   f"about {money(top.upside_annual)} a year in gross sales, before listing fees.")
+                   f"the market's sales, against {top.target_acv:.0f}% in its best markets. Closing the gap is worth "
+                   f"about {money(top.upside_annual)} a year in retail sales, or about {money(top.year1_net_margin)} "
+                   "of year-1 net margin to us after the retailer's margin and a listing fee.")
     dnq = f["overview"]["do_not_quote"]
     out.append(f"Data quality: {len(f['quality']['issues'])} issues logged, {sum(i['severity'] == 'high' for i in f['quality']['issues'])} high severity. "
                + ("Don't quote: " + "; ".join(dnq) + "." if dnq else "Nothing to hold back this week."))
@@ -244,10 +245,10 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
     op = f["opportunities"]
     if len(op):
         story += [Paragraph("Top growth opportunities", h2),
-                  table(op, ["description", "market", "acv", "target_acv", "upside_annual"],
-                        [str, str, lambda x: f"{x:.0f}", lambda x: f"{x:.0f}", money],
-                        [2.4 * inch, 2.0 * inch, 0.6 * inch, 0.8 * inch, 1.0 * inch],
-                        ["Product", "Market", "%ACV", "Target %ACV", "Upside / yr"], num_from=2)]
+                  table(op, ["description", "market", "acv", "target_acv", "upside_annual", "year1_net_margin"],
+                        [str, str, lambda x: f"{x:.0f}", lambda x: f"{x:.0f}", money, money],
+                        [2.2 * inch, 1.8 * inch, 0.5 * inch, 0.7 * inch, 0.8 * inch, 0.9 * inch],
+                        ["Product", "Market", "%ACV", "Target", "Retail $/yr", "Year-1 net"], num_from=2)]
     issues = pd.DataFrame(f["quality"]["summary"])
     story += [Paragraph("Data quality", h2),
               table(issues, ["check_name", "severity", "source", "issues", "action"],

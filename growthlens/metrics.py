@@ -84,6 +84,18 @@ def lift(incremental_units: float, baseline_units: float) -> float:
     return incremental_units / baseline_units if baseline_units else float("nan")
 
 
+def lift_interval(units: float, baseline_units: float, sigma: float, weeks: int = 1,
+                  z: float = 1.96) -> tuple[float, float]:
+    """Rough 95% range for one event's lift, from how much this series normally wanders
+    around its baseline (sigma = std of log(actual / baseline) in clean weeks).
+    Over `weeks` promo weeks the noise averages down by sqrt(weeks). Treats the baseline's
+    own error as part of sigma; a range, not a formal confidence interval."""
+    if not baseline_units or not np.isfinite(sigma):
+        return float("nan"), float("nan")
+    s = sigma / np.sqrt(max(weeks, 1))
+    return float(units / (baseline_units * np.exp(z * s)) - 1), float(units / (baseline_units * np.exp(-z * s)) - 1)
+
+
 def post_promo_dip(actual_after: float, baseline_after: float) -> float:
     """Dip % after a promo = actual / baseline − 1 over the post-promo window (negative = dip)."""
     return actual_after / baseline_after - 1 if baseline_after else float("nan")
