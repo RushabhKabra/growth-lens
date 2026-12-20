@@ -120,3 +120,24 @@ def test_lift_interval_contains_lift():
     from growthlens import analytics
     ev = analytics.promotions()["events"]
     assert all(e["lift_low"] <= e["lift_pct"] <= e["lift_high"] for e in ev if e["lift_low"] is not None)
+
+
+def test_talking_points_are_plain_sentences():
+    d = client.get("/api/talking-points").json()
+    assert len(d["banners"]) >= 3
+    for b in d["banners"]:
+        text = " ".join(b["points"])
+        assert "our dollar share" in text and "SELECT" not in text and "p-value" not in text.lower()
+
+
+def test_premium_view_shows_growth():
+    d = client.get("/api/premium").json()
+    assert {s["segment"] for s in d["segments"]} >= {"Sourdough"}
+    assert max(s["yoy"] for s in d["segments"]) > 0.05      # planted: premium sourdough grows
+
+
+def test_report_has_sales_edition():
+    meta = client.get("/api/report/latest").json()
+    assert meta.get("sales_pdf", "").endswith(".pdf")
+    r = client.get(f"/api/files/{meta['sales_pdf']}")
+    assert r.status_code == 200 and r.content[:4] == b"%PDF"

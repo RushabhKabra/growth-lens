@@ -22,6 +22,10 @@ export default function OverviewPage() {
   const rep = useApi<{ headlines?: string[]; week?: string; commentary?: string }>("/api/report/latest");
   const q = useApi<{ issues: Issue[] }>("/api/quality");
   const pr = useApi<Portfolio>("/api/promotions/portfolio");
+  const pm = useApi<{ segments: { segment: string; yoy: number; l52: number }[] }>("/api/premium");
+  const op = useApi<{ rows: { year1_net_margin: number; upside_annual: number }[] }>("/api/opportunities?limit=25");
+  const grow = pm.data?.segments.filter((x) => x.yoy > 0.03).sort((a, b) => b.yoy - a.yoy) ?? [];
+  const opNet = op.data?.rows.reduce((a, r) => a + r.year1_net_margin, 0);
   const d = o.data;
   const gap = q.data?.issues.find((i) => i.check_name === "pos_vs_shipments");
   const gapPct = gap?.detail.match(/by ([+-]?\d+%)/)?.[1];
@@ -43,12 +47,15 @@ export default function OverviewPage() {
             {d && pl ? <>Our dollar share is down {Math.abs(d.our_share_chg_pts).toFixed(1)} pts in a flat category; private label (Pantry Select) is up {pl.share_chg_pts.toFixed(1)} pts.</> : null}</li>
           <li><Link href="/promotions">Which promotions pay back?</Link>{" "}
             {pr.data?.events ? <>Across all our items and markets in the latest 52 weeks ({pr.data.events} events), promos lifted units {pct(pr.data.median_lift_pct, 0)} but needed {pct(pr.data.median_breakeven_lift, 0)} to pay back, so {pr.data.events_paying_back} did. They pay back only if we fund about {pct(pr.data.median_breakeven_funded_pct, 0, false)} of the discount, not the {pct(pr.data.funded_pct, 0, false)} we assume.</> : "Loading the promo summary…"}</li>
+          <li><Link href="/premium">Where do we grow?</Link>{" "}
+            {grow.length ? <>Premium is the bright spot: Hearthstone {grow.map((g) => `${g.segment} ${pct(g.yoy, 0)}`).join(", ")} like-for-like. </> : null}
+            {opNet !== undefined ? <>Closing the top 25 distribution gaps is worth about <strong>{money(opNet)}</strong> of year-1 net margin to us (<Link href="/opportunities">ranked list</Link>).</> : null}</li>
           <li><Link href="/reports">Monday report</Link> One click builds the PDF and the Excel file, with Assumptions &amp; limitations always included.</li>
           <li><Link href="/ask">Ask a question, see the SQL</Link> A plain-English question becomes one read-only SELECT, shown before its result.</li>
         </ol>
       </section>
       {d && (
-        <div className="grid g4" style={{ marginBottom: 16 }}>
+        <div className="grid g5" style={{ marginBottom: 16 }}>
           <Kpi testId="kpi-sales" label="Our sales, latest 52 weeks" value={money(d.our_dollars_l52)}
                delta={`${pct(d.our_yoy)} vs prior 52 weeks (category ${pct(d.cat_yoy)})`} deltaValue={d.our_yoy} />
           <Kpi label="Our dollar share (Maple Hearth + Hearthstone)" value={`${(d.our_share_l52 * 100).toFixed(1)}%`}
@@ -57,6 +64,8 @@ export default function OverviewPage() {
                delta={`${pts(d.pl_share_chg_pts)}: the share is moving here`} deltaValue={-d.pl_share_chg_pts} />
           <Kpi label="Latest week, our sales" value={money(d.latest_week_dollars)}
                delta={`${pct(d.latest_week_yoy)} vs same week last year`} deltaValue={d.latest_week_yoy} />
+          <Kpi testId="kpi-listing" label="Listing upside, year-1 net margin" value={opNet !== undefined ? money(opNet) : "…"}
+               delta="top 25 distribution gaps, after retailer margin and listing fees" />
         </div>
       )}
       <div className="grid g3">

@@ -116,6 +116,16 @@ def promotions_portfolio():
     return analytics.promo_portfolio(52)["summary"]
 
 
+@app.get("/api/talking-points")
+def talking_points():
+    return analytics.talking_points()
+
+
+@app.get("/api/premium")
+def premium():
+    return analytics.premium()
+
+
 @app.get("/api/quality")
 def quality():
     return analytics.quality()

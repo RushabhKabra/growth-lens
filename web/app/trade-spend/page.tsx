@@ -14,7 +14,7 @@ function PnlTable({ rows, by }: { rows: Row[]; by: "segment" | "market" }) {
   return (
     <div className="table-wrap">
       <table data-testid={`pnl-${by}`}>
-        <thead><tr><th>{by === "segment" ? "Segment" : "Market"}</th><th className="n">Events</th><th className="n">Paid back</th><th className="n">Spend</th><th className="n">Extra margin</th><th className="n">Net</th><th className="n">Saving at break-even funding</th></tr></thead>
+        <thead><tr><th>{by === "segment" ? "Segment" : "Market"}</th><th className="n">Events</th><th className="n">Paid back</th><th className="n">Spend</th><th className="n">Extra margin</th><th className="n">Net</th><th className="n">Saving at break-even</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r[by]}><td>{r[by]}</td><td className="n">{num(r.events)}</td><td className="n">{num(r.paying_back)}</td>
             <td className="n">{money(r.spend)}</td><td className="n">{money(r.incremental_margin)}</td>

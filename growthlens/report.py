@@ -319,6 +319,38 @@ def since_last(now: dict) -> list[str]:
     return [f"Compared with the report of {when}:"] + (out or ["No change in the headline numbers or the data-issue counts."])
 
 
+def write_sales_pdf(f: dict, tp: dict, out) -> None:
+    """Sales edition: one card per retailer in plain sentences. No SQL, no statistics."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import inch
+    from reportlab.platypus import KeepTogether, ListFlowable, ListItem, Paragraph, SimpleDocTemplate, Spacer
+
+    ss = getSampleStyleSheet()
+    body = ParagraphStyle("b", parent=ss["BodyText"], fontSize=10, leading=14, textColor=colors.HexColor(INK))
+    small = ParagraphStyle("s", parent=body, fontSize=8, leading=10.5, textColor=colors.HexColor(MUTED))
+    h1 = ParagraphStyle("h1", parent=ss["Heading1"], fontSize=17, textColor=colors.HexColor(INK))
+    h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontSize=12.5, textColor=colors.HexColor(INK), spaceBefore=12)
+    o = f["overview"]
+    story = [Paragraph(f"Retailer talking points, week ending {o['latest_week']}", h1),
+             Paragraph("Sales edition of the Monday report. SYNTHETIC DEMO DATA for a fictional bakery; "
+                       "NielsenIQ-style and Numerator-style files, not real data.", small), Spacer(1, 8),
+             Paragraph(f"Across all tracked retailers our sales are {pct(o['our_yoy'])} like-for-like against a category at "
+                       f"{pct(o['cat_yoy'])}; private label is the brand gaining share. Lead with premium (Hearthstone), "
+                       "ask for the listings below, and ask for more retailer funding on promotions.", body)]
+    for b in tp["banners"]:
+        items = ListFlowable([ListItem(Paragraph(p, body), leftIndent=12) for p in b["points"]], bulletType="bullet", start="•")
+        block = [Paragraph(b["banner"], h2), items]
+        if b["do_not_quote"]:
+            block.append(Paragraph("<b>Don't quote:</b> " + "; ".join(b["do_not_quote"]), small))
+        story.append(KeepTogether(block))
+    story += [Spacer(1, 12), Paragraph("Figures come from the same model as the full report. Sales upside is retail sales a year; "
+                                       "it is a ranking aid, not a forecast.", small)]
+    SimpleDocTemplate(str(out), pagesize=letter, leftMargin=0.8 * inch, rightMargin=0.8 * inch,
+                      topMargin=0.7 * inch, bottomMargin=0.7 * inch, title="Retailer talking points").build(story)
+
+
 def run() -> dict:
     f = build_facts()
     lines, how = llm_rephrase(insights(f))
@@ -331,7 +363,9 @@ def run() -> dict:
     pdf, xlsx = outdir / f"weekly_report_{week}.pdf", outdir / f"weekly_report_{week}.xlsx"
     write_pdf(f, lines, how, paths, pdf)
     write_excel(f, lines, xlsx)
-    meta = {"week": week, "pdf": str(pdf.relative_to(config.ROOT)), "xlsx": str(xlsx.relative_to(config.ROOT)),
+    sales = outdir / f"sales_talking_points_{week}.pdf"
+    write_sales_pdf(f, analytics.talking_points(), sales)
+    meta = {"week": week, "pdf": config.rel(pdf), "xlsx": config.rel(xlsx), "sales_pdf": config.rel(sales),
             "headlines": lines, "commentary": how, "since_last": f["since_last"],
             "generated_at": datetime.now().isoformat(timespec="seconds")}
     config.RUNS_DIR.mkdir(parents=True, exist_ok=True)

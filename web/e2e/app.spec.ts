@@ -17,6 +17,9 @@ const PAGES: [string, string, RegExp][] = [
   ["/reports", "weekly-report", /Monday report/],
   ["/ask", "ask", /Ask a question, see the SQL/],
   ["/exports", "powerbi-export", /Export to Power BI/],
+  ["/trade-spend", "trade-spend", /What is trade spend buying/],
+  ["/premium", "premium", /Where is premium growing/],
+  ["/talking-points", "talking-points", /What do I say to each retailer/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -84,4 +87,28 @@ test("data hub auto-maps a resent POS file in a new layout", async ({ page }) =>
   await expect(page.getByTestId("hub-type")).toHaveText("pos");
   await shot(page, "data-hub-mapping");
   // Loading it is covered by `make demo-upload`, so the e2e run leaves the demo data unchanged.
+});
+
+
+test("what-if funding changes the trade-spend answer", async ({ page }) => {
+  await page.goto("/trade-spend");
+  const net = page.getByTestId("ts-net");
+  await expect(net).toContainText("spend exceeded");
+  await page.getByTestId("a-trade_funded_pct").fill("25");
+  await page.getByRole("button", { name: "Recalculate" }).click();
+  await expect(net).not.toContainText("spend exceeded");
+  await expect(page.getByText("What-if: not the defaults")).toBeVisible();
+  await page.getByRole("button", { name: "Back to defaults" }).click();
+  await expect(net).toContainText("spend exceeded");
+});
+
+test("overview shows the growth step and listing tile", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("demo-path")).toContainText("Premium is the bright spot");
+  await expect(page.getByTestId("kpi-listing")).toContainText("$");
+});
+
+test("talking points read as sentences", async ({ page }) => {
+  await page.goto("/talking-points");
+  await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
 });

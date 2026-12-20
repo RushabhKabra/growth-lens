@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Card, PageHead } from "@/components/ui";
 import { postJSON, useApi } from "@/lib/api";
 
-type Meta = { week?: string; pdf?: string; xlsx?: string; headlines?: string[]; commentary?: string; generated_at?: string };
+type Meta = { week?: string; pdf?: string; xlsx?: string; sales_pdf?: string; headlines?: string[]; commentary?: string; generated_at?: string };
 
 export default function ReportsPage() {
   const [nonce, setNonce] = useState(0);
@@ -28,6 +28,7 @@ export default function ReportsPage() {
             <div className="toolbar" style={{ marginTop: 14 }}>
               <a className="btn" href={`/api/files/${m.pdf}`}>Download PDF</a>
               <a className="btn secondary" href={`/api/files/${m.xlsx}`}>Download Excel</a>
+              {m.sales_pdf && <a className="btn secondary" data-testid="sales-pdf" href={`/api/files/${m.sales_pdf}`}>Sales edition (PDF)</a>}
             </div>
           )}
         </Card>

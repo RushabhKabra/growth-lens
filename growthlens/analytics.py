@@ -457,3 +457,47 @@ def opportunities(limit: int = 25) -> dict:
         f"Year-1 net margin = that retail upside x {1 - A['retailer_margin_pct']:.0%} (our share after the retailer's margin) "
         f"x {A['gross_margin_pct']:.0%} gross margin - a ${A['listing_fee_per_item_market']:,.0f} one-time listing fee. "
         "Ranked by year-1 net margin.")}
+
+
+# ------------------------------------------------------------------ sales and growth views (Council 3)
+def premium() -> dict:
+    """Hearthstone, the premium brand: the part of our business that is growing."""
+    d = q("premium")
+    by_seg = d.groupby("segment").agg(l52=("l52", "first"), yoy=("yoy", "first")).reset_index()
+    acv = d.pivot_table(index="segment", columns="region", values="acv").reset_index()
+    return {"segments": _records(by_seg), "acv_by_region": _records(acv),
+            "regions": [c for c in acv.columns if c != "segment"]}
+
+
+def talking_points() -> dict:
+    """What a sales account manager can say to each retailer this week, in plain sentences."""
+    sc = q("banner_scorecard")
+    opps = pd.DataFrame(opportunities(100)["rows"])
+    pf = pd.DataFrame(promo_portfolio(52)["events"])
+    dnq = overview()["do_not_quote"]
+    out = []
+    for r in sc.itertuples():
+        pts = [f"Our sales here were {_m(r.our_l52)} in the latest 52 weeks, {r.our_yoy * 100:+.1f}% on the year before; "
+               f"our dollar share is {r.our_share * 100:.1f}% ({r.our_share_chg_pts:+.1f} pts)."]
+        if r.pl_share_chg_pts > 0.5:
+            pts.append(f"Private label gained {r.pl_share_chg_pts:.1f} pts here.")
+        if pd.notna(r.premium_yoy) and r.premium_yoy > 0:
+            pts.append(f"Hearthstone (premium) grew {r.premium_yoy * 100:+.0f}% here: lead with it.")
+        o = opps[(opps.banner == r.banner) & (opps.year1_net_margin > 0)] if len(opps) else opps
+        if len(o):
+            top = o.iloc[0]
+            pts.append(f"Ask: list {top.description} in {top.region} (in stores doing {top.acv:.0f}% of sales vs "
+                       f"{top.target_acv:.0f}% where it does best), about {_m(top.upside_annual)} a year in sales for you.")
+        e = pf[pf.market.str.startswith(r.banner + " - ")] if len(pf) else pf
+        if len(e):
+            pts.append(f"Promotions here: {len(e)} events in 52 weeks, {int((e.roi > 0).sum())} paid back for us. "
+                       f"Ask for more retailer funding: at the lift they get, we break even funding about "
+                       f"{e.breakeven_funded_pct.median() * 100:.0f}% of the discount.")
+        warn = [x for x in dnq if x.lower().startswith(r.banner.lower())]
+        out.append({"banner": r.banner, "points": pts, "do_not_quote": warn,
+                    "our_l52": float(r.our_l52), "our_yoy": float(r.our_yoy), "our_share": float(r.our_share)})
+    return {"banners": out, "note": "Built from the same numbers as the rest of the app; synthetic demo data."}
+
+
+def _m(x: float) -> str:
+    return f"${x / 1e6:.2f}M" if abs(x) >= 1e6 else f"${x / 1e3:,.0f}K" if abs(x) >= 1e4 else f"${x:,.0f}"
