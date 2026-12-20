@@ -22,7 +22,11 @@ Planted data problems (the Quality page should find every one):
 
 Planted market patterns:
 - promo spikes with a post-promo dip
-- seasonality (buns peak in BBQ season and long weekends; holiday dip for loaves)
+- seasonality (buns peak in barbecue season; back-to-school bump for loaves)
+- holiday weeks from the real provincial calendar (growthlens/calendar.py), each moving
+  sales by its M5-measured effect on US food; buns gain a further 30% on summer long weekends
+- weather: buns sell 2.5% more per °C above normal in warm-season weeks (real Open-Meteo
+  history if `make weather` has run, otherwise the labelled synthetic stand-in)
 - Maple Hearth list price increase of 7 % from W/E 2026-03-07
 - private label ("Pantry Select") gaining share every week
 - premium sourdough / ancient grains growing while white bread declines
@@ -37,7 +41,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from . import config
+from . import calendar, config, weather
 
 rng = np.random.default_rng(config.SEED)
 
@@ -169,22 +173,31 @@ def build_weeks() -> pd.DataFrame:
     return df
 
 
-LONG_WEEKENDS = ["2025-05-17", "2025-06-28", "2025-08-30", "2026-05-16", "2026-06-27", "2026-09-05"]
+BUNS_SUMMER_LONG_WEEKEND = 1.30      # on top of the general food effect. [Assumption]
+BUNS_PER_DEGREE = 0.025              # +2.5% per °C above normal when the normal is >= 12 °C. [Assumption]
 
 
-def seasonality(seg: str, weeks: pd.DataFrame) -> np.ndarray:
+def seasonality(seg: str, weeks: pd.DataFrame, region: str, wx: pd.DataFrame | None = None) -> np.ndarray:
+    """Seasonal curve x holiday weeks x weather for one segment in one region."""
     woy = weeks.week_of_year.values
-    s = np.ones(len(weeks))
     if "Buns" in seg:
-        # BBQ season: smooth bump May-September, peak in July
-        s = 1 + 0.45 * np.exp(-((woy - 28) / 7.0) ** 2)
-        lw = weeks.week_ending.isin(pd.to_datetime(LONG_WEEKENDS)).values
-        s = s * np.where(lw, 1.30, 1.0)
+        s = 1 + 0.45 * np.exp(-((woy - 28) / 7.0) ** 2)               # barbecue season, peak in July
     elif seg in ("Bagels", "English Muffins"):
         s = 1 + 0.08 * np.cos(2 * np.pi * (woy - 2) / 52)
     else:
         s = 1 + 0.05 * np.exp(-((woy - 36) / 2.5) ** 2)              # back to school
-        s = s * np.where((woy >= 51) | (woy <= 1), 0.93, 1.0)        # holiday dip
+    t = calendar.holidays_table()
+    t = t[(t.region == region) & t.week_ending.isin(weeks.week_ending)]
+    pos = {d: i for i, d in enumerate(weeks.week_ending)}
+    for r in t.itertuples():
+        m = r.prior_multiplier
+        if "Buns" in seg and r.summer_long_weekend:
+            m *= BUNS_SUMMER_LONG_WEEKEND
+        s[pos[r.week_ending]] *= m
+    if wx is not None and "Buns" in seg:
+        w = wx[wx.region == region].set_index("week_ending").reindex(weeks.week_ending)
+        warm = (w.temp_normal_c >= 12).values
+        s = s * np.where(warm, np.exp(BUNS_PER_DEGREE * w.temp_anomaly_c.fillna(0).values), 1.0)
     return s
 
 
@@ -237,14 +250,18 @@ def build_truth(products: pd.DataFrame, weeks: pd.DataFrame):
     elasticity_reg = {"Sourdough": -0.9, "Ancient Grains": -0.8}
     acv_frame = {}
     rows = []
+    wx, _ = weather.weekly_history()
+    seas_cache = {}
     for _, p in products.iterrows():
         desc, _, base_units, _, trend = SEGMENTS[p.segment]
         mfr, _, _, strength, _ = BRANDS[p.brand]
-        seas = seasonality(p.segment, weeks)
         eff, step = price_increase[p.brand]
         price_step = np.where(we >= np.datetime64(eff), 1 + step, 1.0)
         e_reg = elasticity_reg.get(p.segment, -1.4)
         for banner, region, size, n_stores, bidx in MARKETS:
+            if (p.segment, region) not in seas_cache:
+                seas_cache[(p.segment, region)] = seasonality(p.segment, weeks, region, wx)
+            seas = seas_cache[(p.segment, region)]
             reg_price = p.base_price * bidx * price_step
             reg_price = np.round(np.floor(reg_price * 10) / 10 + 0.09, 2)     # x.x9 endings
             depth = cal[(p.upc, banner)]
@@ -478,6 +495,11 @@ def main() -> None:
     products = build_products()
     weeks = build_weeks()
     truth, acv_frame = build_truth(products, weeks)
+    wx, _ = weather.weekly_history()
+    seas = pd.concat([pd.DataFrame({"segment": seg, "region": reg, "week_ending": weeks.week_ending,
+                                    "seasonal_truth": seasonality(seg, weeks, reg, wx)})
+                      for seg in SEGMENTS for reg in sorted({m[1] for m in MARKETS})])
+    seas.to_csv(config.RAW_DIR / "_generator_season.csv", index=False)      # tests only
     write_product_master(products)
     syn = write_syndicated(truth, products)
     pos = write_pos(truth, products, acv_frame)
@@ -485,7 +507,9 @@ def main() -> None:
     write_panel(truth, products, weeks)
     # Ground truth for tests only (what a perfect pipeline should recover). Not loaded by the app.
     meta = {"label": config.SYNTHETIC_LABEL, "rows": {"syndicated": len(syn), "pos": len(pos), "shipments": len(shp)},
-            "true_regular_elasticity": -1.4, "price_increase": {"brand": "Maple Hearth", "week": "2026-03-07", "step": 0.07}}
+            "true_regular_elasticity": -1.4, "price_increase": {"brand": "Maple Hearth", "week": "2026-03-07", "step": 0.07},
+            "buns_per_degree": BUNS_PER_DEGREE, "buns_summer_long_weekend": BUNS_SUMMER_LONG_WEEKEND,
+            "weather_source": weather.weekly_history()[1]}
     (config.RAW_DIR / "_generator_truth.json").write_text(json.dumps(meta, indent=2))
     print(json.dumps(meta["rows"]))
 

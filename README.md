@@ -27,6 +27,7 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | K | Power BI export: star schema in Parquet/CSV, DAX measures, a connection guide (v2) | `/exports`, `make powerbi` |
 | | Trade-spend P&L for all promotions by segment and market, with the margin and funding assumptions editable on screen | `/trade-spend` |
 | | Premium (Hearthstone) growth by segment next to how widely it is stocked | `/premium` |
+| | Planning calendar of holiday weeks for any year to 2035 by region, what each holiday and each °C is worth per segment, and weather against normal with a live forecast | `/calendar`, `make weather` |
 | | Talking points per retailer in plain sentences, also sent as a sales edition PDF with the Monday report | `/talking-points` |
 | | Monday routine: an inbox folder, feed freshness per source, and an issue register that remembers new, recurring, acknowledged and resolved issues | `/quality`, `make weekly` |
 
@@ -45,13 +46,14 @@ The landing page, **This week's story**, is a six-step path; the full script and
 
 These are the planted patterns, recovered by the tool (week ending 2026-12-12, latest 52 weeks vs prior 52, like-for-like):
 
-- Our sales fell 5.7% while the category was flat (−0.6%). Our dollar share dropped 2.0 points to 36.7%.
+- Our sales fell 5.8% while the category was flat (−0.7%). Our dollar share dropped 2.0 points to 36.7%.
 - Private label gained 2.8 points to 16.2%. In the panel, 47% of Maple Hearth's lost volume went to it.
-- Maple Hearth white loaf loses about 1.3% of units for each 1% on the shelf price (elasticity −1.31, 95% CI −1.67 to −0.94). The March increase cost 13% of regular-week units but still raised our margin about 4%, under the stated cost assumptions.
-- Premium lines grew: Hearthstone ancient grains +12% and sourdough +10% like-for-like.
-- Trade spend of $672K over 52 weeks bought $473K of extra margin (net −$199K at 50% funding). Funded at each event's break-even share, the same promotions would have cost about $185K less.
-- Across all our items and markets in the latest 52 weeks (640 events), promotions lift units by about 140%, but the median event needed about 300% to pay back with us funding half the discount; 6 did. At the lift they got, the median event breaks even only if we fund about a quarter of the discount. The answer depends on the funding assumption, so the tool shows break-even values next to ROI.
+- Maple Hearth white loaf loses about 1.3% of units for each 1% on the shelf price (elasticity −1.26, 95% CI −1.62 to −0.89). The March increase cost 13% of regular-week units but still raised our margin about 4%, under the stated cost assumptions.
+- Premium lines grew: Hearthstone ancient grains +12% and sourdough +11% like-for-like.
+- Trade spend of $670K over 52 weeks bought $474K of extra margin (net −$196K at 50% funding). Funded at each event's break-even share, the same promotions would have cost about $183K less.
+- Across all our items and markets in the latest 52 weeks (640 events), promotions lift units by about 140%, but the median event needed about 300% to pay back with us funding half the discount; 4 did. At the lift they got, the median event breaks even only if we fund about a quarter of the discount. The answer depends on the funding assumption, so the tool shows break-even values next to ROI.
 - The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $52K a year in retail sales, or about $12K of year-1 net margin to us after the retailer's margin and a $2,000 listing fee. The top 25 gaps add up to about $57K of year-1 net margin; 20 of them are positive.
+- Holidays and weather: buns sell about 26% more on summer long weekends and 2.6% more per °C above normal; loaves dip about 10% at Christmas and New Year. The promo baseline now expects those weeks, which cut the error on summer bun lifts from about 40 points to 12.
 - Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, and 5 weeks of POS missing 6 stores.
 
 The full story is in [docs/CASE_STUDY.md](docs/CASE_STUDY.md).
@@ -70,8 +72,10 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (68 tests)
-make e2e      # Playwright: all 15 screens and the key flows (25 tests), refreshes docs/screenshots
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (76 tests)
+make e2e      # Playwright: all 16 screens and the key flows (28 tests), refreshes docs/screenshots
+make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
+make calibrate # re-run the M5 (Walmart) calibration: downloads the public data, ~50 MB
 make weekly   # Monday routine: sort data/inbox, rebuild, write the report with "since the last report"
 make report   # this week's PDF, Excel and sales edition into reports/<week>/
 make powerbi  # star schema + measures.dax into exports/powerbi/
@@ -109,11 +113,13 @@ Three llm-council runs (5 independent advisors, anonymous peer review, a chairma
 | ![Pricing](docs/screenshots/pricing.png) | ![Market share](docs/screenshots/share.png) |
 | ![Opportunities](docs/screenshots/opportunities.png) | ![Ask](docs/screenshots/ask-answered.png) |
 | ![Trade spend](docs/screenshots/trade-spend.png) | ![Talking points](docs/screenshots/talking-points.png) |
+| ![Holidays and weather](docs/screenshots/calendar.png) | |
 
 ## Limits
 
 - [Assumption] Synthetic data is cleaner than real data in ways that matter: one calendar, one product master, known truth.
 - [Assumption] Promo ROI and opportunity $ depend on margin, funding, fee and target assumptions in `growthlens/config.py`. They're printed wherever they're used, can be changed on the promotions and trade-spend pages, and METRICS.md has a sensitivity table for ROI.
+- [Confirmed] Two public sources sit beside the synthetic data, labelled where used: M5 Walmart sales (CC BY 4.0, derived numbers only, see docs/M5_CALIBRATION.md) and Open-Meteo weather (CC BY 4.0). Until `make weather` runs, weather is a labelled synthetic stand-in.
 - [Unknown] The Indeed posting could not be fetched; the requirements come from its summary.
 - Not deployed. `render.yaml` is ready for Render's free plan.
 

@@ -30,6 +30,8 @@ Council 2 (council/02-metrics-review.md) reviewed this file and the code. The ch
 | %ACV | Σ ACV of stores selling / Σ ACV of all stores × 100 | Stores A–D have ACV $10M, $6M, $4M, $5M; sold in A and C: 14 / 25 = **56%** | [Tested] `test_acv` |
 | Velocity | $ / %ACV / weeks | $5,600 in 1 week at 56% ACV = **$100**; $22,400 over 4 weeks = **$100** | [Tested] |
 | Baseline | median of the last 8 clean weeks. Clean = has data, not on promo, not in the **2 weeks after** a promo, and **no competitor promo** in the same segment and market that week (C2) | Units 100, 104, 96, 100, **250 (promo)**, 80, 102, 98, 100 with a 4-week window: baseline in the promo week = median(100, 104, 96, 100) = **100** | [Tested] `test_baseline_*` |
+| Seasonal baseline (default since 0.8) | divide each clean week by its season × holiday × weather index, take the median, multiply by the promo week's index | Flat 100 a week, index 1.3 in a long-weekend week: baseline **130**, not 100 | [Tested] `test_baseline_divides_out_the_index`, `test_seasonal_baseline_measures_summer_bun_lift_closer_to_truth` |
+| Season × holiday × weather index | exp(yearly season (3 Fourier pairs) + holiday-week effect + weather effect × °C vs normal in warm weeks), fitted per segment on every brand's clean weeks with a level and trend per item and market removed, log regular price, log %ACV and competitor promos as controls; errors clustered by week | Buns: Canada Day week **+26%**, +2.6% per °C above normal (planted: about +25% and +2.5%) | [Tested] `test_seasonal_model_recovers_what_the_generator_planted`; `growthlens/seasonal.py` |
 | Incremental | actual − baseline, in promo weeks | 250 − 100 = **150 units** | [Tested] |
 | Lift % | incremental / baseline | 150 / 100 = **+150%** | [Tested] |
 | Post-promo dip | actual / baseline − 1 over the **2 calendar weeks** after a promo (C2: was 1 week, and was found by row position) | 70 + 80 units against a baseline of 100 + 100 = **−25%** | [Tested] `test_baseline_skips_competitor_promo_and_multiweek_dip` |
@@ -37,8 +39,8 @@ Council 2 (council/02-metrics-review.md) reviewed this file and the code. The ch
 | Promo ROI | (incremental units × unit margin − dip units × unit margin − spend) / spend | 150 incremental, 20 dip, $0.90 margin: (135 − 18 − 81.25) / 81.25 = **+44%** at 25% funding; **−33%** at 100% funding | [Tested] `test_promo_roi_funding_flips_the_answer` |
 | Break-even lift (C2) | (f·d·B + fee + m·dip) / (B·(m − f·d)), where B = baseline units, d = discount per unit, m = unit margin, f = funded share | At 100% funding: (50 + 50 + 18) / (100 × 0.40) = **295%** | [Tested] `test_breakeven_lift_gives_zero_roi` |
 | Break-even funding share (C2) | (incremental margin − fee) / (discount per unit × promo units), between 0 and 1 | (117 − 50) / (0.50 × 250) = **53.6%** | [Tested] |
-| Price elasticity | b in log(units) = a + b·log(regular price) + c·log(price / regular price) + promo dummy + seasonality + trend + series effects. 95% CI from **Newey-West (HAC) errors**, 4 lags, within each series (C2: was HC1) | Simulated data with true b = −1.5 recovers −1.5 ± 0.05 | [Tested] `test_elasticity_recovers_known_value`; on the demo data, −1.31 (CI −1.67 to −0.94) vs a generator value of −1.4 is a [Sanity check] |
-| Price change in margin $ (C3) | average weekly margin in regular weeks, 26 after vs 26 before the change; margin per unit = shelf × (1 − retailer margin) − unit cost, unit cost held at its pre-change level | White loaf: price +7.6%, units −12.7%, margin **+4.1%** | `analytics.price_margin`; [Assumption] no trend or season adjustment |
+| Price elasticity | b in log(units) = a + b·log(regular price) + c·log(price / regular price) + promo dummy + seasonality + trend + series effects. 95% CI from **Newey-West (HAC) errors**, 4 lags, within each series (C2: was HC1) | Simulated data with true b = −1.5 recovers −1.5 ± 0.05 | [Tested] `test_elasticity_recovers_known_value`; on the demo data, −1.26 (CI −1.62 to −0.89) vs a generator value of −1.4 is a [Sanity check] |
+| Price change in margin $ (C3) | average weekly margin in regular weeks, 26 after vs 26 before the change; margin per unit = shelf × (1 − retailer margin) − unit cost, unit cost held at its pre-change level | White loaf: price +7.6%, units −13.0%, margin **+3.7%** | `analytics.price_margin`; [Assumption] no trend or season adjustment |
 | Price index | our regular price / competitor regular price × 100 | $3.77 / $2.69 × 100 = **140** | SQL `price_gaps.sql` |
 | Opportunity upside (retail sales a year) | max(0, target %ACV − %ACV) × min(local velocity, item's median velocity) × 52 × (0.75 if price index > 110) | (93 − 26) × $14.8 × 52 ≈ **$52K** a year | `analytics.opportunities` |
 | Year-1 net margin of a listing (C3) | upside × (1 − retailer margin) × our gross margin − listing fee per item and market. The list is ranked by this | $51.6K × 0.70 × 0.38 − $2,000 ≈ **$11.7K** | [Tested] `test_opportunity_net_margin`; [Assumption] the $2,000 fee, no slotting or shelf-space cost, full-year sales in year 1 |
@@ -51,15 +53,15 @@ Council 2's main finding: with the old settings (we fund 100% of the shelf disco
 
 Now each event shows the **lift it needed to break even** and the **largest share of the discount we could fund** at the lift it actually got. Those two numbers are what a trade-spend conversation needs.
 
-All of our 640 promo events in the latest 52 weeks, demo data (median lift +142% in every row):
+All of our 640 promo events in the latest 52 weeks, demo data (median lift +141% in every row):
 
 | Share of discount we fund | Fee per event per market | Events that pay back | Median break-even lift |
 |---|---|---|---|
-| 25% | $250 | 315 of 640 | 146% |
-| 25% | $1,000 | 31 | 363% |
-| **50% (default)** | **$250 (default)** | **6** | **301%** |
-| 50% | $1,000 | 0 | 664% |
-| 75% | $250 | 0 | 770% |
+| 25% | $250 | 304 of 640 | 146% |
+| 25% | $1,000 | 30 | 366% |
+| **50% (default)** | **$250 (default)** | **4** | **296%** |
+| 50% | $1,000 | 0 | 665% |
+| 75% | $250 | 0 | 765% |
 | 100% | $250 | 0 | 1,082% |
 
 [Confirmed on the demo data] The median event breaks even if we fund about **25%** of the discount. The finding to present: "at today's depths, promos pay back only if the retailer funds about three-quarters of the discount."
@@ -80,7 +82,9 @@ Events used to be measured on a banner total, so a promo in one region flagged t
 
 ## Known limits (explained, not fixed)
 
-- [Assumption] **No seasonality in the baseline.** It looks back 8 clean weeks, so a promo on a long weekend is measured against ordinary weeks and its lift is overstated. The demo uses a regular-season event.
+- [Confirmed] **Seasonality is in the baseline now.** Against the generator's true lift, on single-week promos with no competitor promo, the typical error fell from 14.0 to 11.3 points overall and from 39.7 to 12.2 points on summer bun promos, where the plain baseline overstated lift by 24 points. On real US Walmart food (M5), the same method neither helps nor hurts much: item-level noise swamps a few per cent of holiday effect (docs/M5_CALIBRATION.md).
+- [Assumption] **Holiday effects repeat.** Future years in the planning calendar assume each holiday moves sales as it did in our 2 years of history. Holidays our history barely covers fall back to the M5 prior.
+- [Assumption] **Weather stands in by city.** One city per region (Calgary and Vancouver for the West). Until `make weather` runs, the weather is a labelled synthetic stand-in.
 - [Assumption] **No cannibalization.** Lift counts the promoted segment only. Units pulled from our other items or sizes are not netted out.
 - [Assumption] **Manufacturer view only.** The retailer judges a promo on its own category profit, which is not modelled; neither are stale returns or shrink.
 - [Assumption] **The lift range is rough.** Each event now shows a 95% range from how much that series normally moves around its baseline (C3), but it ignores error in the baseline itself and autocorrelation, and ROI has no range.
@@ -92,5 +96,5 @@ Events used to be measured on a banner total, so a promo in one region flagged t
 
 The promotions and trade-spend pages have a panel for the share of the discount we fund, our gross margin, the retailer margin and the fee per event. Changing them re-prices every event at once; the volume side (baselines, lifts, dips) does not depend on them and is cached. The API checks the ranges (shares between 0 and 1, the fee between 0 and 20,000) and returns 400 otherwise. The defaults stay in `growthlens/config.py`, and the page says when you are looking at a what-if.
 
-At 25% funding, 315 of the 640 events pay back and the portfolio nets about +$57K, against −$199K at 50%. [Confirmed: `test_what_if_assumptions_move_the_answer`]
+At 25% funding, 304 of the 640 events pay back and the portfolio nets about +$59K, against −$196K at 50%. [Confirmed: `test_what_if_assumptions_move_the_answer`]
 

@@ -141,3 +141,20 @@ def test_report_has_sales_edition():
     assert meta.get("sales_pdf", "").endswith(".pdf")
     r = client.get(f"/api/files/{meta['sales_pdf']}")
     assert r.status_code == 200 and r.content[:4] == b"%PDF"
+
+
+def test_calendar_weather_and_drivers_endpoints():
+    cal = client.get("/api/calendar?region=Ontario&year=2027").json()
+    vic = next(w for w in cal["weeks"] if w["group"] == "spring_long_weekend")
+    assert vic["week_ending"] == "2027-05-22" and vic["effects"]["Hamburger Buns"] > 0.1
+    assert client.get("/api/calendar?region=Mars").status_code == 400
+    assert client.get("/api/calendar?year=2040").status_code == 400
+    wx = client.get("/api/weather").json()
+    assert "source" in wx and "forecast" in wx and len(wx["recent"]) > 0
+    d = client.get("/api/drivers?segment=Hamburger%20Buns").json()
+    assert len(d["season"]) == 52 and d["weather_per_degree"]["effect"] > 0.01
+    p_on = client.get("/api/promotions").json()
+    p_off = client.get("/api/promotions?seasonal=false").json()
+    assert p_on["summary"]["baseline_method"].startswith("seasonal")
+    assert p_off["summary"]["baseline_method"].startswith("plain")
+    assert any(e.get("holiday") for e in p_on["events"])

@@ -31,3 +31,19 @@ SELECT s.market, s.week_ending, s.l52_bucket, count(*) AS rows_dropped
 FROM v_sales s ANTI JOIN v_sales_lfl l USING (market, upc, week_ending)
 WHERE s.l52_bucket IS NOT NULL
 GROUP BY ALL;
+
+-- One row per region x week: the holidays people shop for that week (shopping week, see
+-- growthlens/calendar.py) and the weather against normal. Weather is real Open-Meteo history
+-- when `make weather` has run; otherwise a synthetic stand-in, named in the source column.
+CREATE OR REPLACE VIEW v_region_week AS
+WITH regions AS (SELECT DISTINCT region FROM dim_market),
+hol AS (
+  SELECT region, week_ending, string_agg(holiday, ', ' ORDER BY holiday_date) AS holidays,
+         list(DISTINCT holiday_group) AS holiday_groups, bool_or(summer_long_weekend) AS summer_long_weekend
+  FROM dim_holiday GROUP BY ALL
+)
+SELECT r.region, w.week_ending, h.holidays, h.holiday_groups, coalesce(h.summer_long_weekend, false) AS summer_long_weekend,
+       x.temp_c, x.temp_normal_c, x.temp_anomaly_c, x.precip_mm, x.source AS weather_source
+FROM regions r CROSS JOIN dim_week w
+LEFT JOIN hol h ON h.region = r.region AND h.week_ending = w.week_ending
+LEFT JOIN fact_weather x ON x.region = r.region AND x.week_ending = w.week_ending;

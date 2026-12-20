@@ -2,6 +2,15 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.8.0: holidays, weather and a public-data calibration
+- Holiday calendar for every region, any year from 2024 to 2035 (`holidays` package plus computed retail events), placed in the week people shop for each holiday.
+- Weather by region from Open-Meteo (free, no key, CC BY 4.0): `make weather` fetches history; the app fetches a 16-day forecast live and says when it can't. Until history is fetched, a labelled synthetic stand-in is used.
+- A season × holiday × weather model per segment, trained on our clean weeks; it recovers the planted effects. The promo baseline divides it out (switchable to the plain baseline on the promotions page): summer bun lift error fell from about 40 points to 12.
+- New page: "When do holidays and weather move sales?" (planning calendar, drivers per segment, weather against normal). The Monday report gains a "Coming up" line.
+- M5 (Walmart) calibration in `research/m5_calibration.py` and docs/M5_CALIBRATION.md: holiday-effect priors; a back-test of the seasonal baseline on real food data; and why M5 can't calibrate promo lift or cannibalization.
+- The demo data now plants real-calendar holidays and weather, so some figures moved slightly (4 promotions pay back, not 6).
+- 76 pytest and 28 Playwright tests.
+
 ## 0.7.0: closing the Council 3 gaps
 - Monday routine: `make weekly` with an inbox folder; resent files replace older rows (latest file wins); feed freshness per source; an issue register that remembers new, recurring, acknowledged and resolved issues with an owner; "since the last report" in the PDF and Excel.
 - Hosting basics: optional API key and web login, a 25 MB upload cap, a 1-hour expiry on pending uploads, an audit log, Dockerfiles, docker-compose and CI. Still not deployed.

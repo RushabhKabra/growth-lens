@@ -92,10 +92,12 @@ def _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fe
 @app.get("/api/promotions")
 def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", market: str = "Northway Grocers - Ontario",
                funded_pct: float | None = None, gross_margin_pct: float | None = None,
-               retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None):
+               retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None,
+               seasonal: bool = True):
     try:
         return analytics.promotions(brand, segment, market,
-                                    _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee))
+                                    _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee),
+                                    seasonal_on=seasonal)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -114,6 +116,26 @@ def trade_spend(funded_pct: float | None = None, gross_margin_pct: float | None 
 @app.get("/api/promotions/portfolio")
 def promotions_portfolio():
     return analytics.promo_portfolio(52)["summary"]
+
+
+@app.get("/api/calendar")
+def planning_calendar(region: str = "Ontario", year: int = 2027):
+    from growthlens import calendar as cal
+    if region not in cal.REGION_SUBDIV or not 2024 <= year <= 2035:
+        raise HTTPException(400, "region must be one of Ontario, Quebec, West, Atlantic; year 2024-2035")
+    return analytics.planning_calendar(region, year)
+
+
+@app.get("/api/weather")
+def weather_view():
+    return analytics.weather_view()
+
+
+@app.get("/api/drivers")
+def drivers(segment: str = "Hamburger Buns"):
+    if segment not in analytics._our_segments():
+        raise HTTPException(400, "unknown segment")
+    return analytics.drivers(segment)
 
 
 @app.get("/api/talking-points")

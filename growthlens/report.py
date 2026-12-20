@@ -58,7 +58,22 @@ def build_facts() -> dict:
         "elasticity": pr["elasticity"], "price_gaps": pr["gaps"], "price_margin": pr.get("margin"),
         "sales_by_brand": sales_b, "sales_by_banner": banner, "trend": trend,
         "promos": promos, "promo_portfolio": portfolio, "opportunities": opp, "quality": qual,
+        "coming_up": coming_up(o["latest_week"]),
     }
+
+
+def coming_up(latest_week: str, weeks: int = 6, region: str = "Ontario") -> list[dict]:
+    """Holiday weeks in the next `weeks` weeks for one region, with the segment that moves most."""
+    start = pd.Timestamp(latest_week)
+    end = start + pd.Timedelta(weeks=weeks)
+    out = []
+    for y in sorted({start.year, end.year}):
+        for w in analytics.planning_calendar(region, y)["weeks"]:
+            if start < pd.Timestamp(w["week_ending"]) <= end:
+                seg = max(w["effects"], key=lambda k: abs(w["effects"][k]))
+                out.append({"week_ending": w["week_ending"], "label": w["label"], "segment": seg,
+                            "effect": w["effects"][seg], "region": region})
+    return out
 
 
 def insights(f: dict) -> list[str]:
@@ -97,6 +112,11 @@ def insights(f: dict) -> list[str]:
                    f"the market's sales, against {top.target_acv:.0f}% in its best markets. Closing the gap is worth "
                    f"about {money(top.upside_annual)} a year in retail sales, or about {money(top.year1_net_margin)} "
                    "of year-1 net margin to us after the retailer's margin and a listing fee.")
+    if f.get("coming_up"):
+        parts = [f"week ending {c['week_ending']}, {c['label']} ({c['segment']} {c['effect'] * 100:+.0f}% in a normal year)"
+                 for c in f["coming_up"]]
+        out.append(f"Coming up in {f['coming_up'][0]['region']}: " + "; ".join(parts) +
+                   ". Baselines already expect these weeks, so a holiday dip won't read as a failed promo.")
     dnq = f["overview"]["do_not_quote"]
     out.append(f"Data quality: {len(f['quality']['issues'])} issues logged, {sum(i['severity'] == 'high' for i in f['quality']['issues'])} high severity. "
                + ("Don't quote: " + "; ".join(dnq) + "." if dnq else "Nothing to hold back this week."))

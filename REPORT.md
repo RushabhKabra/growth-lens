@@ -28,8 +28,8 @@ _2026-12-20. Synthetic demo data only. Labels: **[Confirmed]** = run and checked
 
 ## What works (tested)
 
-- [Confirmed] `pytest`: 68 passed. Metrics against hand calculations, including the break-even formulas; every planted data problem; like-for-like L52; promos per market; the SQL sandbox and the quoted-path exploit; the one-promo-story check between report and API; the price-margin check; the API key, login, upload cap and audit log; the weekly run end to end; what-if assumptions, the trade-spend P&L adding up, opportunity net margin, the lift range, talking points and the sales edition PDF.
-- [Confirmed] Playwright: 25 passed. All 15 screens load with the synthetic-data banner and no browser errors, plus the key flows, including a what-if that turns the trade-spend net positive and back. Screenshots in `docs/screenshots/`.
+- [Confirmed] `pytest`: 76 passed. Metrics against hand calculations, including the break-even formulas; every planted data problem; like-for-like L52; promos per market; the SQL sandbox and the quoted-path exploit; the one-promo-story check between report and API; the price-margin check; the API key, login, upload cap and audit log; the weekly run end to end; what-if assumptions, the trade-spend P&L adding up, opportunity net margin, the lift range, talking points and the sales edition PDF; the holiday calendar rules for 2027 and later, weekly weather against normal, recovery of the planted holiday and weather effects, and the seasonal baseline beating the plain one on summer buns.
+- [Confirmed] Playwright: 28 passed. All 16 screens load with the synthetic-data banner and no browser errors, plus the key flows, including a what-if that turns the trade-spend net positive and back, the planning calendar for 2031 and Quebec, and the seasonal-baseline switch. Screenshots in `docs/screenshots/`.
 - [Confirmed] `next build` and `tsc --noEmit` pass.
 
 ## The three council verdicts
@@ -42,10 +42,10 @@ Full transcripts in `council/`; what I accepted and rejected is in DECISIONS.md 
 
 ## Known gaps
 
-Council 3's ranked items 1–5 are built (DECISIONS.md §1d). What's left, ranked:
+Council 3's ranked items 1–5 are built (DECISIONS.md §1d), and so is the seasonal baseline with holidays and weather (§1e). What's left, ranked:
 
-1. **Seasonality in the promo baseline.** A long-weekend promo is still measured against ordinary weeks, so its lift is overstated. Next step: a same-week-last-year index on the baseline.
-2. **Cannibalization.** Lift counts the promoted segment only; units pulled from our other items aren't netted out.
+1. **Cannibalization.** Lift counts the promoted segment only; units pulled from our other items aren't netted out. I tried to calibrate it on public Walmart data (M5) and couldn't: its price cuts come with lower sales, so they aren't real promotions. Next step: dunnhumby's Breakfast at the Frat, which has feature, display and price-reduction flags. Download it yourself from dunnhumby's Source Files page (check their terms first) and I can fit it.
+2. **Real weather history.** The weather code, the joins and the model are built and tested, but this workspace can't reach Open-Meteo, so the demo runs on a labelled synthetic stand-in. Run `make weather` on your Mac.
 3. **Retailer view of a promotion.** The tool judges promos as the manufacturer; the retailer judges them on category profit, which a sales lead would want before a funding negotiation.
 4. **Reconciliation against a rolling ratio.** Each stream is compared to its own median, so a feed that has always been wrong isn't flagged.
 5. **A range on ROI.** Each event's lift has a rough 95% range now; ROI doesn't, and the lift range ignores baseline error.
@@ -57,11 +57,12 @@ Council 3's ranked items 1–5 are built (DECISIONS.md §1d). What's left, ranke
 
 - [Confirmed] Built and tested in a Linux workspace (Python 3.13, Node 22, Chrome). Your skills folder was read through the desktop app, read only; your global config (configure-ecc) was not touched.
 - [Unknown] Not yet run on your Mac. `make setup && make dev` should work with Homebrew Python 3.11+ and Node 18.18+.
-- [Confirmed] GitHub (RushabhKabra/growth-lens) has everything up to the Council 3 fixes. The five commits that close the gaps are local, not pushed yet.
+- [Confirmed] GitHub (RushabhKabra/growth-lens) has everything up to 0.7. The holidays, weather and calibration work (0.8) is local, not pushed yet.
 
 ## Next steps
 
 1. Run `make setup && make dev` on your Mac and rehearse `docs/DEMO_WALKTHROUGH.md` with a timer (the growth step adds 20 seconds; the report and question steps are shorter to fit).
 2. Push the local commits to GitHub when you're ready (needs your go-ahead).
 3. Deploy to the free host only with `GL_API_KEY` and `GL_BASIC_AUTH` set (needs your go-ahead).
-4. Next build: a seasonal index on the promo baseline. It's the limit the demo closes on, so fixing it is a good follow-up story.
+4. Run `make weather` on your Mac so the weather figures are real, then rehearse the calendar page.
+5. Next build: cannibalization, once a dataset with real promo flags is in hand.

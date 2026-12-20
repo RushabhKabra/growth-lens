@@ -83,6 +83,17 @@ All [Confirmed] in code and tests (53 → 68 pytest, 19 → 25 Playwright). Each
 5. **Growth framing.** The landing page gets a growth step and a listing tile, both in net margin. This settles Council 3's dissent: the lead wanted the $404K as the lead tile; the reviewers said not as gross sales. Shown as $57K of year-1 net margin, it is honest and still makes the point.
 6. **Lift range.** Each event shows a rough 95% range for its lift (METRICS.md says what it ignores). Seasonality, cannibalization and a retailer-view P&L are still not built; see REPORT.md.
 
+## 1e. Holidays, weather and a public-data calibration (after 0.7)
+
+Asked for: check online for datasets that close the known gaps and train on them; a holiday calendar for 2027 and later; a weather service.
+
+1. **Holidays.** The `holidays` package (MIT, maintained upstream) gives each province's statutory days for any year; retail events with no day off are computed. Ontario, Quebec, the West and Atlantic use ON, QC, AB and NS rules. [Assumption] Alberta stands in for the whole West and Nova Scotia for Atlantic. Each holiday goes in the week people shop for it (the Saturday before a Monday long weekend). The calendar runs 2024–2035.
+2. **Public data: M5 (Walmart).** Chosen because it is real store-week food sales with prices and a holiday calendar, and is reachable here (Nixtla's GitHub mirror; Zenodo 12636070 lists CC BY 4.0). Only derived numbers are committed. [Confirmed] It calibrates holiday-week effects (R² 0.94 on 30 store-department series). [Confirmed] It could not calibrate promo lift or cannibalization: its temporary price cuts come with *lower* sales (−6%), so they aren't advertised deals. I kept that as a finding rather than publish a number with the wrong sign. dunnhumby's Breakfast at the Frat has real promo flags but isn't reachable from the workspace and its terms aren't published on the download page, so it wasn't used.
+3. **Training on our own data.** A model per segment on clean weeks (season, holiday weeks, temperature vs normal in warm weeks, price, %ACV, competitor promos; level and trend per item-market removed; errors clustered by week). It recovers what the generator planted: buns +2.6% per °C (planted 2.5%), summer long weekends +18% to +27% (planted +18% to +27%), no weather effect on loaves.
+4. **Seasonal baseline, on by default.** The baseline divides out the index before its median. Against generator truth it cut summer-bun lift error from 40 to 12 points and removed a +24-point overstatement; overall from 14.0 to 11.3 points. The promotions page can switch back to the plain baseline for comparison.
+5. **Weather.** Open-Meteo: free, no key, CC BY 4.0, history and a 16-day forecast. [Unknown] Real history isn't loaded yet: this workspace can't reach api.open-meteo.com, so the app runs on a seeded synthetic stand-in and says so on every weather figure. `make weather` on a machine with internet fetches real history, regenerates the demo data on it and rebuilds. The forecast is fetched live and fails soft.
+6. **What changed in the numbers.** Planting holidays and weather moved the demo figures a little: 4 promotions pay back instead of 6, net trade spend −$196K instead of −$199K, elasticity −1.26 instead of −1.31. Docs are updated.
+
 ## 2. Stack
 
 Kept the default stack: DuckDB (SQL in /sql), Python (pandas, statsmodels), FastAPI, Next.js + TypeScript + Recharts, pytest + Playwright, `make dev`. No change needed.

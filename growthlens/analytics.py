@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import config, metrics
+from . import calendar, config, metrics, seasonal, weather
 from .db import connect, q
 
 A = config.ASSUMPTIONS
@@ -203,18 +203,23 @@ def assumptions(overrides: dict | None = None) -> dict:
     return a
 
 
-def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None,
+                 index=None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Baseline, incremental, dip and ROI per promo event for one market's weekly series.
 
     `series` comes from sql/analytics/promo_series.sql: one row per calendar week, NULL
     units for missing weeks, and a competitor_promo flag. The volume side (baseline, lift,
-    dip) does not depend on the money assumptions; add_roi() prices it.
+    dip) does not depend on the money assumptions; add_roi() prices it. `index` is the
+    seasonal x holiday x weather multiplier per week (growthlens.seasonal); None = the plain
+    rolling median, kept for comparison.
     """
     s = series.reset_index(drop=True).copy()
     s["units"] = s.units.astype(float)
     post_weeks = A["post_promo_weeks"]
     exclude = s.competitor_promo.astype(bool) if "competitor_promo" in s else None
-    s["baseline"] = metrics.baseline(s.units, s.on_promo, A["baseline_window_weeks"], post_weeks, exclude)
+    s["season_index"] = np.asarray(index, float) if index is not None else 1.0
+    s["baseline"] = metrics.baseline(s.units, s.on_promo, A["baseline_window_weeks"], post_weeks, exclude,
+                                     index=index)
     s["incremental"] = np.where(s.on_promo, metrics.incremental(s.units, s.baseline), 0.0)
     # how noisy is this series around its baseline in clean weeks? (gives each lift an error bar)
     clean = (~s.on_promo.astype(bool)) & s.units.notna() & s.baseline.notna() & (s.units > 0)
@@ -251,6 +256,7 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None)
         out.append({
             "event": e["event"], "start": e["start"], "weeks": len(rows),
             "depth_pct": float(1 - rows.price.mean() / rows.base_price.mean()),
+            "season_index": float(rows.season_index.mean()),
             "units": units, "baseline": base, "incremental": units - base,
             "lift_pct": metrics.lift(units - base, base), "lift_low": lo, "lift_high": hi,
             "post_dip_pct": dip, "dip_units": dip_units, "dip_weeks_measured": len(win) if dip is not None else 0,
@@ -259,6 +265,13 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None)
         })
     ev = pd.DataFrame(out)
     return s, add_roi(ev, a)
+
+
+def _season_index(segment: str, market: str, series: pd.DataFrame, seasonal_on: bool = True):
+    if not seasonal_on:
+        return None
+    region = market.split(" - ")[-1]
+    return seasonal.index(segment, region, series.week_ending)
 
 
 def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
@@ -284,7 +297,8 @@ def _money(a: dict) -> dict:
 
 
 def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
-               market: str = "Northway Grocers - Ontario", overrides: dict | None = None) -> dict:
+               market: str = "Northway Grocers - Ontario", overrides: dict | None = None,
+               seasonal_on: bool = True) -> dict:
     a = assumptions(overrides)
     con = connect(read_only=True)
     try:
@@ -295,9 +309,13 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
                             WHERE s.brand = ? AND s.segment = ? AND s.market = ?""",
                          [brand, segment, market]).fetchone()[0] or 0
         cal = q("promo_calendar", con)
+        hol = dict(con.execute("SELECT week_ending, holidays FROM v_region_week WHERE region = ? AND holidays IS NOT NULL",
+                               [market.split(" - ")[-1]]).fetchall())
     finally:
         con.close()
-    s, ev = promo_events(series, lp, a)
+    s, ev = promo_events(series, lp, a, _season_index(segment, market, series, seasonal_on))
+    if len(ev):
+        ev["holiday"] = [hol.get(pd.Timestamp(x).date()) for x in ev.start]
     summary = {}
     if len(ev):
         summary = {"events": int(len(ev)), "avg_lift_pct": float(ev.lift_pct.mean()),
@@ -309,6 +327,9 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
                    "median_breakeven_lift": float(ev.breakeven_lift.replace(np.inf, np.nan).median()),
                    "median_breakeven_funded_pct": float(ev.breakeven_funded_pct.median())}
     summary["scope"] = f"{brand} {segment}, {market}, all events in 2 years"
+    summary["baseline_method"] = ("seasonal: median of the last 8 clean weeks after taking out season, holidays and "
+                                  "weather, then put back for the promo week" if seasonal_on else
+                                  "plain: median of the last 8 clean weeks")
     return {"series": _records(s), "events": _records(ev), "summary": summary,
             "calendar": _records(cal), "market": market,
             "assumptions": {**_money(a), "baseline_window_weeks": A["baseline_window_weeks"],
@@ -319,10 +340,10 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
 _PORTFOLIO_CACHE: dict = {}
 
 
-def _portfolio_events(weeks: int) -> pd.DataFrame:
+def _portfolio_events(weeks: int, seasonal_on: bool = True) -> pd.DataFrame:
     """Volume side of every promo event for our items in every market (slow: ~4 s), cached
     per model build. Money assumptions are applied afterwards, so what-ifs are instant."""
-    key = (weeks, config.DB_PATH.stat().st_mtime, A["baseline_window_weeks"], A["post_promo_weeks"])
+    key = (weeks, config.DB_PATH.stat().st_mtime, A["baseline_window_weeks"], A["post_promo_weeks"], seasonal_on)
     if key in _PORTFOLIO_CACHE:
         return _PORTFOLIO_CACHE[key]
     con = connect(read_only=True)
@@ -332,7 +353,8 @@ def _portfolio_events(weeks: int) -> pd.DataFrame:
         latest = pd.Timestamp(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0])
         frames = []
         for brand, seg, market, price in lp:
-            _, ev = promo_events(q("promo_series", con, brand=brand, segment=seg, market=market), price)
+            ser = q("promo_series", con, brand=brand, segment=seg, market=market)
+            _, ev = promo_events(ser, price, index=_season_index(seg, market, ser, seasonal_on))
             if ev.empty:
                 continue
             ev = ev[pd.to_datetime(ev.start) > latest - pd.Timedelta(weeks=weeks)]
@@ -501,3 +523,101 @@ def talking_points() -> dict:
 
 def _m(x: float) -> str:
     return f"${x / 1e6:.2f}M" if abs(x) >= 1e6 else f"${x / 1e3:,.0f}K" if abs(x) >= 1e4 else f"${x:,.0f}"
+
+
+# ------------------------------------------------------------------ calendar, weather and drivers
+def _our_segments() -> list[str]:
+    con = connect(read_only=True)
+    try:
+        return [r[0] for r in con.execute("SELECT DISTINCT segment FROM dim_product WHERE is_ours ORDER BY 1").fetchall()]
+    finally:
+        con.close()
+
+
+def planning_calendar(region: str = "Ontario", year: int = 2027) -> dict:
+    """Holiday weeks for one region and year, with the expected effect on each of our segments:
+    fitted on our own sales, or the M5 prior where our history is too thin. Any year 2024-2035."""
+    t = calendar.holidays_table()
+    t = t[(t.region == region) & (t.week_ending.dt.year == year)]
+    segs = _our_segments()
+    models = {s: seasonal.fit(s) for s in segs}
+    rows = []
+    for (we, group), g in t.groupby(["week_ending", "holiday_group"], sort=True):
+        effects = {s: models[s]["holidays"][group]["multiplier"] - 1 for s in segs}
+        best = max(effects, key=effects.get)
+        worst = min(effects, key=effects.get)
+        if effects[best] >= 0.08:
+            tip = f"Plan {best} support for this week: it sells {effects[best] * 100:+.0f}% on this holiday."
+        elif effects[worst] <= -0.06:
+            tip = f"Expect lower sales (e.g. {worst} {effects[worst] * 100:+.0f}%); don't read it as a lost promo."
+        else:
+            tip = "Little effect on our segments."
+        rows.append({"week_ending": we.date().isoformat(), "holidays": ", ".join(g.holiday), "group": group,
+                     "label": calendar.GROUP_LABEL[group], "kind": g.kind.iloc[0],
+                     "dates": ", ".join(d.strftime("%a %b %d") for d in g.holiday_date),
+                     "effects": effects, "tip": tip,
+                     "source": models[segs[0]]["holidays"][group]["source"]})
+    return {"region": region, "year": year, "segments": segs, "weeks": rows,
+            "regions": list(calendar.REGION_SUBDIV), "years": list(range(2025, 2036)),
+            "note": ("Statutory holidays from the `holidays` package for "
+                     f"{calendar.REGION_SUBDIV[region]}, standing in for {region}; retail events computed. "
+                     "Each holiday is placed in the week people shop for it. Effects come from our own sales "
+                     "(2 years) by holiday group; future years assume the same effect.")}
+
+
+def weather_view(weeks: int = 13) -> dict:
+    """Recent weeks vs normal per region, what that did to buns, and the live forecast."""
+    con = connect(read_only=True)
+    try:
+        latest = con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]
+        wx = con.execute("SELECT * FROM fact_weather").df()
+    finally:
+        con.close()
+    buns = seasonal.fit("Hamburger Buns")["weather_per_degree"]
+    source = wx.source.iloc[0] if len(wx) else "none"
+    wx["week_ending"] = pd.to_datetime(wx.week_ending)
+    recent = wx[(wx.week_ending <= pd.Timestamp(latest)) &
+                (wx.week_ending > pd.Timestamp(latest) - pd.Timedelta(weeks=weeks))].copy()
+    warm = recent.temp_normal_c >= seasonal.WARM_NORMAL_C
+    recent["buns_effect"] = np.where(warm, (1 + buns["effect"]) ** recent.temp_anomaly_c - 1, 0.0)
+    out = {"source": source, "synthetic": source.startswith("SYNTHETIC"), "latest_week": str(latest),
+           "buns_per_degree": buns, "recent": _records(recent.sort_values(["region", "week_ending"])
+                                                       [["region", "week_ending", "temp_c", "temp_normal_c",
+                                                         "temp_anomaly_c", "precip_mm", "buns_effect"]])}
+    f = weather.forecast()
+    if f["available"]:
+        d = f["daily"]
+        d["date"] = pd.to_datetime(d.date)
+        d = (d.assign(t=d.temp_c * d.weight).groupby(["region", "date"])
+             .agg(temp_c=("t", "sum"), w=("weight", "sum"), precip_mm=("precip_mm", "mean")).reset_index())
+        d["temp_c"] /= d.w
+        d["week_ending"] = d.date + pd.to_timedelta((5 - d.date.dt.weekday) % 7, unit="D")
+        fw = d.groupby(["region", "week_ending"]).agg(temp_c=("temp_c", "mean"), precip_mm=("precip_mm", "sum"),
+                                                     days=("date", "size")).reset_index()
+        normal = wx.assign(woy=wx.week_ending.dt.isocalendar().week.astype(int)).groupby(["region", "woy"]).temp_normal_c.mean()
+        fw["temp_normal_c"] = [normal.get((r, int(w.isocalendar().week)), np.nan) for r, w in zip(fw.region, fw.week_ending)]
+        fw["temp_anomaly_c"] = fw.temp_c - fw.temp_normal_c
+        warm = fw.temp_normal_c >= seasonal.WARM_NORMAL_C
+        fw["buns_effect"] = np.where(warm, (1 + buns["effect"]) ** fw.temp_anomaly_c - 1, 0.0)
+        out["forecast"] = {"available": True, "source": f["source"], "weeks": _records(fw)}
+    else:
+        out["forecast"] = {"available": False, "reason": f["reason"]}
+    return out
+
+
+def drivers(segment: str = "Hamburger Buns") -> dict:
+    """What moves this segment when nothing is on promo: the fitted season, holidays and weather."""
+    m = seasonal.fit(segment)
+    weeks = pd.date_range("2027-01-02", periods=52, freq="W-SAT")
+    curve = seasonal.season_curve(m, weeks)
+    hol = sorted(({"group": g, **h} for g, h in m["holidays"].items()), key=lambda r: -r["multiplier"])
+    return {"segment": segment, "segments": _our_segments(),
+            "season": [{"week_ending": w.date().isoformat(), "index": float(v)} for w, v in zip(weeks, curve)],
+            "holidays": hol, "weather_per_degree": m["weather_per_degree"],
+            "price_elasticity": m["price_elasticity"], "other_promo_effect": m["other_promo_effect"],
+            "n_weeks": m["n_weeks"], "r2_within": m["r2_within"],
+            "method": ("Fitted on every brand's clean weeks (no promo, not the 2 weeks after one) in all markets: "
+                       "log units on a level and trend per item and market, a yearly season (3 Fourier pairs), "
+                       "holiday-week dummies, temperature vs normal in warm weeks, log regular price, log %ACV and "
+                       "the number of other brands on promo. Errors clustered by week. "
+                       "M5 prior = the US counterpart's effect on Walmart food (docs/M5_CALIBRATION.md).")}

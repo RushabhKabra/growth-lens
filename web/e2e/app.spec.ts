@@ -20,6 +20,7 @@ const PAGES: [string, string, RegExp][] = [
   ["/trade-spend", "trade-spend", /What is trade spend buying/],
   ["/premium", "premium", /Where do we grow/],
   ["/talking-points", "talking-points", /What do I say to each retailer/],
+  ["/calendar", "calendar", /When do holidays and weather move sales/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -111,4 +112,24 @@ test("overview shows the growth step and listing tile", async ({ page }) => {
 test("talking points read as sentences", async ({ page }) => {
   await page.goto("/talking-points");
   await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
+});
+
+
+test("planning calendar covers 2027 and later, with weather drivers", async ({ page }) => {
+  await page.goto("/calendar");
+  const cal = page.getByTestId("planning-calendar");
+  await expect(cal).toContainText("Victoria Day");
+  await expect(cal).toContainText("2027-05-22");
+  await page.getByLabel("Year").selectOption("2031");
+  await expect(cal).toContainText("2031-");
+  await page.getByLabel("Region").selectOption("Quebec");
+  await expect(cal).toContainText("Saint Jean Baptiste Day");
+  await expect(page.getByTestId("weather-effect")).toContainText("per °C");
+});
+
+test("promo baseline can be switched to plain for comparison", async ({ page }) => {
+  await page.goto("/promotions");
+  await expect(page.getByTestId("promo-scope")).toContainText("Baseline: seasonal");
+  await page.getByTestId("seasonal-toggle").uncheck();
+  await expect(page.getByTestId("promo-scope")).toContainText("Baseline: plain");
 });

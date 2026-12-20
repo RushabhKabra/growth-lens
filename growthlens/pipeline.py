@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import config, db, mapping, quality
+from . import calendar, weather, config, db, mapping, quality
 
 DEFAULT_FILES = {
     "syndicated": "syndicated_market.csv",
@@ -76,6 +76,15 @@ def _build(path: Path) -> dict:
             con.register("tmp", df)
             con.execute(f"CREATE OR REPLACE TABLE {name} AS SELECT * FROM tmp")
             con.unregister("tmp")
+        # reference data: provincial holiday calendar 2024-2035 and weekly weather by region
+        hol = calendar.holidays_table()
+        wx, wx_source = weather.weekly_history()
+        con.register("tmp", hol)
+        con.execute("CREATE OR REPLACE TABLE dim_holiday AS SELECT * FROM tmp")
+        con.unregister("tmp")
+        con.register("tmp", wx.assign(source=wx_source))
+        con.execute("CREATE OR REPLACE TABLE fact_weather AS SELECT * FROM tmp")
+        con.unregister("tmp")
         alias = pd.read_csv(config.ROOT / "config" / "sku_aliases.csv", dtype=str)
         con.register("tmp", alias)
         con.execute("CREATE OR REPLACE TABLE sku_aliases AS SELECT * FROM tmp")

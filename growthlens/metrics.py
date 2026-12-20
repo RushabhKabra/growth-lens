@@ -50,7 +50,7 @@ def post_promo_mask(on_promo, weeks: int = 1) -> np.ndarray:
     return out & ~p
 
 
-def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None) -> np.ndarray:
+def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None, index=None) -> np.ndarray:
     """Rolling baseline: median of the last `window` clean weeks before each week.
 
     The series must be on a complete weekly calendar (missing weeks as NaN), so
@@ -59,8 +59,16 @@ def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None
     promo (the dip would drag the baseline down), and is not flagged in `exclude`
     (for example a week when a competitor in the same segment and market was on promo).
     The first weeks, with no history, borrow the median of the first `window` clean weeks.
+
+    `index` (optional, one value per week, about 1 on average) is the season x holiday x
+    weather multiplier from growthlens.seasonal. When given, the clean weeks are divided by
+    it before the median and the result is multiplied by the index of the week being
+    measured, so a long-weekend week is compared with what that week normally sells.
     """
     u = np.asarray(units, dtype=float)
+    if index is not None:
+        ix = np.asarray(index, dtype=float)
+        return baseline(u / ix, on_promo, window, post_weeks, exclude) * ix
     p = np.asarray(on_promo, dtype=bool)
     clean = ~p & ~post_promo_mask(p, post_weeks) & ~np.isnan(u)
     if exclude is not None:
