@@ -123,6 +123,7 @@ def fit(segment: str) -> dict:
                                "high": float(np.exp(wb + 1.96 * wse) - 1),
                                "note": f"per °C above normal, weeks with a normal of {WARM_NORMAL_C:.0f} °C or more"},
         "price_elasticity": float(res.params.get("log_price", np.nan)),
+        "acv_elasticity": float(res.params.get("log_acv", 0.0)),
         "other_promo_effect": float(np.exp(res.params.get("other_promos", 0.0)) - 1),
     }
     _CACHE[key] = out
@@ -157,3 +158,13 @@ def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | No
     per = np.log1p(m["weather_per_degree"]["effect"])
     idx = idx * np.where(warm, np.exp(per * w.temp_anomaly_c.fillna(0).values), 1.0)
     return idx
+
+
+def drivers_index(model: dict, base_price, acv) -> np.ndarray:
+    """Regular price and distribution moves, as a multiplier around 1: a price rise or a lost
+    listing lowers what the item would sell anyway. Missing values count as no change."""
+    p = pd.Series(base_price, dtype=float).ffill().bfill()
+    a = pd.Series(acv, dtype=float).clip(lower=1).ffill().bfill()
+    e = model["price_elasticity"] if np.isfinite(model["price_elasticity"]) else 0.0
+    out = np.exp(e * np.log(p / p.mean()) + model["acv_elasticity"] * np.log(a / a.mean()))
+    return out.fillna(1.0).to_numpy()

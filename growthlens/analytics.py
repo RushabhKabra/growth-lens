@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import calendar, config, metrics, seasonal, weather
+from . import calendar, config, metrics, seasonal, switching, weather
 from .db import connect, q
 
 A = config.ASSUMPTIONS
@@ -217,6 +217,8 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None,
     s["units"] = s.units.astype(float)
     post_weeks = A["post_promo_weeks"]
     exclude = s.competitor_promo.astype(bool) if "competitor_promo" in s else None
+    if exclude is not None and "sibling_promo" in s:
+        exclude = exclude | s.sibling_promo.astype(bool)
     s["season_index"] = np.asarray(index, float) if index is not None else 1.0
     s["baseline"] = metrics.baseline(s.units, s.on_promo, A["baseline_window_weeks"], post_weeks, exclude,
                                      index=index)
@@ -261,6 +263,7 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None,
             "lift_pct": metrics.lift(units - base, base), "lift_low": lo, "lift_high": hi,
             "post_dip_pct": dip, "dip_units": dip_units, "dip_weeks_measured": len(win) if dip is not None else 0,
             "competitor_promo_weeks": int(rows.competitor_promo.sum()) if "competitor_promo" in rows else 0,
+            "sibling_promo_weeks": int(rows.sibling_promo.sum()) if "sibling_promo" in rows else 0,
             "discount_per_unit": float((rows.base_price - rows.price).mean()), "list_price": float(list_price),
         })
     ev = pd.DataFrame(out)
@@ -268,24 +271,59 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None,
 
 
 def _season_index(segment: str, market: str, series: pd.DataFrame, seasonal_on: bool = True):
+    """Season x holidays x weather, times regular price and distribution moves, per week."""
     if not seasonal_on:
         return None
     region = market.split(" - ")[-1]
-    return seasonal.index(segment, region, series.week_ending)
+    ix = seasonal.index(segment, region, series.week_ending)
+    if "acv" in series and "base_price" in series:
+        ix = ix * seasonal.drivers_index(seasonal.fit(segment), series.base_price, series.acv)
+    return ix
+
+
+def add_switching(ev: pd.DataFrame, segment: str) -> pd.DataFrame:
+    """Attach the pooled switching rates for one segment (growthlens.switching)."""
+    if ev.empty:
+        return ev
+    own, comp = switching.rates_for(segment)
+    price = switching.measure()["switched_price"].get(segment, {})
+    return ev.assign(own_switch_rate=own, comp_switch_rate=comp,
+                     own_switch_price=price.get("own", np.nan), comp_switch_price=price.get("comp", np.nan))
 
 
 def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
-    """Price each event under the money assumptions: spend, margin, ROI, break-even values."""
+    """Price each event under the money assumptions: our spend, margin, ROI and break-even values
+    on extra units net of what came from our other items; and the retailer's side."""
     if ev.empty:
         return ev
     a = a or A
     ev = ev.copy()
+    for col in ("own_switch_rate", "comp_switch_rate"):
+        if col not in ev:
+            ev[col] = 0.0
+    for col in ("own_switch_price", "comp_switch_price"):
+        if col not in ev:
+            ev[col] = ev.list_price
+        ev[col] = ev[col].fillna(ev.list_price)
     unit_margin = ev.list_price * (1 - a["retailer_margin_pct"]) * a["gross_margin_pct"]
     rois = [metrics.promo_roi(r.incremental, r.dip_units, r.units, r.discount_per_unit, m,
-                              a["promo_fixed_fee"], a["trade_funded_pct"])
+                              a["promo_fixed_fee"], a["trade_funded_pct"], r.own_switch_rate)
             for r, m in zip(ev.itertuples(), unit_margin)]
     for k in ("spend", "incremental_margin", "roi", "breakeven_lift", "breakeven_funded_pct"):
         ev[k] = [r[k] for r in rois]
+    ev["net_incremental"] = ev.incremental * (1 - ev.own_switch_rate)
+    ev["net_lift_pct"] = ev.net_incremental / ev.baseline
+    ev["category_incremental"] = ev.incremental * (1 - ev.own_switch_rate - ev.comp_switch_rate)
+    ret = [metrics.retailer_gain(r.incremental, r.dip_units, r.units, r.discount_per_unit, r.list_price,
+                                 a["retailer_margin_pct"], a["trade_funded_pct"],
+                                 [(r.incremental * r.own_switch_rate, r.own_switch_price),
+                                  (r.incremental * r.comp_switch_rate, r.comp_switch_price)])
+           for r in ev.itertuples()]
+    for k in ("retailer_gain", "retailer_breakeven_funded_pct"):
+        ev[k] = [r[k] for r in ret]
+    # both sides come out ahead for any funding share between the retailer's floor and our ceiling
+    ev["win_win"] = ev.retailer_breakeven_funded_pct <= ev.breakeven_funded_pct
+    ev["fair_funded_pct"] = np.where(ev.win_win, (ev.retailer_breakeven_funded_pct + ev.breakeven_funded_pct) / 2, np.nan)
     # what our share of the discount would cost if each event were funded at its break-even share
     ev["spend_saving_at_breakeven"] = (np.clip(a["trade_funded_pct"] - ev.breakeven_funded_pct, 0, None)
                                        * ev.discount_per_unit * ev.units)
@@ -313,7 +351,8 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
                                [market.split(" - ")[-1]]).fetchall())
     finally:
         con.close()
-    s, ev = promo_events(series, lp, a, _season_index(segment, market, series, seasonal_on))
+    s, ev = promo_events(series, lp, None, _season_index(segment, market, series, seasonal_on))
+    ev = add_roi(add_switching(ev, segment), a)
     if len(ev):
         ev["holiday"] = [hol.get(pd.Timestamp(x).date()) for x in ev.start]
     summary = {}
@@ -325,10 +364,15 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
                    "avg_roi": float((ev.incremental_margin.sum() - ev.spend.sum()) / ev.spend.sum()),
                    "events_paying_back": int((ev.roi > 0).sum()),
                    "median_breakeven_lift": float(ev.breakeven_lift.replace(np.inf, np.nan).median()),
-                   "median_breakeven_funded_pct": float(ev.breakeven_funded_pct.median())}
+                   "median_breakeven_funded_pct": float(ev.breakeven_funded_pct.median()),
+                   "own_switch_rate": float(ev.own_switch_rate.iloc[0]),
+                   "comp_switch_rate": float(ev.comp_switch_rate.iloc[0]),
+                   "retailer_gain": float(ev.retailer_gain.sum()),
+                   "win_win_events": int(ev.win_win.sum())}
     summary["scope"] = f"{brand} {segment}, {market}, all events in 2 years"
-    summary["baseline_method"] = ("seasonal: median of the last 8 clean weeks after taking out season, holidays and "
-                                  "weather, then put back for the promo week" if seasonal_on else
+    summary["baseline_method"] = ("seasonal: median of the last 8 clean weeks after taking out season, holidays, "
+                                  "weather, regular price and distribution, then put back for the promo week"
+                                  if seasonal_on else
                                   "plain: median of the last 8 clean weeks")
     return {"series": _records(s), "events": _records(ev), "summary": summary,
             "calendar": _records(cal), "market": market,
@@ -357,6 +401,7 @@ def _portfolio_events(weeks: int, seasonal_on: bool = True) -> pd.DataFrame:
             _, ev = promo_events(ser, price, index=_season_index(seg, market, ser, seasonal_on))
             if ev.empty:
                 continue
+            ev = add_switching(ev, seg)
             ev = ev[pd.to_datetime(ev.start) > latest - pd.Timedelta(weeks=weeks)]
             frames.append(ev.assign(brand=brand, segment=seg, market=market))
     finally:
@@ -370,7 +415,8 @@ def _portfolio_events(weeks: int, seasonal_on: bool = True) -> pd.DataFrame:
 def _pnl(ev: pd.DataFrame, by: str) -> list[dict]:
     g = ev.groupby(by).agg(events=("event", "size"), paying_back=("roi", lambda r: int((r > 0).sum())),
                            spend=("spend", "sum"), incremental_margin=("incremental_margin", "sum"),
-                           saving_at_breakeven=("spend_saving_at_breakeven", "sum")).reset_index()
+                           saving_at_breakeven=("spend_saving_at_breakeven", "sum"),
+                           retailer_gain=("retailer_gain", "sum"), win_win=("win_win", "sum")).reset_index()
     g["net"] = g.incremental_margin - g.spend
     return _records(g.sort_values("net"))
 
@@ -393,6 +439,11 @@ def promo_portfolio(weeks: int = 52, overrides: dict | None = None) -> dict:
                    "total_incremental_margin": float(ev.incremental_margin.sum()),
                    "net_after_spend": float(ev.incremental_margin.sum() - ev.spend.sum()),
                    "saving_at_breakeven": float(ev.spend_saving_at_breakeven.sum()),
+                   "median_net_lift_pct": float(ev.net_lift_pct.median()),
+                   "own_units_lost": float((ev.incremental - ev.net_incremental).sum()),
+                   "retailer_gain": float(ev.retailer_gain.sum()),
+                   "retailer_events_gaining": int((ev.retailer_gain > 0).sum()),
+                   "win_win_events": int(ev.win_win.sum()),
                    "funded_pct": a["trade_funded_pct"]}
         pnl = {"by_segment": _pnl(ev, "segment"), "by_market": _pnl(ev, "market")}
     return {"summary": summary, "pnl": pnl, "events": _records(ev),

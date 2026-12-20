@@ -22,3 +22,12 @@ CREATE OR REPLACE MACRO province_region(p) AS
     WHEN 'AB' THEN 'West' WHEN 'BC' THEN 'West' WHEN 'SK' THEN 'West' WHEN 'MB' THEN 'West'
     WHEN 'NS' THEN 'Atlantic' WHEN 'NB' THEN 'Atlantic' WHEN 'PE' THEN 'Atlantic' WHEN 'NL' THEN 'Atlantic'
   END;
+
+-- Our items that trade shoppers between them (a promo on one pulls sales from the others).
+CREATE OR REPLACE MACRO sibling_group(seg) AS
+  CASE
+    WHEN seg IN ('Hamburger Buns', 'Hot Dog Buns') THEN 'buns'
+    WHEN seg IN ('White Loaf', 'Whole Wheat Loaf', 'Multigrain Loaf') THEN 'loaves'
+    WHEN seg IN ('Bagels', 'English Muffins') THEN 'breakfast'
+    ELSE seg
+  END;

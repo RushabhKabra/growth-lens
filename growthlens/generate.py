@@ -293,7 +293,7 @@ def build_truth(products: pd.DataFrame, weeks: pd.DataFrame):
                      * promo_mult * post_mult * rng.lognormal(0, 0.06, n))
             units = np.maximum(np.round(units), 0)
             rows.append(pd.DataFrame({
-                "upc": p.upc, "banner": banner, "region": region,
+                "upc": p.upc, "banner": banner, "region": region, "promo_mult": promo_mult,
                 "market": market_name(banner, region),
                 "week_ending": we, "units": units,
                 "dollars": np.round(units * actual_price, 2),
@@ -301,6 +301,7 @@ def build_truth(products: pd.DataFrame, weeks: pd.DataFrame):
                 "promo_depth": depth, "acv": np.round(acv, 1),
             }))
     truth = pd.concat(rows, ignore_index=True)
+    truth = own_switching(truth, products)
 
     # Cross-brand cannibalization: a competitor on promo in the same segment and market
     # pulls 8 % from everyone else in that segment that week.
@@ -313,7 +314,36 @@ def build_truth(products: pd.DataFrame, weeks: pd.DataFrame):
     factor = 0.92 ** others.clip(lower=0)
     truth["units"] = np.round(truth.units * factor)
     truth["dollars"] = np.round(truth.units * truth.actual_price, 2)
-    return truth.drop(columns=["n_promo", "segment"]), acv_frame
+    return truth.drop(columns=["n_promo", "segment", "promo_mult"]), acv_frame
+
+
+OUR_BRANDS = ("Maple Hearth", "Hearthstone")
+SIBLING_GROUP = {"Hamburger Buns": "buns", "Hot Dog Buns": "buns",
+                 "White Loaf": "loaves", "Whole Wheat Loaf": "loaves", "Multigrain Loaf": "loaves",
+                 "Bagels": "breakfast", "English Muffins": "breakfast"}
+OWN_SWITCH_RATE = 0.20     # share of a promoted item's extra units taken from our other items. [Assumption]
+
+
+def own_switching(truth: pd.DataFrame, products: pd.DataFrame) -> pd.DataFrame:
+    """When one of our items is on promo, OWN_SWITCH_RATE of its extra units come out of our
+    other items in the same sibling group, market and week, split by their normal size."""
+    p = products.set_index("upc")
+    t = truth.copy()
+    t["group"] = t.upc.map(p.segment).map(SIBLING_GROUP)
+    t["ours"] = t.upc.map(p.brand).isin(OUR_BRANDS)
+    t["inc"] = np.where(t.ours & (t.promo_depth > 0), t.units * (1 - 1 / t.promo_mult), 0.0)
+    loss = np.zeros(len(t))
+    sub = t[t.ours & t.group.notna()]
+    for _, g in sub.groupby(["market", "group", "week_ending"]):
+        if g.inc.sum() <= 0 or len(g) < 2:
+            continue
+        for i, r in g[g.inc > 0].iterrows():
+            others = g.drop(index=i)
+            w = others.units / others.units.sum() if others.units.sum() > 0 else 0
+            loss[others.index] += OWN_SWITCH_RATE * r.inc * w
+    t["units"] = np.maximum(np.round(t.units - loss), 0)
+    t["dollars"] = np.round(t.units * t.actual_price, 2)
+    return t.drop(columns=["group", "ours", "inc"])
 
 
 # --------------------------------------------------------------------------- writers
@@ -508,6 +538,7 @@ def main() -> None:
     # Ground truth for tests only (what a perfect pipeline should recover). Not loaded by the app.
     meta = {"label": config.SYNTHETIC_LABEL, "rows": {"syndicated": len(syn), "pos": len(pos), "shipments": len(shp)},
             "true_regular_elasticity": -1.4, "price_increase": {"brand": "Maple Hearth", "week": "2026-03-07", "step": 0.07},
+            "own_switch_rate": OWN_SWITCH_RATE, "competitor_switch_per_item": 0.08,
             "buns_per_degree": BUNS_PER_DEGREE, "buns_summer_long_weekend": BUNS_SUMMER_LONG_WEEKEND,
             "weather_source": weather.weekly_history()[1]}
     (config.RAW_DIR / "_generator_truth.json").write_text(json.dumps(meta, indent=2))

@@ -7,11 +7,11 @@ import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, money, num, pct, tone } from "@/lib/format";
 
-type Ev = { event: number; start: string; weeks: number; depth_pct: number; units: number; baseline: number; incremental: number; lift_pct: number; post_dip_pct: number | null; spend: number; roi: number; breakeven_lift: number | null; breakeven_funded_pct: number; competitor_promo_weeks: number; lift_low: number | null; lift_high: number | null; holiday?: string | null };
+type Ev = { event: number; start: string; weeks: number; depth_pct: number; units: number; baseline: number; incremental: number; lift_pct: number; post_dip_pct: number | null; spend: number; roi: number; breakeven_lift: number | null; breakeven_funded_pct: number; competitor_promo_weeks: number; lift_low: number | null; lift_high: number | null; holiday?: string | null; net_lift_pct: number; retailer_gain: number; retailer_breakeven_funded_pct: number; win_win: boolean; fair_funded_pct: number | null };
 type Data = {
   series: { week_ending: string; units: number; baseline: number; on_promo: boolean }[];
   events: Ev[];
-  summary: { events?: number; avg_lift_pct?: number; avg_post_dip_pct?: number; total_incremental?: number; total_spend?: number; avg_roi?: number; events_paying_back?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number; scope?: string; baseline_method?: string };
+  summary: { events?: number; avg_lift_pct?: number; avg_post_dip_pct?: number; total_incremental?: number; total_spend?: number; avg_roi?: number; events_paying_back?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number; scope?: string; baseline_method?: string; own_switch_rate?: number; comp_switch_rate?: number; retailer_gain?: number; win_win_events?: number };
   calendar: { week_ending: string; banner: string; brand: string; upcs_on_promo: number; avg_discount: number }[];
   assumptions: Record<string, number>;
   defaults: Money;
@@ -49,14 +49,18 @@ export default function PromotionsPage() {
       <div style={{ height: 12 }} />
       <Status loading={loading} error={error} />
       {s.scope && <p className="small muted" style={{ margin: "0 0 8px" }} data-testid="promo-scope">Scope: {s.scope}. The portfolio figure for all items and markets is on the landing page and in the Monday report. Baseline: {s.baseline_method}.</p>}
-      <div className="grid g4" style={{ marginBottom: 16 }}>
+      <div className="grid g5" style={{ marginBottom: 16 }}>
+        <Kpi testId="kpi-switching" label="Where the extra units came from"
+             value={s.own_switch_rate !== undefined ? `${pct(1 - s.own_switch_rate - (s.comp_switch_rate ?? 0), 0, false)} new` : "…"}
+             delta={s.own_switch_rate !== undefined ? `${pct(s.own_switch_rate, 0, false)} from our other items, ${pct(s.comp_switch_rate ?? 0, 0, false)} from competitors` : undefined} />
         <Kpi label="Average lift" value={pct(s.avg_lift_pct, 0)} delta={`${num(s.events)} events in 2 years`} />
         <Kpi label="Lift needed to break even (median)" value={pct(s.median_breakeven_lift, 0)}
              delta={a ? `at ${(a.trade_funded_pct * 100).toFixed(0)}% of the discount funded by us` : undefined} />
         <Kpi testId="kpi-roi" label="Events that paid back" value={`${num(s.events_paying_back)} of ${num(s.events)}`}
              delta={`ROI ${pct(s.avg_roi, 0)} overall; ${money(s.total_spend)} spend`} deltaValue={s.avg_roi} />
-        <Kpi label="Funding share that breaks even (median)" value={pct(s.median_breakeven_funded_pct, 0, false)}
-             delta="the most of the discount we could fund at the lift we got" />
+        <Kpi testId="kpi-retailer" label="The retailer's side" value={s.retailer_gain !== undefined ? money(s.retailer_gain) : "…"}
+             deltaValue={s.retailer_gain}
+             delta={`${num(s.win_win_events ?? 0)} of ${num(s.events)} events had a funding share where both sides gain`} />
       </div>
       <div className="grid g2">
         <Card title="Weekly units vs baseline" className="span2"
@@ -78,18 +82,21 @@ export default function PromotionsPage() {
           </div>
         </Card>
         <Card title="Promo events" className="span2"
-              note={a ? `ROI = (incremental margin − margin lost in the ${a.post_promo_weeks}-week dip − spend) / spend. Spend = our ${(a.trade_funded_pct * 100).toFixed(0)}% share of the discount on every promo unit + a $${a.promo_fixed_fee.toLocaleString("en-CA")} fee per event. Margin: ${(a.gross_margin_pct * 100).toFixed(0)}% of net price after a ${(a.retailer_margin_pct * 100).toFixed(0)}% retailer margin. These are assumptions (growthlens/config.py); the break-even columns show how sensitive each event is to them.` : undefined}>
+              note={a ? `ROI = (incremental margin − margin lost in the ${a.post_promo_weeks}-week dip − spend) / spend. Spend = our ${(a.trade_funded_pct * 100).toFixed(0)}% share of the discount on every promo unit + a $${a.promo_fixed_fee.toLocaleString("en-CA")} fee per event. Margin: ${(a.gross_margin_pct * 100).toFixed(0)}% of net price after a ${(a.retailer_margin_pct * 100).toFixed(0)}% retailer margin. These are assumptions (growthlens/config.py); the break-even columns show how sensitive each event is to them. Net of our items = lift after the units our other items lost (measured across all events, growthlens/switching.py). Retailer gain = their margin on the category's extra units, less the part of the discount they pay. Both gain if we fund = the range of funding shares where neither side loses.` : undefined}>
           <div className="table-wrap">
             <table data-testid="promo-table">
-              <thead><tr><th>Start</th><th className="n">Weeks</th><th className="n">Discount</th><th className="n">Units</th><th className="n">Baseline</th><th className="n">Incremental</th><th className="n">Lift</th><th className="n">Break-even lift</th><th className="n">Post dip</th><th className="n">Spend</th><th className="n">ROI</th><th className="n">Break-even funding</th></tr></thead>
+              <thead><tr><th>Start</th><th className="n">Weeks</th><th className="n">Discount</th><th className="n">Units</th><th className="n">Baseline</th><th className="n">Incremental</th><th className="n">Lift</th><th className="n">Net of our items</th><th className="n">Break-even lift</th><th className="n">Post dip</th><th className="n">Spend</th><th className="n">ROI</th><th className="n">Break-even funding</th><th className="n">Retailer gain</th><th className="n">Both gain if we fund</th></tr></thead>
               <tbody>
                 {(data?.events ?? []).slice().reverse().map((e) => (
                   <tr key={e.event}>
                     <td>{e.start}{e.holiday && <div className="small muted">{e.holiday}</div>}</td><td className="n">{e.weeks}</td><td className="n">{pct(e.depth_pct, 0, false)}</td><td className="n">{num(e.units)}</td>
                     <td className="n">{num(e.baseline)}</td><td className="n">{num(e.incremental)}</td><td className="n">{pct(e.lift_pct, 0)}{e.lift_low !== null && e.lift_high !== null && <div className="small muted">{(e.lift_low * 100).toFixed(0)} to {(e.lift_high * 100).toFixed(0)}%</div>}</td>
+                    <td className="n">{pct(e.net_lift_pct, 0)}</td>
                     <td className="n">{e.breakeven_lift === null ? "n/a" : pct(e.breakeven_lift, 0)}</td>
                     <td className={`n ${tone(e.post_dip_pct)}`}>{pct(e.post_dip_pct, 0)}</td><td className="n">{money(e.spend)}</td>
                     <td className={`n ${tone(e.roi)}`}>{pct(e.roi, 0)}</td><td className="n">{pct(e.breakeven_funded_pct, 0, false)}</td>
+                    <td className={`n ${tone(e.retailer_gain)}`}>{money(e.retailer_gain)}</td>
+                    <td className="n">{e.win_win ? `${pct(e.retailer_breakeven_funded_pct, 0, false)}–${pct(e.breakeven_funded_pct, 0, false)}` : <span className="muted">none</span>}</td>
                   </tr>
                 ))}
               </tbody>

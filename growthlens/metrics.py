@@ -50,7 +50,8 @@ def post_promo_mask(on_promo, weeks: int = 1) -> np.ndarray:
     return out & ~p
 
 
-def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None, index=None) -> np.ndarray:
+def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None, index=None,
+             trend: bool = False) -> np.ndarray:
     """Rolling baseline: median of the last `window` clean weeks before each week.
 
     The series must be on a complete weekly calendar (missing weeks as NaN), so
@@ -68,6 +69,8 @@ def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None
     u = np.asarray(units, dtype=float)
     if index is not None:
         ix = np.asarray(index, dtype=float)
+        if trend:
+            ix = ix * trend_index(u, on_promo, post_weeks, exclude, index)
         return baseline(u / ix, on_promo, window, post_weeks, exclude) * ix
     p = np.asarray(on_promo, dtype=bool)
     clean = ~p & ~post_promo_mask(p, post_weeks) & ~np.isnan(u)
@@ -80,6 +83,23 @@ def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None
         hist = clean_idx[clean_idx < t][-window:]
         out[t] = np.median(u[hist]) if len(hist) >= max(3, window // 2) else first
     return out
+
+
+def trend_index(units, on_promo, post_weeks: int = 1, exclude=None, index=None) -> np.ndarray:
+    """exp(slope x (week - mid)) from a log-linear fit on the clean weeks, after dividing out
+    `index`. A trailing median lags a series that is drifting; this removes the drift so the
+    baseline doesn't sit above a declining item (or below a growing one). 1s if < 12 clean weeks."""
+    u = np.asarray(units, dtype=float)
+    ix = np.ones(len(u)) if index is None else np.asarray(index, dtype=float)
+    p = np.asarray(on_promo, dtype=bool)
+    clean = ~p & ~post_promo_mask(p, post_weeks) & np.isfinite(u) & (u > 0)
+    if exclude is not None:
+        clean &= ~np.asarray(exclude, dtype=bool)
+    t = np.arange(len(u), dtype=float)
+    if clean.sum() < 12:
+        return np.ones(len(u))
+    slope = np.polyfit(t[clean], np.log(u[clean] / ix[clean]), 1)[0]
+    return np.exp(slope * (t - t[clean].mean()))
 
 
 def incremental(actual, base) -> np.ndarray:
@@ -111,13 +131,14 @@ def post_promo_dip(actual_after: float, baseline_after: float) -> float:
 
 def promo_roi(incremental_units: float, dip_units: float, promo_units: float,
               discount_per_unit: float, unit_margin: float, fixed_fee: float,
-              funded_pct: float = 1.0) -> dict:
+              funded_pct: float = 1.0, own_switch_rate: float = 0.0) -> dict:
     """Promo ROI and the two break-even answers a finance director asks for.
 
     spend  = funded_pct × discount per unit × all promo units + fixed fee
              (we pay our share of the discount on every promo unit, including the
              baseline units that would have sold anyway)
-    margin = (incremental units − dip units) × unit margin
+    margin = (incremental units × (1 − own switch rate) − dip units) × unit margin
+             (the own switch rate is the share of extra units taken from our other items)
     ROI    = (margin − spend) / spend
 
     breakeven_lift: the lift (incremental / baseline) at which ROI = 0, at this funding.
@@ -126,18 +147,39 @@ def promo_roi(incremental_units: float, dip_units: float, promo_units: float,
                     break even with the lift this event actually got (0 if even
                     zero funding loses money after the fee).
     """
-    f, d, m = funded_pct, discount_per_unit, unit_margin
+    f, d, m, c = funded_pct, discount_per_unit, unit_margin, own_switch_rate
     base_units = promo_units - incremental_units
     spend = f * d * promo_units + fixed_fee
-    gain = (incremental_units - max(dip_units, 0)) * m
+    gain = (incremental_units * (1 - c) - max(dip_units, 0)) * m
     roi = (gain - spend) / spend if spend else float("nan")
-    if base_units > 0 and m > f * d:
-        be_lift = (f * d * base_units + fixed_fee + m * max(dip_units, 0)) / (base_units * (m - f * d))
+    if base_units > 0 and (1 - c) * m > f * d:
+        be_lift = (f * d * base_units + fixed_fee + m * max(dip_units, 0)) / (base_units * ((1 - c) * m - f * d))
     else:
         be_lift = float("inf")
     be_funded = (gain - fixed_fee) / (d * promo_units) if d * promo_units > 0 else float("nan")
     return {"spend": spend, "incremental_margin": gain, "roi": roi,
             "breakeven_lift": be_lift, "breakeven_funded_pct": float(np.clip(be_funded, 0, 1))}
+
+
+def retailer_gain(incremental_units: float, dip_units: float, promo_units: float, discount_per_unit: float,
+                  shelf_price: float, retailer_margin: float, funded_pct: float,
+                  switched: list[tuple[float, float]] = ()) -> dict:
+    """The retailer's side of one promo: what their whole category gained in margin, less the
+    part of the discount they paid.
+
+    gain = (I − D)·p·r − Σ S_j·p_j·r − U·(1 − f)·d
+      I, D, U  our incremental, dip and promo units; p our shelf price; r retailer margin
+      S_j, p_j units that switched from other items in the category, at their shelf prices
+      f        the share of the discount WE fund; the retailer funds the rest
+    breakeven_funded_pct: the smallest share we must fund for the retailer to break even
+    (above 1 = no funding share makes it worth it for them).
+    """
+    category = (incremental_units - max(dip_units, 0)) * shelf_price * retailer_margin \
+        - sum(s * pj * retailer_margin for s, pj in switched)
+    cost = promo_units * (1 - funded_pct) * discount_per_unit
+    be = 1 - category / (promo_units * discount_per_unit) if promo_units * discount_per_unit > 0 else float("nan")
+    return {"retailer_category_margin": category, "retailer_discount_cost": cost,
+            "retailer_gain": category - cost, "retailer_breakeven_funded_pct": float(max(be, 0.0))}
 
 
 def log_log_elasticity(df: pd.DataFrame, fixed_effects: str | None = "series") -> dict:
