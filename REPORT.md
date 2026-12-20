@@ -51,6 +51,6 @@ All eleven features from the brief, A to K, plus every document it asked for.
 ## Next steps
 
 1. Run `make setup && make dev` on your Mac and click through the 5-minute script in `docs/INTERVIEW_WALKTHROUGH.md`.
-2. The code is on GitHub at RushabhKabra/growth-lens (private). Make it public when you want to share it.
+2. The code is public on GitHub at https://github.com/RushabhKabra/growth-lens.
 3. Deploy with `render.yaml` when you're ready (not done yet).
 4. Product next: a regression baseline for promotions, alerts on new reconciliation flags, price-pack architecture view, and a OneDrive drop for the Power BI files.
