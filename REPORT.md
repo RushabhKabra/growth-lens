@@ -34,7 +34,7 @@ All eleven features from the brief, A to K, plus every document it asked for.
 
 - [Confirmed] Built and tested in a Linux workspace (Python 3.13, Node 22, Chrome). Your Mac's skills folder was read through the desktop app, read-only.
 - [Unknown] Not yet run on your Mac. `make setup && make dev` should work on Apple Silicon with Homebrew Python 3.11+ and Node 18.18+. The only Mac-specific step is `npx playwright install chromium`, which `make setup` runs.
-- [Assumption] Git commits were made in milestone order (M1 to M4) at the end of one build session, and tests were run on the final tree rather than at each commit. The commit author is a placeholder; see "Next steps".
+- [Assumption] Git commits were made in milestone order (M1 to M4) at the end of one build session, and tests were run on the final tree rather than at each commit.
 
 ## Known gaps
 
@@ -51,6 +51,6 @@ All eleven features from the brief, A to K, plus every document it asked for.
 ## Next steps
 
 1. Run `make setup && make dev` on your Mac and click through the 5-minute script in `docs/INTERVIEW_WALKTHROUGH.md`.
-2. Set yourself as the commit author: `git -C ~/growth-lens rebase -r --root --exec "git commit --amend --no-edit --reset-author"` (after setting `git config user.name` and `user.email`).
-3. If you want it online: say the word and I'll push to a GitHub repo and deploy with `render.yaml` (asks first, as agreed).
+2. The code is on GitHub at RushabhKabra/growth-lens (private). Make it public when you want to share it.
+3. Deploy with `render.yaml` when you're ready (not done yet).
 4. Product next: a regression baseline for promotions, alerts on new reconciliation flags, price-pack architecture view, and a OneDrive drop for the Power BI files.
