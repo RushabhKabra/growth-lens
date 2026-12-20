@@ -1,6 +1,15 @@
 # Changelog
 
-All dates 2026-12-19. Synthetic demo data only.
+Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
+
+## 0.7.0: closing the Council 3 gaps
+- Monday routine: `make weekly` with an inbox folder; resent files replace older rows (latest file wins); feed freshness per source; an issue register that remembers new, recurring, acknowledged and resolved issues with an owner; "since the last report" in the PDF and Excel.
+- Hosting basics: optional API key and web login, a 25 MB upload cap, a 1-hour expiry on pending uploads, an audit log, Dockerfiles, docker-compose and CI. Still not deployed.
+- Finance: a trade-spend page (P&L by segment and market, saving at break-even funding); margin, funding and fee editable on the promotions and trade-spend pages; opportunities ranked by year-1 net margin after the retailer's margin and a $2,000 listing fee.
+- Sales: a talking-points page per retailer and a sales edition PDF with every report.
+- Growth: a premium page, a growth step in the landing story, and a listing-upside tile in net margin ($57K for the top 25 gaps).
+- Each promo event shows a rough 95% range for its lift.
+- 68 pytest and 25 Playwright tests.
 
 ## 0.6.0: stakeholder review (council 3)
 - One promo story: a portfolio figure (all our items, all markets, latest 52 weeks) quoted the same way on the landing page, in the API, the report and the docs; the promotions page labels its one-line, one-market scope.

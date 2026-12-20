@@ -9,8 +9,8 @@ export default function PremiumPage() {
   const { data, loading, error } = useApi<Data>("/api/premium");
   return (
     <>
-      <PageHead title="Where is premium growing?"
-                lede="Hearthstone, our premium brand, by segment: like-for-like sales growth over the latest 52 weeks, and how widely each segment is stocked by region (%ACV, latest 13 weeks)." />
+      <PageHead title="Where do we grow?"
+                lede="Premium first: Hearthstone, our premium brand, by segment: like-for-like sales growth over the latest 52 weeks, and how widely each segment is stocked by region (%ACV, latest 13 weeks)." />
       <Status loading={loading} error={error} />
       {data && (
         <div className="grid g2">
@@ -25,6 +25,7 @@ export default function PremiumPage() {
           </Card>
         </div>
       )}
+      <p style={{ marginTop: 12 }}><a href="/opportunities">The ranked listing gaps, in year-1 net margin →</a></p>
     </>
   );
 }

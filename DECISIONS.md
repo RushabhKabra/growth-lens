@@ -70,7 +70,18 @@ Justification (5 lines):
 3. The reconciliation table counts a week flagged by both checks once (Lakeshore Quebec: 5, matching the log).
 4. Plain language: our share is labelled "Maple Hearth + Hearthstone"; elasticity leads with "each 1% on the price loses about 1.3% of units"; the data-quality card and the report list exactly what not to quote.
 5. Margin honesty: opportunity upside is labelled gross sales before listing fees, and the pricing page now checks the price increase in margin dollars. That check changed a conclusion: white loaf lost 13% of regular-week units but margin rose about 4%, so the case study no longer says to hold price.
-- Deferred to REPORT.md: growth tile on the landing page, `make weekly` with an inbox folder, feed freshness, a discrepancy log that remembers issues, authentication and Docker, upload caps, editable assumptions on screen, a portfolio trade-spend P&L page.
+- Deferred to REPORT.md at the time (all built since, see §1d): growth tile on the landing page, `make weekly` with an inbox folder, feed freshness, a discrepancy log that remembers issues, authentication and Docker, upload caps, editable assumptions on screen, a portfolio trade-spend P&L page.
+
+## 1d. After Council 3: closing the ranked gaps
+
+All [Confirmed] in code and tests (53 → 68 pytest, 19 → 25 Playwright). Each was in REPORT.md's gap list; numbers are on the synthetic demo data.
+
+1. **Monday routine.** `make weekly` sorts `data/inbox` by layout (a file it can't map with high confidence stays there), rebuilds, and writes the report with a "since the last report" section. When the same rows arrive twice, the latest file wins (`load_seq`), and a resend is logged as low severity instead of a duplicate error. Issues live in `data/issue_register.json` with a status (new, recurring, acknowledged, resolved) and an owner. Feed freshness compares each source's last week to an expected lag. [Assumption] the lags in `config.FEED_SCHEDULE`.
+2. **Hosting basics.** An optional API key (constant-time compare), optional basic auth in the web app that adds the key server-side and sets the user name the audit log records (a browser can't spoof it), a 25 MB streaming upload cap, a 1-hour expiry on pending uploads, an append-only audit log, Dockerfiles, docker-compose and CI. [Unknown] the Docker images are built only in CI; there is no Docker daemon in the workspace.
+3. **Finance views.** Assumptions can be overridden per request and are range-checked; the volume side of every promo is cached so a what-if comes back in about 0.04 s. A trade-spend page gives the P&L by segment and market and the saving at break-even funding. Opportunities are ranked by year-1 net margin. Why a flat $2,000 listing fee: [Assumption] a round figure for one item in one region; slotting fees vary widely and aren't public.
+4. **Sales views.** Talking points are built from the same functions as the rest of the app, so they can't disagree with it, and they leave out SQL, p-values and intervals. The sales edition PDF ships with every report.
+5. **Growth framing.** The landing page gets a growth step and a listing tile, both in net margin. This settles Council 3's dissent: the lead wanted the $404K as the lead tile; the reviewers said not as gross sales. Shown as $57K of year-1 net margin, it is honest and still makes the point.
+6. **Lift range.** Each event shows a rough 95% range for its lift (METRICS.md says what it ignores). Seasonality, cannibalization and a retailer-view P&L are still not built; see REPORT.md.
 
 ## 2. Stack
 

@@ -18,7 +18,7 @@ const PAGES: [string, string, RegExp][] = [
   ["/ask", "ask", /Ask a question, see the SQL/],
   ["/exports", "powerbi-export", /Export to Power BI/],
   ["/trade-spend", "trade-spend", /What is trade spend buying/],
-  ["/premium", "premium", /Where is premium growing/],
+  ["/premium", "premium", /Where do we grow/],
   ["/talking-points", "talking-points", /What do I say to each retailer/],
 ];
 

@@ -40,7 +40,10 @@ Council 2 (council/02-metrics-review.md) reviewed this file and the code. The ch
 | Price elasticity | b in log(units) = a + b·log(regular price) + c·log(price / regular price) + promo dummy + seasonality + trend + series effects. 95% CI from **Newey-West (HAC) errors**, 4 lags, within each series (C2: was HC1) | Simulated data with true b = −1.5 recovers −1.5 ± 0.05 | [Tested] `test_elasticity_recovers_known_value`; on the demo data, −1.31 (CI −1.67 to −0.94) vs a generator value of −1.4 is a [Sanity check] |
 | Price change in margin $ (C3) | average weekly margin in regular weeks, 26 after vs 26 before the change; margin per unit = shelf × (1 − retailer margin) − unit cost, unit cost held at its pre-change level | White loaf: price +7.6%, units −12.7%, margin **+4.1%** | `analytics.price_margin`; [Assumption] no trend or season adjustment |
 | Price index | our regular price / competitor regular price × 100 | $3.77 / $2.69 × 100 = **140** | SQL `price_gaps.sql` |
-| Opportunity upside (gross sales, before listing fees) | max(0, target %ACV − %ACV) × min(local velocity, item's median velocity) × 52 × (0.75 if price index > 110) | (93 − 26) × $14.8 × 52 ≈ **$52K** a year | `analytics.opportunities` |
+| Opportunity upside (retail sales a year) | max(0, target %ACV − %ACV) × min(local velocity, item's median velocity) × 52 × (0.75 if price index > 110) | (93 − 26) × $14.8 × 52 ≈ **$52K** a year | `analytics.opportunities` |
+| Year-1 net margin of a listing (C3) | upside × (1 − retailer margin) × our gross margin − listing fee per item and market. The list is ranked by this | $51.6K × 0.70 × 0.38 − $2,000 ≈ **$11.7K** | [Tested] `test_opportunity_net_margin`; [Assumption] the $2,000 fee, no slotting or shelf-space cost, full-year sales in year 1 |
+| Lift range (C3) | s = std of log(actual / baseline) in clean weeks of that series; lift × e^(±1.96·s/√weeks) | lift 250 / 100 with s = 0.10 over 1 week: **+104% to +205%**; over 4 weeks the range halves | [Tested] `test_lift_interval`; [Assumption] treats weekly noise as independent, ignores baseline error |
+| Trade-spend saving at break-even (C3) | Σ max(0, f − f*) × discount per unit × promo units, where f* = the event's break-even funding share | f = 50%, f* = 25%, $0.50 × 1,000 units: **$125** | `analytics.add_roi`; [Assumption] the retailer would run the same event at the lower funding |
 
 ## Promo ROI depends on the assumptions, so we show the break-even values (C2)
 
@@ -80,7 +83,14 @@ Events used to be measured on a banner total, so a promo in one region flagged t
 - [Assumption] **No seasonality in the baseline.** It looks back 8 clean weeks, so a promo on a long weekend is measured against ordinary weeks and its lift is overstated. The demo uses a regular-season event.
 - [Assumption] **No cannibalization.** Lift counts the promoted segment only. Units pulled from our other items or sizes are not netted out.
 - [Assumption] **Manufacturer view only.** The retailer judges a promo on its own category profit, which is not modelled; neither are stale returns or shrink.
-- [Assumption] **No uncertainty on a single event's lift.** Elasticity has a confidence interval; individual lifts and ROIs do not.
+- [Assumption] **The lift range is rough.** Each event now shows a 95% range from how much that series normally moves around its baseline (C3), but it ignores error in the baseline itself and autocorrelation, and ROI has no range.
 - [Assumption] **Reconciliation compares each stream to its own median**, so a feed that has always been wrong would not be flagged. A rolling 4-week ratio plus an absolute check is the next step.
 - [Assumption] **Opportunity settings are judgment calls**: the 75th-percentile ACV target, the 25% cut when the price index is above 110, and using the lower of local and median velocity.
 - [Sanity check] **Newey-West errors barely changed the interval on the demo data** (−1.69 to −0.92 before, −1.67 to −0.94 after), because the generator adds independent weekly noise. On real data with autocorrelated noise the interval would widen.
+
+## The assumptions can be changed on screen (C3)
+
+The promotions and trade-spend pages have a panel for the share of the discount we fund, our gross margin, the retailer margin and the fee per event. Changing them re-prices every event at once; the volume side (baselines, lifts, dips) does not depend on them and is cached. The API checks the ranges (shares between 0 and 1, the fee between 0 and 20,000) and returns 400 otherwise. The defaults stay in `growthlens/config.py`, and the page says when you are looking at a what-if.
+
+At 25% funding, 315 of the 640 events pay back and the portfolio nets about +$57K, against −$199K at 50%. [Confirmed: `test_what_if_assumptions_move_the_answer`]
+

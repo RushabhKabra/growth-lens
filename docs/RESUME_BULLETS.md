@@ -5,7 +5,7 @@ _Labels: [Confirmed] = checked in the repo or on the demo data, [Assumption] = a
 **Growth Lens: growth intelligence workbench for CPG data (personal project, synthetic data)**
 
 - Built a pipeline that maps NielsenIQ-style, Numerator-style, retailer POS and shipment files into one DuckDB model, with rule checks and a weekly three-way reconciliation; it flags every planted data error, including a POS feed missing 6 of 14 stores for 5 weeks, and writes a methods note on each run.
-- Implemented promo baseline, lift, post-promo dip, break-even lift and break-even funding share in Python, plus log-log price elasticity with Newey-West confidence intervals (statsmodels); all metrics are unit-tested against hand calculations (43 pytest tests).
+- Implemented promo baseline, lift, post-promo dip, break-even lift and break-even funding share in Python, plus log-log price elasticity with Newey-West confidence intervals (statsmodels); all metrics are unit-tested against hand calculations (68 pytest tests).
 - Automated the weekly sales report as PDF and Excel with a required assumptions-and-limits section, and added plain-English questions that run as guarded read-only SQL; shipped as FastAPI and Next.js with Playwright tests and a Power BI star-schema export.
 
 ## Notes before you use them

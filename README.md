@@ -21,20 +21,25 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | E | Pricing: regular price trend, price index vs competitors, elasticity with a 95% confidence interval | `/pricing` |
 | F | Promotions: baseline, incremental, lift, 2-week post-promo dip, ROI, break-even lift and funding share, promo calendar | `/promotions` |
 | G | Consumer panel: penetration, buy rate, trips, brand switching (v2) | `/panel` |
-| H | Growth opportunities: SKU × retailer gaps ranked by $ upside (v2) | `/opportunities` |
+| H | Growth opportunities: SKU × retailer gaps ranked by year-1 net margin after the retailer's margin and a listing fee (v2) | `/opportunities` |
 | I | Weekly report: PDF + Excel in one click or on a schedule, with an Assumptions & limitations section | `/reports`, `make report` |
 | J | Ask in plain English: the question becomes read-only SQL, shown and editable (v2) | `/ask` |
 | K | Power BI export: star schema in Parquet/CSV, DAX measures, a connection guide (v2) | `/exports`, `make powerbi` |
+| | Trade-spend P&L for all promotions by segment and market, with the margin and funding assumptions editable on screen | `/trade-spend` |
+| | Premium (Hearthstone) growth by segment next to how widely it is stocked | `/premium` |
+| | Talking points per retailer in plain sentences, also sent as a sales edition PDF with the Monday report | `/talking-points` |
+| | Monday routine: an inbox folder, feed freshness per source, and an issue register that remembers new, recurring, acknowledged and resolved issues | `/quality`, `make weekly` |
 
 ## The 5-minute demo
 
-The landing page, **This week's story**, is a five-step path; the full script and ten stakeholder questions are in [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md). `docs/demo/demo-path.webm` is a silent 47-second run-through to fall back on.
+The landing page, **This week's story**, is a six-step path; the full script and ten stakeholder questions are in [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md). `docs/demo/demo-path.webm` is a silent 1-minute run-through to fall back on.
 
 1. Why don't the numbers agree? (reconciliation and the methods note)
 2. Who is taking our share?
 3. Which promotions pay back?
-4. The Monday report, as PDF and Excel
-5. A plain-English question, with its SQL shown
+4. Where do we grow? (premium, and the listing upside in net margin)
+5. The Monday report, as PDF and Excel
+6. A plain-English question, with its SQL shown
 
 ## What it found in the demo data
 
@@ -43,9 +48,10 @@ These are the planted patterns, recovered by the tool (week ending 2026-12-12, l
 - Our sales fell 5.7% while the category was flat (−0.6%). Our dollar share dropped 2.0 points to 36.7%.
 - Private label gained 2.8 points to 16.2%. In the panel, 47% of Maple Hearth's lost volume went to it.
 - Maple Hearth white loaf loses about 1.3% of units for each 1% on the shelf price (elasticity −1.31, 95% CI −1.67 to −0.94). The March increase cost 13% of regular-week units but still raised our margin about 4%, under the stated cost assumptions.
-- Premium lines grew: Hearthstone sourdough +11%, ancient grains +12%.
+- Premium lines grew: Hearthstone ancient grains +12% and sourdough +10% like-for-like.
+- Trade spend of $672K over 52 weeks bought $473K of extra margin (net −$199K at 50% funding). Funded at each event's break-even share, the same promotions would have cost about $185K less.
 - Across all our items and markets in the latest 52 weeks (640 events), promotions lift units by about 140%, but the median event needed about 300% to pay back with us funding half the discount; 6 did. At the lift they got, the median event breaks even only if we fund about a quarter of the discount. The answer depends on the funding assumption, so the tool shows break-even values next to ROI.
-- The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $52K a year in gross sales, before listing fees.
+- The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $52K a year in retail sales, or about $12K of year-1 net margin to us after the retailer's margin and a $2,000 listing fee. The top 25 gaps add up to about $57K of year-1 net margin; 20 of them are positive.
 - Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, and 5 weeks of POS missing 6 stores.
 
 The full story is in [docs/CASE_STUDY.md](docs/CASE_STUDY.md).
@@ -64,11 +70,14 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, API, report (43 tests)
-make e2e      # Playwright: every screen and the key flows (18 tests), refreshes docs/screenshots
-make report   # this week's PDF + Excel into reports/<week>/
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (68 tests)
+make e2e      # Playwright: all 15 screens and the key flows (25 tests), refreshes docs/screenshots
+make weekly   # Monday routine: sort data/inbox, rebuild, write the report with "since the last report"
+make report   # this week's PDF, Excel and sales edition into reports/<week>/
 make powerbi  # star schema + measures.dax into exports/powerbi/
 ```
+
+To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header) and `GL_BASIC_AUTH=user:password` (the web app asks for a login and passes the key on server-side). Both are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
 
 To schedule the report, see `ops/crontab.example` or `ops/com.growthlens.weeklyreport.plist` (launchd).
 
@@ -99,11 +108,12 @@ Three llm-council runs (5 independent advisors, anonymous peer review, a chairma
 | ![Quality](docs/screenshots/quality.png) | ![Promotions](docs/screenshots/promotions.png) |
 | ![Pricing](docs/screenshots/pricing.png) | ![Market share](docs/screenshots/share.png) |
 | ![Opportunities](docs/screenshots/opportunities.png) | ![Ask](docs/screenshots/ask-answered.png) |
+| ![Trade spend](docs/screenshots/trade-spend.png) | ![Talking points](docs/screenshots/talking-points.png) |
 
 ## Limits
 
 - [Assumption] Synthetic data is cleaner than real data in ways that matter: one calendar, one product master, known truth.
-- [Assumption] Promo ROI and opportunity $ depend on margin, funding and target assumptions in `growthlens/config.py`. They're printed wherever they're used, and METRICS.md has a sensitivity table for ROI.
+- [Assumption] Promo ROI and opportunity $ depend on margin, funding, fee and target assumptions in `growthlens/config.py`. They're printed wherever they're used, can be changed on the promotions and trade-spend pages, and METRICS.md has a sensitivity table for ROI.
 - [Unknown] The Indeed posting could not be fetched; the requirements come from its summary.
 - Not deployed. `render.yaml` is ready for Render's free plan.
 
