@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -23,7 +24,9 @@ DEFAULT_FILES = {
 
 
 def stage(con, source_type: str, frames: list[pd.DataFrame]) -> None:
-    df = pd.concat(frames, ignore_index=True)
+    # load_seq = the file's position in load order (raw file first, then uploads oldest to newest).
+    # When two files carry the same key, the later file wins (sql/20_facts.sql): a resend replaces.
+    df = pd.concat([f.assign(load_seq=i) for i, f in enumerate(frames)], ignore_index=True)
     if source_type == "pos":
         df["banner"] = df.banner.str.upper()  # retailers spell their own name differently file to file
     con.register("tmp_stage", df)
@@ -32,13 +35,22 @@ def stage(con, source_type: str, frames: list[pd.DataFrame]) -> None:
 
 
 def collect_files() -> dict[str, list[Path]]:
-    """Default raw files plus anything uploaded through the Data hub (uploads/<type>/)."""
+    """Default raw files plus anything uploaded through the Data hub or the inbox
+    (uploads/<type>/), oldest first so the newest file wins on overlapping keys."""
     files = {t: [config.RAW_DIR / f] for t, f in DEFAULT_FILES.items()}
     for t in DEFAULT_FILES:
         d = config.UPLOAD_DIR / t
         if d.exists():
-            files[t] += sorted(p for p in d.iterdir() if p.suffix.lower() in (".csv", ".xlsx"))
+            files[t] += sorted((p for p in d.iterdir() if p.suffix.lower() in (".csv", ".xlsx")),
+                               key=lambda p: (p.stat().st_mtime, p.name))
     return files
+
+
+def _week_span(mapped: pd.DataFrame) -> tuple[str | None, str | None]:
+    col = "week_ending" if "week_ending" in mapped else "period_end" if "period_end" in mapped else None
+    if col is None or mapped[col].dropna().empty:
+        return None, None
+    return str(mapped[col].min()), str(mapped[col].max())
 
 
 _LOCK = threading.Lock()
@@ -74,8 +86,12 @@ def _build(path: Path) -> dict:
             for p in paths:
                 mapped, proposal = mapping.map_file(p, source_type)
                 frames.append(mapped)
+                first, last = _week_span(mapped)
                 load_log.append({"file": p.name, "source_type": source_type, "rows": proposal["rows"],
-                                 "reused_saved_mapping": proposal["reused_saved_mapping"]})
+                                 "reused_saved_mapping": proposal["reused_saved_mapping"],
+                                 "load_seq": len(frames) - 1,
+                                 "arrived_at": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds"),
+                                 "first_week": first, "last_week": last})
             stage(con, source_type, frames)
 
         db.run_script(con, "10_dimensions.sql")

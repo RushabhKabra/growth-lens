@@ -14,7 +14,8 @@ RAW_DIR = DATA_DIR / "raw"            # the 4 source files, as a vendor would se
 UPLOAD_DIR = DATA_DIR / "uploads"     # files added through the Data hub
 MAPPING_DIR = DATA_DIR / "mappings"   # saved column mappings (JSON)
 RUNS_DIR = DATA_DIR / "runs"
-SAMPLE_DIR = DATA_DIR / "samples"     # demo files to try in the Data hub          # methods notes, one per pipeline run
+SAMPLE_DIR = DATA_DIR / "samples"     # demo files to try in the Data hub
+INBOX_DIR = DATA_DIR / "inbox"        # drop new vendor files here, then run `make weekly`          # methods notes, one per pipeline run
 REPORT_DIR = ROOT / "reports"
 EXPORT_DIR = ROOT / "exports"
 SQL_DIR = ROOT / "sql"
@@ -42,3 +43,18 @@ ASSUMPTIONS = {
     "syndicated_vs_pos_tolerance": 0.10,
     "acv_target_percentile": 0.75,     # opportunity finder: distribution target
 }
+
+# When each feed is due: the period it covers (days) and how many days after the period ends
+# the file normally arrives. Assumptions about vendor schedules, used by the freshness panel.
+FEED_SCHEDULE = {
+    "syndicated": {"label": "NielsenIQ-style market data", "period_days": 7, "lag_days": 10},
+    "pos": {"label": "Retailer POS", "period_days": 7, "lag_days": 3},
+    "shipments": {"label": "Internal shipments", "period_days": 7, "lag_days": 2},
+    "panel": {"label": "Numerator-style household panel", "period_days": 28, "lag_days": 21},
+}
+
+
+def rel(path) -> str:
+    """Path relative to the repo when it is inside it (data dirs can live elsewhere, e.g. in tests)."""
+    path = Path(path)
+    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)

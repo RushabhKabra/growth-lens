@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data model dev api web test e2e report powerbi
+.PHONY: help setup data model dev api web test e2e report powerbi weekly
 
 help:
 	@echo "make setup   install Python and Node dependencies (once)"
@@ -11,6 +11,7 @@ help:
 	@echo "make test    pytest (metrics, quality rules, NLQ guard, API, report)"
 	@echo "make e2e     Playwright end-to-end tests + screenshots into docs/screenshots"
 	@echo "make report  build this week's PDF + Excel report into reports/"
+	@echo "make weekly  the Monday run: load data/inbox/, rebuild, check, report"
 	@echo "make powerbi export the star schema + DAX measures into exports/powerbi/"
 
 .venv:
@@ -54,3 +55,6 @@ report: model
 
 powerbi: model
 	$(PY) -m growthlens.powerbi
+
+weekly: data
+	$(PY) -m growthlens.weekly

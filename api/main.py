@@ -77,6 +77,23 @@ def quality():
     return analytics.quality()
 
 
+class Ack(BaseModel):
+    issue_key: str
+    owner: str
+    note: str = ""
+
+
+@app.post("/api/quality/ack")
+def quality_ack(body: Ack):
+    from growthlens import register
+    try:
+        return register.acknowledge(body.issue_key, body.owner, body.note)
+    except KeyError:
+        raise HTTPException(404, "Unknown issue")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/quality/stream")
 def quality_stream(banner: str, region: str):
     return analytics.recon_stream(banner, region)
@@ -211,4 +228,4 @@ def hub_commit(body: Commit):
     except Exception as e:
         shutil.move(dest, src)  # roll back: the file stays pending, the model is untouched
         raise HTTPException(400, f"Load failed, nothing changed: {e}")
-    return {"saved_to": str(dest.relative_to(config.ROOT)), "pipeline": result}
+    return {"saved_to": config.rel(dest), "pipeline": result}

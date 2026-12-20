@@ -328,9 +328,12 @@ def quality() -> dict:
         loads = con.execute("SELECT * FROM load_log").df()
     finally:
         con.close()
+    from . import feeds, register
     note_path = config.RUNS_DIR / "latest_methods.md"
     return {"summary": _records(q("quality_summary")), "issues": _records(issues),
             "streams": _records(streams), "run": _records(run), "loads": _records(loads),
+            "feeds": feeds.status(loads), "register": register.counts(), "resolved": register.resolved(),
+            "as_of": str(feeds.as_of()),
             "methods_note": note_path.read_text() if note_path.exists() else ""}
 
 

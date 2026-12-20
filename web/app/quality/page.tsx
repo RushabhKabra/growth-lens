@@ -6,10 +6,32 @@ import SqlPeek from "@/components/SqlPeek";
 import { postJSON, qs, useApi } from "@/lib/api";
 import { AXIS, C, num } from "@/lib/format";
 
-type Issue = { check_name: string; source: string; severity: string; entity: string; week_ending: string | null; detail: string; rows_affected: number; action: string };
+type Issue = { issue_key: string; check_name: string; source: string; severity: string; entity: string; week_ending: string | null; detail: string; rows_affected: number; action: string; status: string; owner: string | null; note: string | null; first_seen: string };
+type Feed = { source: string; label: string; status: string; files: number; last_week_loaded?: string; last_arrival?: string; next_due?: string; days_late?: number };
+type Resolved = { issue_key: string; check_name: string; entity: string; week_ending: string | null; resolved_at: string };
 type Stream = { banner: string; region: string; has_pos_feed: boolean; pos_flags: number; syn_flags: number; flagged_weeks: number; pos_to_ship_norm: number | null; syn_to_ship_norm: number | null };
 type Point = { week_ending: string; syn_units: number | null; pos_units: number | null; ship_units: number | null; flag_pos_vs_ship: boolean | null; flag_syn_vs_pos: boolean | null };
-type Data = { issues: Issue[]; streams: Stream[]; methods_note: string; run: { run_id: string }[]; loads: { file: string; source_type: string; rows: number }[] };
+type Data = { issues: Issue[]; streams: Stream[]; methods_note: string; run: { run_id: string }[]; loads: { file: string; source_type: string; rows: number }[]; feeds: Feed[]; register: Record<string, number>; resolved: Resolved[]; as_of: string };
+
+function AckForm({ issue, onDone }: { issue: Issue; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [owner, setOwner] = useState("");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  if (issue.status === "acknowledged") return <div className="small"><strong>{issue.owner}</strong>{issue.note && <div className="muted">{issue.note}</div>}</div>;
+  if (!open) return <button className="secondary" style={{ minHeight: 28, padding: "2px 8px", fontSize: 12 }} onClick={() => setOpen(true)}>Acknowledge</button>;
+  return (
+    <form className="stack" style={{ minWidth: 160 }} onSubmit={async (e) => {
+      e.preventDefault();
+      try { await postJSON("/api/quality/ack", { issue_key: issue.issue_key, owner, note }); onDone(); } catch (x) { setErr(String((x as Error).message)); }
+    }}>
+      <input type="text" placeholder="Owner" aria-label="Owner" value={owner} onChange={(e) => setOwner(e.target.value)} required />
+      <input type="text" placeholder="Note (optional)" aria-label="Note" value={note} onChange={(e) => setNote(e.target.value)} />
+      <button type="submit" style={{ minHeight: 28, padding: "2px 8px", fontSize: 12 }}>Save</button>
+      {err && <span className="error small">{err}</span>}
+    </form>
+  );
+}
 
 export default function QualityPage() {
   const [nonce, setNonce] = useState(0);
@@ -18,7 +40,8 @@ export default function QualityPage() {
   const [stream, setStream] = useState<{ banner: string; region: string }>({ banner: "Lakeshore Foods", region: "Quebec" });
   const pts = useApi<Point[]>(`/api/quality/stream?${qs(stream)}`);
   const [running, setRunning] = useState(false);
-  const issues = (data?.issues ?? []).filter((i) => sev === "All" || i.severity === sev);
+  const [stat, setStat] = useState("All");
+  const issues = (data?.issues ?? []).filter((i) => (sev === "All" || i.severity === sev) && (stat === "All" || i.status === stat));
   const flagged = useMemo(() => (pts.data ?? []).filter((p) => p.flag_pos_vs_ship || p.flag_syn_vs_pos).map((p) => p.week_ending), [pts.data]);
   const rerun = async () => {
     setRunning(true);
@@ -35,20 +58,33 @@ export default function QualityPage() {
         <Card title="Discrepancy log" className="span2" note={data?.run?.[0] ? `Run ${data.run[0].run_id}. Auto-fixes are listed with the rule applied; nothing is changed silently.` : undefined}>
           <div className="toolbar" style={{ marginBottom: 8 }}>
             <Select label="Severity" value={sev} options={["All", "high", "medium", "low"]} onChange={setSev} />
+            <Select label="Status" value={stat} options={["All", "new", "recurring", "acknowledged"]} onChange={setStat} />
+            {data?.register && <span className="small muted" data-testid="register-counts">Register: {Object.entries(data.register).map(([k, v]) => `${v} ${k}`).join(", ")}</span>}
           </div>
           <div className="table-wrap">
             <table data-testid="issue-table">
-              <thead><tr><th>Severity</th><th>Check</th><th>Where</th><th>Week</th><th>What we found</th><th>Action</th></tr></thead>
+              <thead><tr><th>Severity</th><th>Status</th><th>Check</th><th>Where</th><th>Week</th><th>What we found</th><th>Action</th><th>Owner</th></tr></thead>
               <tbody>
                 {issues.map((i, k) => (
-                  <tr key={k}><td><Severity level={i.severity} /></td><td className="mono">{i.check_name}</td><td>{i.entity}<div className="small muted">{i.source}</div></td>
-                    <td>{i.week_ending ?? ""}</td><td>{i.detail}</td><td className="small">{i.action}</td></tr>
+                  <tr key={k}><td><Severity level={i.severity} /></td><td><span className="chip">{i.status}</span><div className="small muted">since {i.first_seen?.slice(0, 10)}</div></td>
+                    <td className="mono">{i.check_name}</td><td>{i.entity}<div className="small muted">{i.source}</div></td>
+                    <td>{i.week_ending ?? ""}</td><td>{i.detail}</td><td className="small">{i.action}</td>
+                    <td><AckForm issue={i} onDone={() => setNonce((n) => n + 1)} /></td></tr>
                 ))}
               </tbody>
             </table>
           </div>
         </Card>
-        <Card title="Sources in the last load">
+        <Card title="Feed status" note={data ? `As of ${data.as_of}. Due dates use each vendor's usual delay after the period ends (an assumption, in config.py).` : undefined}>
+          <table data-testid="feed-status">
+            <thead><tr><th>Source</th><th>Last week</th><th>Next due</th><th>Status</th></tr></thead>
+            <tbody>{(data?.feeds ?? []).map((f) => (
+              <tr key={f.source}><td>{f.label}<div className="small muted">{f.files} file(s), last arrived {f.last_arrival ?? "never"}</div></td>
+                <td>{f.last_week_loaded ?? "–"}</td><td>{f.next_due ?? "–"}</td>
+                <td><span className={f.status === "on time" ? "pos" : "neg"}>{f.status}{f.days_late ? `, ${f.days_late} days` : ""}</span></td></tr>))}</tbody>
+          </table>
+        </Card>
+        <Card title="Sources in the last load" note="When two files hold the same key, the newer file wins: a resend replaces the earlier rows.">
           <table>
             <thead><tr><th>File</th><th>Type</th><th className="n">Rows</th></tr></thead>
             <tbody>{(data?.loads ?? []).map((l) => <tr key={l.file}><td className="small">{l.file}</td><td>{l.source_type}</td><td className="n">{num(l.rows)}</td></tr>)}</tbody>
@@ -90,6 +126,11 @@ export default function QualityPage() {
               </LineChart>
             </ResponsiveContainer>
           </div>
+        </Card>
+        <Card title="Resolved recently" note="Issues that were in the register and are gone in the latest run.">
+          {(data?.resolved ?? []).length ? (
+            <ul className="list-clean small" data-testid="resolved">{data!.resolved.map((r) => <li key={r.issue_key}><span className="mono">{r.check_name}</span> {r.entity} {r.week_ending ?? ""} <span className="muted">resolved {r.resolved_at.slice(0, 10)}</span></li>)}</ul>
+          ) : <p className="muted small">Nothing resolved yet.</p>}
         </Card>
         <Card title="Methods note (written automatically each run)" className="span2">
           <div className="methods" data-testid="methods-note">{data?.methods_note}</div>

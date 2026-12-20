@@ -221,7 +221,9 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
              Paragraph(f"<b>{config.SYNTHETIC_LABEL}</b>", small), Spacer(1, 8),
              Paragraph("Headlines", h2)]
     story += [Paragraph(f"&bull; {l}", body) for l in lines]
-    story += [Paragraph(how, small),
+    story += [Paragraph(how, small), Paragraph("Since the last report", h2)]
+    story += [Paragraph(f"&bull; {l}", body) for l in f["since_last"]]
+    story += [
               KeepTogether([Paragraph("Our sales vs year ago", h2),
                             Image(str(paths["trend"]), width=7 * inch, height=2.6 * inch)]),
               KeepTogether([Paragraph("Who gained and lost share", h2),
@@ -260,7 +262,8 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
 
 def write_excel(f: dict, lines: list[str], out) -> None:
     with pd.ExcelWriter(out, engine="openpyxl") as xw:
-        pd.DataFrame({"Headlines": lines + ["", config.SYNTHETIC_LABEL]}).to_excel(xw, sheet_name="Headlines", index=False)
+        pd.DataFrame({"Headlines": lines + ["", "Since the last report:"] + f["since_last"] + ["", config.SYNTHETIC_LABEL]}
+                     ).to_excel(xw, sheet_name="Headlines", index=False)
         f["trend"].to_excel(xw, sheet_name="Weekly trend", index=False)
         f["sales_by_brand"].to_excel(xw, sheet_name="Sales by brand", index=False)
         f["sales_by_banner"].to_excel(xw, sheet_name="Our sales by retailer", index=False)
@@ -276,9 +279,50 @@ def write_excel(f: dict, lines: list[str], out) -> None:
                     60, max(10, max(len(str(c.value or "")) for c in col[:50]) + 2))
 
 
+SNAPSHOT_KEYS = [  # (key, label, format)
+    ("latest_week", "Latest week in the data", str),
+    ("our_share_l52", "Our dollar share, latest 52 weeks", lambda v: f"{v * 100:.1f}%"),
+    ("pl_share_l52", "Private label share, latest 52 weeks", lambda v: f"{v * 100:.1f}%"),
+    ("latest_week_dollars", "Our sales, latest week", money),
+    ("promo_events_paying_back", "Promo events that paid back (52 weeks)", str),
+    ("dq_new", "New data issues", str),
+    ("dq_open", "Open data issues (new + recurring + acknowledged)", str),
+    ("dq_resolved", "Data issues resolved", str),
+]
+
+
+def snapshot(f: dict) -> dict:
+    from . import register
+    o, pp, c = f["overview"], f["promo_portfolio"]["summary"], register.counts()
+    return {"taken_at": datetime.now().isoformat(timespec="seconds"), "latest_week": o["latest_week"],
+            "our_share_l52": o["our_share_l52"], "pl_share_l52": o["pl_share_l52"],
+            "latest_week_dollars": o["latest_week_dollars"],
+            "promo_events_paying_back": pp.get("events_paying_back"),
+            "dq_new": c.get("new", 0), "dq_resolved": c.get("resolved", 0),
+            "dq_open": c.get("new", 0) + c.get("recurring", 0) + c.get("acknowledged", 0)}
+
+
+def since_last(now: dict) -> list[str]:
+    """Compare with the previous report's snapshot (Council 3: 'what changed since last Monday')."""
+    snaps = sorted(config.RUNS_DIR.glob("kpis_*.json"))
+    if not snaps:
+        return ["First report: nothing to compare with yet."]
+    prev = json.loads(snaps[-1].read_text())
+    out = []
+    for key, label, fmt in SNAPSHOT_KEYS:
+        a, b = prev.get(key), now.get(key)
+        if a is None or b is None or fmt(a) == fmt(b):
+            continue
+        out.append(f"{label}: {fmt(a)} → {fmt(b)}")
+    when = prev["taken_at"].replace("T", " ")[:16]
+    return [f"Compared with the report of {when}:"] + (out or ["No change in the headline numbers or the data-issue counts."])
+
+
 def run() -> dict:
     f = build_facts()
     lines, how = llm_rephrase(insights(f))
+    snap = snapshot(f)
+    f["since_last"] = since_last(snap)
     week = f["overview"]["latest_week"]
     outdir = config.REPORT_DIR / week
     outdir.mkdir(parents=True, exist_ok=True)
@@ -287,7 +331,10 @@ def run() -> dict:
     write_pdf(f, lines, how, paths, pdf)
     write_excel(f, lines, xlsx)
     meta = {"week": week, "pdf": str(pdf.relative_to(config.ROOT)), "xlsx": str(xlsx.relative_to(config.ROOT)),
-            "headlines": lines, "commentary": how, "generated_at": datetime.now().isoformat(timespec="seconds")}
+            "headlines": lines, "commentary": how, "since_last": f["since_last"],
+            "generated_at": datetime.now().isoformat(timespec="seconds")}
+    config.RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    (config.RUNS_DIR / f"kpis_{datetime.now():%Y%m%d-%H%M%S%f}.json").write_text(json.dumps(snap, indent=2))
     (outdir / "report.json").write_text(json.dumps(meta, indent=2))
     (config.REPORT_DIR / "latest.json").write_text(json.dumps(meta, indent=2))
     return meta

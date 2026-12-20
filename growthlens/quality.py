@@ -11,7 +11,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from . import config
+from . import config, register
 
 SEV_ORDER = {"high": 0, "medium": 1, "low": 2}
 
@@ -41,19 +41,29 @@ def check_nulls(con) -> list[dict]:
 
 
 def check_duplicates(con) -> list[dict]:
+    """Duplicates inside one file are an error; the same key in a later file is a resend."""
     out = []
     keys = {"stg_syndicated": "market, upc, week_ending",
             "stg_pos": "banner, store, upc, week_ending",
             "stg_shipments": "customer, sku, week_ending"}
     for table, key in keys.items():
         df = con.execute(f"""
-            SELECT {key.split(',')[0]} AS entity, week_ending, count(*) - count(DISTINCT ({key})) AS extra
+            SELECT {key.split(',')[0]} AS entity, week_ending, load_seq,
+                   count(*) - count(DISTINCT ({key})) AS extra
             FROM {table} GROUP BY ALL HAVING count(*) > count(DISTINCT ({key}))
             ORDER BY extra DESC""").df()
         for r in df.itertuples():
             out.append(_issue("duplicates", table, "high", r.entity,
-                              f"{r.extra:,} duplicate rows on key ({key})", r.extra, r.week_ending,
+                              f"{r.extra:,} duplicate rows on key ({key}) inside one file", r.extra, r.week_ending,
                               "Auto-fixed: kept one row per key"))
+        resent = con.execute(f"""
+            WITH k AS (SELECT {key}, count(DISTINCT load_seq) AS files FROM {table} GROUP BY ALL)
+            SELECT {key.split(',')[0]} AS entity, week_ending, count(*) AS n FROM k WHERE files > 1
+            GROUP BY ALL ORDER BY 2""").df()
+        for r in resent.itertuples():
+            out.append(_issue("resent_rows", table, "low", r.entity,
+                              f"{r.n:,} rows were sent again in a later file; the later file replaced them.",
+                              r.n, r.week_ending, "Auto-fixed: latest file wins"))
     return out
 
 
@@ -204,6 +214,7 @@ def run_all(con, load_log: list[dict]) -> dict:
     df.insert(0, "run_id", run_id)
     df["week_ending"] = pd.to_datetime(df.week_ending).dt.date
     df = df.sort_values(["severity", "check_name"], key=lambda s: s.map(SEV_ORDER) if s.name == "severity" else s)
+    df = register.sync(df, run_id)          # new / recurring / acknowledged, remembered across runs
     con.register("issues_df", df)
     con.execute("CREATE OR REPLACE TABLE dq_issues AS SELECT * FROM issues_df")
     con.unregister("issues_df")
@@ -214,7 +225,7 @@ def run_all(con, load_log: list[dict]) -> dict:
     (config.RUNS_DIR / "latest_methods.md").write_text(note)
     con.execute("CREATE TABLE IF NOT EXISTS dq_runs (run_id VARCHAR, run_at TIMESTAMP, issues INT, high INT, note_path VARCHAR)")
     con.execute("INSERT INTO dq_runs VALUES (?, now(), ?, ?, ?)",
-                [run_id, len(df), int((df.severity == "high").sum()), str(path.relative_to(config.ROOT))])
+                [run_id, len(df), int((df.severity == "high").sum()), config.rel(path)])
     return {"run_id": run_id, "issues": len(df), "note": str(path)}
 
 
@@ -263,7 +274,8 @@ def methods_note(con, run_id: str, issues: pd.DataFrame, load_log: list[dict]) -
         "",
         "## Findings this run",
         "",
-        f"[Confirmed] {len(issues)} issues logged: "
+        f"[Confirmed] {len(issues)} issues logged ("
+        + ", ".join(f"{k} {v}" for k, v in issues.status.value_counts().items()) + "): "
         + ", ".join(f"{k} {v}" for k, v in issues.severity.value_counts().reindex(["high", "medium", "low"]).fillna(0).astype(int).items())
         + ".",
         "",

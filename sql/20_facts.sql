@@ -1,26 +1,32 @@
 -- Facts, with every cleaning rule visible here. Each fix leaves a flag column
 -- so nothing is changed silently. The DQ log explains each flag.
 
--- 1. Syndicated (NielsenIQ-style). Normalise UPC and dedupe on the natural key.
+-- 1. Syndicated (NielsenIQ-style). Normalize UPC; when a later file restates a
+--    market-UPC-week, the later file wins (load_seq); then one row per key.
 CREATE OR REPLACE TABLE fact_market_sales AS
+WITH latest AS (
+  SELECT * FROM stg_syndicated
+  QUALIFY load_seq = max(load_seq) OVER (PARTITION BY market, upc12(upc), week_ending)
+)
 SELECT week_ending, market, upc12(upc) AS upc,
        sum(dollars) AS dollars, sum(units) AS units,
        sum(dollars) / nullif(sum(units), 0) AS avg_price,
        max(base_price) AS base_price, max(acv) AS acv,
        bool_or(promo_flag = 'Y') AS on_promo
-FROM stg_syndicated
+FROM latest
 GROUP BY ALL;
 
--- 2. POS. Rules: (a) UPC check digit restored, (b) exact key duplicates removed,
+-- 2. POS. Rules: (a) UPC check digit restored, (b) one row per key: a later file
+--    replaces an earlier one (a resend), and exact duplicates inside one file collapse,
 --    (c) quantity outliers (> 20x the store-item median) replaced by that median.
 CREATE OR REPLACE TABLE fact_pos AS
 WITH typed AS (
   SELECT week_ending, upper(banner) AS banner_u, province_region(province) AS region, store,
-         upc12(upc) AS upc, units, dollars
+         upc12(upc) AS upc, units, dollars, load_seq
   FROM stg_pos
 ), dedup AS (
-  SELECT * FROM typed
-  QUALIFY row_number() OVER (PARTITION BY banner_u, store, upc, week_ending ORDER BY units) = 1
+  SELECT * EXCLUDE (load_seq) FROM typed
+  QUALIFY row_number() OVER (PARTITION BY banner_u, store, upc, week_ending ORDER BY load_seq DESC, units) = 1
 ), med AS (
   SELECT *, median(units) OVER (PARTITION BY store, upc) AS med_units FROM dedup
 )
@@ -39,6 +45,7 @@ WITH s AS (
          coalesce(a.sku, st.sku) AS sku, st.sku AS sku_as_sent,
          st.cases, st.net_dollars
   FROM stg_shipments st LEFT JOIN sku_aliases a ON a.alias_sku = st.sku
+  QUALIFY st.load_seq = max(st.load_seq) OVER (PARTITION BY st.customer, coalesce(a.sku, st.sku), st.week_ending)
 ), j AS (
   SELECT s.*, p.upc, p.units_per_case,
          median(s.cases) OVER (PARTITION BY s.customer, s.sku) AS med_cases
