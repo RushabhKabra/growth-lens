@@ -2,6 +2,15 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.9.0: cannibalization, the retailer's view, self-tuning and a promo planner
+- Own-item switching planted in the demo data (20% of a promo's extra units, within buns, loaves and breakfast) and measured: lift is now shown gross and net of our own items, with what competitors lost.
+- The retailer's side of every promotion: their category margin less their share of the discount, and the funding range where both sides come out ahead. Our ROI uses extra units net of our own items.
+- Baselines also allow for regular price and distribution, and leave out weeks when a sibling item was on promo.
+- `make tune` picks the baseline window, trend, season detail, weather threshold and dip length on held-out weeks (config/tuned.json). It found the one-week dip; the season curve uses 2 terms instead of 3.
+- New page and `make plan`: next year's promotions where both sides gain, with the funding share that splits the gain and the event fee each product line would need.
+- Several views share cached series and indexes; the planner warms up when the API starts.
+- 89 pytest and 31 Playwright tests.
+
 ## 0.8.0: holidays, weather and a public-data calibration
 - Holiday calendar for every region, any year from 2024 to 2035 (`holidays` package plus computed retail events), placed in the week people shop for each holiday.
 - Weather by region from Open-Meteo (free, no key, CC BY 4.0): `make weather` fetches history; the app fetches a 16-day forecast live and says when it can't. Until history is fetched, a labelled synthetic stand-in is used.

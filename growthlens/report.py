@@ -104,8 +104,9 @@ def insights(f: dict) -> list[str]:
                    f"{pp['median_lift_pct'] * 100:.0f}% against a median break-even lift of "
                    f"{pp['median_breakeven_lift'] * 100:.0f}%, so {pp['events_paying_back']} paid back. Trade spend "
                    f"{money(pp['total_spend'])} bought {money(pp['total_incremental_margin'])} of extra margin. "
-                   f"At the lift we got, the median event breaks even only if we fund about "
-                   f"{pp['median_breakeven_funded_pct']:.0%} of the discount (we assume {pp['funded_pct']:.0%}).")
+                   f"Net of sales taken from our own other items, the median lift is {pp['median_net_lift_pct'] * 100:.0f}%. "
+                   f"The retailer came out {money(pp['retailer_gain'])} on the same events, and {pp['win_win_events']} had a "
+                   "funding share that would have left both sides ahead; the planner proposes 2027 events where both win.")
     if len(f["opportunities"]):
         top = f["opportunities"].iloc[0]
         out.append(f"Biggest listing gap: {top.description} at {top.market}. It's in stores doing {top.acv:.0f}% of "

@@ -27,6 +27,9 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | K | Power BI export: star schema in Parquet/CSV, DAX measures, a connection guide (v2) | `/exports`, `make powerbi` |
 | | Trade-spend P&L for all promotions by segment and market, with the margin and funding assumptions editable on screen | `/trade-spend` |
 | | Premium (Hearthstone) growth by segment next to how widely it is stocked | `/premium` |
+| | Promo planner: next year's events where both we and the retailer gain, the funding share that splits the gain, and the fee each product line would need | `/planner`, `make plan` |
+| | Cannibalization and the retailer's view on every promo: lift net of our own items, what the retailer's category gained, and the funding range both sides accept | `/promotions`, `/trade-spend` |
+| | Self-tuning: baseline window, trend, season detail, weather threshold and dip length chosen on held-out weeks | `make tune`, `config/tuned.json` |
 | | Planning calendar of holiday weeks for any year to 2035 by region, what each holiday and each °C is worth per segment, and weather against normal with a live forecast | `/calendar`, `make weather` |
 | | Talking points per retailer in plain sentences, also sent as a sales edition PDF with the Monday report | `/talking-points` |
 | | Monday routine: an inbox folder, feed freshness per source, and an issue register that remembers new, recurring, acknowledged and resolved issues | `/quality`, `make weekly` |
@@ -46,14 +49,15 @@ The landing page, **This week's story**, is a six-step path; the full script and
 
 These are the planted patterns, recovered by the tool (week ending 2026-12-12, latest 52 weeks vs prior 52, like-for-like):
 
-- Our sales fell 5.8% while the category was flat (−0.7%). Our dollar share dropped 2.0 points to 36.7%.
-- Private label gained 2.8 points to 16.2%. In the panel, 47% of Maple Hearth's lost volume went to it.
-- Maple Hearth white loaf loses about 1.3% of units for each 1% on the shelf price (elasticity −1.26, 95% CI −1.62 to −0.89). The March increase cost 13% of regular-week units but still raised our margin about 4%, under the stated cost assumptions.
+- Our sales fell 5.5% while the category was flat (−0.5%). Our dollar share dropped 1.9 points to 35.7%.
+- Private label gained 2.8 points to 16.5%. In the panel, 47% of Maple Hearth's lost volume went to it.
+- Maple Hearth white loaf loses about 1.2% of units for each 1% on the shelf price (elasticity −1.16, 95% CI −1.57 to −0.75). The March increase cost 12% of regular-week units but still raised our margin about 5%, under the stated cost assumptions.
 - Premium lines grew: Hearthstone ancient grains +12% and sourdough +11% like-for-like.
-- Trade spend of $670K over 52 weeks bought $474K of extra margin (net −$196K at 50% funding). Funded at each event's break-even share, the same promotions would have cost about $183K less.
-- Across all our items and markets in the latest 52 weeks (640 events), promotions lift units by about 140%, but the median event needed about 300% to pay back with us funding half the discount; 4 did. At the lift they got, the median event breaks even only if we fund about a quarter of the discount. The answer depends on the funding assumption, so the tool shows break-even values next to ROI.
-- The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $52K a year in retail sales, or about $12K of year-1 net margin to us after the retailer's margin and a $2,000 listing fee. The top 25 gaps add up to about $57K of year-1 net margin; 20 of them are positive.
-- Holidays and weather: buns sell about 26% more on summer long weekends and 2.6% more per °C above normal; loaves dip about 10% at Christmas and New Year. The promo baseline now expects those weeks, which cut the error on summer bun lifts from about 40 points to 12.
+- Promotions lift units by about 140%, but about a fifth of that comes out of our own other items and a twentieth from competitors' items in the same aisle. Net of our own items, the median lift is about 115%.
+- None of the 640 promotions in the latest 52 weeks paid back for us at 50% funding: trade spend of $656K bought $349K of extra margin (net −$306K). The retailer lost too, $158K in category margin after its share of the discount. Together, 639 of 640 events lost value for both sides: about $465K.
+- The planner's answer for 2027: 24 three-week events on Hearthstone sourdough and ancient grains (plus two on bagels) are the only ones that leave both sides ahead; everything else runs at regular price. Mainstream lines would need the per-event fee to fall from $250 to $140 (buns) or less; loaves don't work at any fee.
+- The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $44K a year in retail sales, or about $10K of year-1 net margin to us after the retailer's margin and a $2,000 listing fee. The top 25 gaps add up to about $50K of year-1 net margin; 20 of them are positive.
+- Holidays and weather: buns sell about 25–30% more on summer long weekends and 2.6% more per °C above normal; loaves dip about 10% at Christmas and New Year. The promo baseline expects those weeks, which cut the error on summer bun lifts from about 41 points to 11.
 - Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, and 5 weeks of POS missing 6 stores.
 
 The full story is in [docs/CASE_STUDY.md](docs/CASE_STUDY.md).
@@ -72,9 +76,11 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (76 tests)
-make e2e      # Playwright: all 16 screens and the key flows (28 tests), refreshes docs/screenshots
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (89 tests)
+make e2e      # Playwright: all 17 screens and the key flows (31 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
+make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
+make plan     # next year's promo plan into exports/promo_plan_2027.csv
 make calibrate # re-run the M5 (Walmart) calibration: downloads the public data, ~50 MB
 make weekly   # Monday routine: sort data/inbox, rebuild, write the report with "since the last report"
 make report   # this week's PDF, Excel and sales edition into reports/<week>/
@@ -113,7 +119,7 @@ Three llm-council runs (5 independent advisors, anonymous peer review, a chairma
 | ![Pricing](docs/screenshots/pricing.png) | ![Market share](docs/screenshots/share.png) |
 | ![Opportunities](docs/screenshots/opportunities.png) | ![Ask](docs/screenshots/ask-answered.png) |
 | ![Trade spend](docs/screenshots/trade-spend.png) | ![Talking points](docs/screenshots/talking-points.png) |
-| ![Holidays and weather](docs/screenshots/calendar.png) | |
+| ![Holidays and weather](docs/screenshots/calendar.png) | ![Promo planner](docs/screenshots/planner.png) |
 
 ## Limits
 

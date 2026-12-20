@@ -13,7 +13,7 @@ type Overview = {
 type Trend = { week_ending: string; dollars: number; dollars_ya: number | null };
 type ShareRow = { brand: string; share_chg_pts: number; share_l52: number; is_ours: boolean };
 type Issue = { check_name: string; entity: string; detail: string; rows_affected: number };
-type Portfolio = { scope?: string; events?: number; events_paying_back?: number; median_lift_pct?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number; total_spend?: number; total_incremental_margin?: number; funded_pct?: number };
+type Portfolio = { scope?: string; events?: number; events_paying_back?: number; median_lift_pct?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number; total_spend?: number; total_incremental_margin?: number; funded_pct?: number; median_net_lift_pct?: number; retailer_gain?: number; win_win_events?: number };
 
 export default function OverviewPage() {
   const o = useApi<Overview>("/api/overview");
@@ -46,7 +46,7 @@ export default function OverviewPage() {
           <li><Link href="/share">Who is taking our share?</Link>{" "}
             {d && pl ? <>Our dollar share is down {Math.abs(d.our_share_chg_pts).toFixed(1)} pts in a flat category; private label (Pantry Select) is up {pl.share_chg_pts.toFixed(1)} pts.</> : null}</li>
           <li><Link href="/promotions">Which promotions pay back?</Link>{" "}
-            {pr.data?.events ? <>Across all our items and markets in the latest 52 weeks ({pr.data.events} events), promos lifted units {pct(pr.data.median_lift_pct, 0)} but needed {pct(pr.data.median_breakeven_lift, 0)} to pay back, so {pr.data.events_paying_back} did. They pay back only if we fund about {pct(pr.data.median_breakeven_funded_pct, 0, false)} of the discount, not the {pct(pr.data.funded_pct, 0, false)} we assume.</> : "Loading the promo summary…"}</li>
+            {pr.data?.events ? <>Across all our items and markets in the latest 52 weeks ({pr.data.events} events), promos lifted units {pct(pr.data.median_lift_pct, 0)} ({pct(pr.data.median_net_lift_pct, 0)} net of sales taken from our own other items) but needed {pct(pr.data.median_breakeven_lift, 0)} to pay back, so {pr.data.events_paying_back} did. The retailer came out {money(pr.data.retailer_gain)}, and {pr.data.win_win_events} events had a funding share that would have left both sides ahead. <Link href="/planner">The 2027 plan</Link> keeps only events where both win.</> : "Loading the promo summary…"}</li>
           <li><Link href="/premium">Where do we grow?</Link>{" "}
             {grow.length ? <>Premium is the bright spot: Hearthstone {grow.map((g) => `${g.segment} ${pct(g.yoy, 0)}`).join(", ")} like-for-like. </> : null}
             {opNet !== undefined ? <>Closing the top 25 distribution gaps is worth about <strong>{money(opNet)}</strong> of year-1 net margin to us (<Link href="/opportunities">ranked list</Link>).</> : null}</li>
