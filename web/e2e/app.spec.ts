@@ -33,10 +33,17 @@ for (const [url, name, heading] of PAGES) {
   });
 }
 
-test("overview shows our share falling", async ({ page }) => {
+test("overview tells one story and names what not to quote", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("kpi-sales")).toContainText("$");
   await expect(page.getByText(/pts: the share is moving here/)).toBeVisible();
+  await expect(page.getByTestId("demo-path")).toContainText("Across all our items and markets in the latest 52 weeks");
+  await expect(page.getByTestId("do-not-quote")).toContainText("Lakeshore Foods - Quebec POS");
+});
+
+test("promotions page labels its scope", async ({ page }) => {
+  await page.goto("/promotions");
+  await expect(page.getByTestId("promo-scope")).toContainText("Hamburger Buns, Northway Grocers - Ontario");
 });
 
 test("quality page lists the planted problems", async ({ page }) => {
@@ -51,6 +58,7 @@ test("quality page lists the planted problems", async ({ page }) => {
 test("pricing shows an elasticity with a confidence interval", async ({ page }) => {
   await page.goto("/pricing");
   await expect(page.getByTestId("elasticity")).toContainText("95% CI");
+  await expect(page.getByTestId("price-margin")).toContainText("Our margin per week");
 });
 
 test("ask in plain English shows SQL and a result", async ({ page }) => {

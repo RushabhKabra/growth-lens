@@ -42,10 +42,10 @@ These are the planted patterns, recovered by the tool (week ending 2026-12-12, l
 
 - Our sales fell 5.7% while the category was flat (−0.6%). Our dollar share dropped 2.0 points to 36.7%.
 - Private label gained 2.8 points to 16.2%. In the panel, 47% of Maple Hearth's lost volume went to it.
-- Maple Hearth white loaf has a regular-price elasticity of −1.31 (95% CI −1.67 to −0.94). The 7% list price increase in March cost volume.
+- Maple Hearth white loaf loses about 1.3% of units for each 1% on the shelf price (elasticity −1.31, 95% CI −1.67 to −0.94). The March increase cost 13% of regular-week units but still raised our margin about 4%, under the stated cost assumptions.
 - Premium lines grew: Hearthstone sourdough +11%, ancient grains +12%.
-- Promotions lift units by about 140%, but the median event needed about 300% to pay back with us funding half the discount. At the lift they got, the median event breaks even only if we fund about a quarter of the discount. The answer depends on the funding assumption, so the tool shows break-even values next to ROI.
-- The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $52K a year.
+- Across all our items and markets in the latest 52 weeks (640 events), promotions lift units by about 140%, but the median event needed about 300% to pay back with us funding half the discount; 6 did. At the lift they got, the median event breaks even only if we fund about a quarter of the discount. The answer depends on the funding assumption, so the tool shows break-even values next to ROI.
+- The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $52K a year in gross sales, before listing fees.
 - Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, and 5 weeks of POS missing 6 stores.
 
 The full story is in [docs/CASE_STUDY.md](docs/CASE_STUDY.md).
@@ -90,7 +90,7 @@ Three llm-council runs (5 independent advisors, anonymous peer review, a chairma
 
 - **01, what to build:** keep the web app; cut the demo to one storyline; show the SQL.
 - **02, metrics:** the old promo ROI could never come out positive with its settings; it now reports break-even values, and promos are measured per market on a real calendar.
-- **03, stakeholder review:** see `council/03-stakeholder-review.md` and REPORT.md.
+- **03, stakeholder review:** promo figures were quoted at three different scopes, the plain-English SQL could read files through a quoted path, and the price increase had no margin check. All three are fixed; the rest is ranked in REPORT.md.
 
 ## Screens
 

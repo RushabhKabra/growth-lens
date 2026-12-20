@@ -96,3 +96,9 @@ def test_like_for_like_drops_counterparts_of_missing_weeks():
     # P52 is missing W/E 2025-08-09 and 08-16, so their L52 counterparts are left out too
     assert [str(w) for _, w in dropped] == ["2026-08-08", "2026-08-15"]
     assert n_l52 == 50
+
+
+def test_stream_table_counts_each_flagged_week_once():
+    from growthlens import analytics
+    lq = [s for s in analytics.quality()["streams"] if s["banner"] == "Lakeshore Foods" and s["region"] == "Quebec"][0]
+    assert lq["flagged_weeks"] == 5    # same 5 weeks the discrepancy log and the chart show

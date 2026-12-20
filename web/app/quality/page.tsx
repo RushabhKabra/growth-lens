@@ -7,7 +7,7 @@ import { postJSON, qs, useApi } from "@/lib/api";
 import { AXIS, C, num } from "@/lib/format";
 
 type Issue = { check_name: string; source: string; severity: string; entity: string; week_ending: string | null; detail: string; rows_affected: number; action: string };
-type Stream = { banner: string; region: string; has_pos_feed: boolean; pos_flags: number; syn_flags: number; pos_to_ship_norm: number | null; syn_to_ship_norm: number | null };
+type Stream = { banner: string; region: string; has_pos_feed: boolean; pos_flags: number; syn_flags: number; flagged_weeks: number; pos_to_ship_norm: number | null; syn_to_ship_norm: number | null };
 type Point = { week_ending: string; syn_units: number | null; pos_units: number | null; ship_units: number | null; flag_pos_vs_ship: boolean | null; flag_syn_vs_pos: boolean | null };
 type Data = { issues: Issue[]; streams: Stream[]; methods_note: string; run: { run_id: string }[]; loads: { file: string; source_type: string; rows: number }[] };
 
@@ -66,7 +66,7 @@ export default function QualityPage() {
                       onKeyDown={(e) => e.key === "Enter" && setStream({ banner: s.banner, region: s.region })}>
                     <td>{s.banner} - {s.region}{!s.has_pos_feed && <div className="small muted">no POS feed</div>}</td>
                     <td className="n">{s.pos_to_ship_norm ? s.pos_to_ship_norm.toFixed(2) : "–"}</td>
-                    <td className="n">{s.pos_flags + s.syn_flags || ""}</td>
+                    <td className="n">{s.flagged_weeks || ""}</td>
                   </tr>
                 );
               })}

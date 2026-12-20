@@ -8,12 +8,12 @@ import { AXIS, C, colourFor, money, pct, pts } from "@/lib/format";
 type Overview = {
   latest_week: string; our_dollars_l52: number; our_yoy: number; our_units_yoy: number; cat_yoy: number;
   our_share_l52: number; our_share_chg_pts: number; pl_share_l52: number; pl_share_chg_pts: number;
-  latest_week_dollars: number; latest_week_yoy: number; dq_high: number; dq_total: number;
+  latest_week_dollars: number; latest_week_yoy: number; dq_high: number; dq_total: number; do_not_quote: string[]; lfl_excluded_market_weeks: number;
 };
 type Trend = { week_ending: string; dollars: number; dollars_ya: number | null };
 type ShareRow = { brand: string; share_chg_pts: number; share_l52: number; is_ours: boolean };
 type Issue = { check_name: string; entity: string; detail: string; rows_affected: number };
-type Promo = { summary: { events?: number; avg_lift_pct?: number; avg_roi?: number; events_paying_back?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number } };
+type Portfolio = { scope?: string; events?: number; events_paying_back?: number; median_lift_pct?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number; total_spend?: number; total_incremental_margin?: number; funded_pct?: number };
 
 export default function OverviewPage() {
   const o = useApi<Overview>("/api/overview");
@@ -21,7 +21,7 @@ export default function OverviewPage() {
   const sh = useApi<{ change: ShareRow[] }>("/api/share");
   const rep = useApi<{ headlines?: string[]; week?: string; commentary?: string }>("/api/report/latest");
   const q = useApi<{ issues: Issue[] }>("/api/quality");
-  const pr = useApi<Promo>("/api/promotions");
+  const pr = useApi<Portfolio>("/api/promotions/portfolio");
   const d = o.data;
   const gap = q.data?.issues.find((i) => i.check_name === "pos_vs_shipments");
   const gapPct = gap?.detail.match(/by ([+-]?\d+%)/)?.[1];
@@ -42,7 +42,7 @@ export default function OverviewPage() {
           <li><Link href="/share">Who is taking our share?</Link>{" "}
             {d && pl ? <>Our dollar share is down {Math.abs(d.our_share_chg_pts).toFixed(1)} pts in a flat category; private label (Pantry Select) is up {pl.share_chg_pts.toFixed(1)} pts.</> : null}</li>
           <li><Link href="/promotions">Which promotions pay back?</Link>{" "}
-            {pr.data?.summary.avg_roi !== undefined ? <>Hamburger buns at Northway Ontario: promos lift units {pct(pr.data.summary.avg_lift_pct, 0)}, but the median event needed {pct(pr.data.summary.median_breakeven_lift, 0)} to pay back. At the lift we got, we could fund about {pct(pr.data.summary.median_breakeven_funded_pct, 0, false)} of the discount and break even.</> : null}</li>
+            {pr.data?.events ? <>Across all our items and markets in the latest 52 weeks ({pr.data.events} events), promos lifted units {pct(pr.data.median_lift_pct, 0)} but needed {pct(pr.data.median_breakeven_lift, 0)} to pay back, so {pr.data.events_paying_back} did. They pay back only if we fund about {pct(pr.data.median_breakeven_funded_pct, 0, false)} of the discount, not the {pct(pr.data.funded_pct, 0, false)} we assume.</> : "Loading the promo summary…"}</li>
           <li><Link href="/reports">Monday report</Link> One click builds the PDF and the Excel file, with Assumptions &amp; limitations always included.</li>
           <li><Link href="/ask">Ask a question, see the SQL</Link> A plain-English question becomes one read-only SELECT, shown before its result.</li>
         </ol>
@@ -51,7 +51,7 @@ export default function OverviewPage() {
         <div className="grid g4" style={{ marginBottom: 16 }}>
           <Kpi testId="kpi-sales" label="Our sales, latest 52 weeks" value={money(d.our_dollars_l52)}
                delta={`${pct(d.our_yoy)} vs prior 52 weeks (category ${pct(d.cat_yoy)})`} deltaValue={d.our_yoy} />
-          <Kpi label="Our dollar share" value={`${(d.our_share_l52 * 100).toFixed(1)}%`}
+          <Kpi label="Our dollar share (Maple Hearth + Hearthstone)" value={`${(d.our_share_l52 * 100).toFixed(1)}%`}
                delta={pts(d.our_share_chg_pts)} deltaValue={d.our_share_chg_pts} />
           <Kpi label="Private label share" value={`${(d.pl_share_l52 * 100).toFixed(1)}%`}
                delta={`${pts(d.pl_share_chg_pts)}: the share is moving here`} deltaValue={-d.pl_share_chg_pts} />
@@ -102,7 +102,8 @@ export default function OverviewPage() {
           {d && (
             <>
               <p><strong>{d.dq_total}</strong> issues logged in the last load, <strong className="neg">{d.dq_high}</strong> high severity.</p>
-              <p className="small muted">Check these before quoting POS numbers for the affected weeks.</p>
+              <p className="small" style={{ marginTop: 8 }}><strong>Don&apos;t quote these this week:</strong></p>
+              <ul className="list-clean small" data-testid="do-not-quote">{d.do_not_quote.map((x) => <li key={x}>{x}</li>)}</ul>
               <Link className="btn secondary" href="/quality">Review the discrepancy log</Link>
             </>
           )}

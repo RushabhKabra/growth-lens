@@ -56,6 +56,22 @@ Justification (5 lines):
 - [Assumption] The promo fee went from $1,500 to $250 per event per market. Moving events to market level would otherwise have charged a banner-wide event 2–4 fees. METRICS.md shows a sensitivity table across funding and fee, so the choice is visible rather than tuned.
 - Explained rather than fixed (METRICS.md "Known limits"): no seasonality in the baseline, no cannibalization, manufacturer view only, no uncertainty on single-event lift, reconciliation against each stream's own median, judgment-call opportunity settings.
 
+## 1c. Council 3: stakeholder review (council/03-stakeholder-review.md)
+
+**Verdict:** the reconciliation work earns a pilot, but the promo figures contradicted each other across screens, the plain-English SQL could read files through a quoted path, and the price increase was judged on volume only. Top five fixes: one promo story with its scope labelled, close the SQL bypass, fix the 10-vs-5 flagged-weeks mismatch, a plain-language pass, and margin honesty.
+
+**Would they adopt it?** Growth lead: yes. Senior analyst: a pilot, not yet weekly. Finance director: no, numbers stop at sales. Engineer: no, while the SQL hole and missing auth are open. Sales: would forward the headlines, wouldn't open the app.
+
+**Dissent:** the Growth Intelligence lead wanted the $404K upside as the landing page's lead tile. All five reviewers rejected it, because it is gross sales before listing fees. The engineer wanted production hardening (SSO, Docker, CI, upload caps); the reviewers said that's the wrong bar for a portfolio demo, except for the SQL hole.
+
+**What I chose and why** (all [Confirmed] in code and tests; 43 → 53 pytest, 18 → 19 Playwright):
+1. One promo story: `promo_portfolio()` gives a single figure (all our items, all markets, latest 52 weeks) that the landing page, the API, the report and the docs all quote; the promotions page labels its one-line, one-market scope. A test checks the report and API agree.
+2. SQL bypass closed two ways: the guard rejects quoted paths and table functions after FROM/JOIN, and user SQL runs on an in-memory DuckDB that attaches the model read-only with file access turned off and settings locked. Tests cover the exploit.
+3. The reconciliation table counts a week flagged by both checks once (Lakeshore Quebec: 5, matching the log).
+4. Plain language: our share is labelled "Maple Hearth + Hearthstone"; elasticity leads with "each 1% on the price loses about 1.3% of units"; the data-quality card and the report list exactly what not to quote.
+5. Margin honesty: opportunity upside is labelled gross sales before listing fees, and the pricing page now checks the price increase in margin dollars. That check changed a conclusion: white loaf lost 13% of regular-week units but margin rose about 4%, so the case study no longer says to hold price.
+- Deferred to REPORT.md: growth tile on the landing page, `make weekly` with an inbox folder, feed freshness, a discrepancy log that remembers issues, authentication and Docker, upload caps, editable assumptions on screen, a portfolio trade-spend P&L page.
+
 ## 2. Stack
 
 Kept the default stack: DuckDB (SQL in /sql), Python (pandas, statsmodels), FastAPI, Next.js + TypeScript + Recharts, pytest + Playwright, `make dev`. No change needed.

@@ -7,7 +7,7 @@ What the labels mean here:
 - **[Sanity check]** = the method recovers a value the data generator put in. Useful, but the generator was written to fit the model, so it is not proof.
 - **[Assumption]** = a definition or setting we chose; a stakeholder could reasonably choose differently.
 
-Council 2 (council/02-metrics-review.md) reviewed this file and the code. The changes it led to are marked **(C2)**.
+Council 2 (council/02-metrics-review.md) reviewed this file and the code. The changes it led to are marked **(C2)**; changes from the stakeholder review (Council 3) are marked **(C3)**.
 
 ## Terms in plain words
 
@@ -38,8 +38,9 @@ Council 2 (council/02-metrics-review.md) reviewed this file and the code. The ch
 | Break-even lift (C2) | (f·d·B + fee + m·dip) / (B·(m − f·d)), where B = baseline units, d = discount per unit, m = unit margin, f = funded share | At 100% funding: (50 + 50 + 18) / (100 × 0.40) = **295%** | [Tested] `test_breakeven_lift_gives_zero_roi` |
 | Break-even funding share (C2) | (incremental margin − fee) / (discount per unit × promo units), between 0 and 1 | (117 − 50) / (0.50 × 250) = **53.6%** | [Tested] |
 | Price elasticity | b in log(units) = a + b·log(regular price) + c·log(price / regular price) + promo dummy + seasonality + trend + series effects. 95% CI from **Newey-West (HAC) errors**, 4 lags, within each series (C2: was HC1) | Simulated data with true b = −1.5 recovers −1.5 ± 0.05 | [Tested] `test_elasticity_recovers_known_value`; on the demo data, −1.31 (CI −1.67 to −0.94) vs a generator value of −1.4 is a [Sanity check] |
+| Price change in margin $ (C3) | average weekly margin in regular weeks, 26 after vs 26 before the change; margin per unit = shelf × (1 − retailer margin) − unit cost, unit cost held at its pre-change level | White loaf: price +7.6%, units −12.7%, margin **+4.1%** | `analytics.price_margin`; [Assumption] no trend or season adjustment |
 | Price index | our regular price / competitor regular price × 100 | $3.77 / $2.69 × 100 = **140** | SQL `price_gaps.sql` |
-| Opportunity upside | max(0, target %ACV − %ACV) × min(local velocity, item's median velocity) × 52 × (0.75 if price index > 110) | (93 − 26) × $14.8 × 52 ≈ **$52K** a year | `analytics.opportunities` |
+| Opportunity upside (gross sales, before listing fees) | max(0, target %ACV − %ACV) × min(local velocity, item's median velocity) × 52 × (0.75 if price index > 110) | (93 − 26) × $14.8 × 52 ≈ **$52K** a year | `analytics.opportunities` |
 
 ## Promo ROI depends on the assumptions, so we show the break-even values (C2)
 

@@ -49,6 +49,8 @@ def overview() -> dict:
     try:
         lfl = con.execute("SELECT count(DISTINCT (market, week_ending)), string_agg(DISTINCT market, ', ') "
                           "FROM v_lfl_excluded").fetchone()
+        dq_rows = con.execute("SELECT check_name, entity, detail, week_ending FROM dq_issues "
+                              "WHERE check_name IN ('pos_vs_shipments', 'missing_week') ORDER BY 1, 2, 4").fetchall()
     finally:
         con.close()
     return {
@@ -66,9 +68,32 @@ def overview() -> dict:
         "dq_high": int(dq[dq.severity == "high"].issues.sum()),
         "dq_total": int(dq.issues.sum()),
         "share_basis": "dollar share",
+        "our_brands": "Maple Hearth + Hearthstone",
+        "do_not_quote": do_not_quote(dq_rows),
         "lfl_excluded_market_weeks": int(lfl[0] or 0),
         "lfl_excluded_markets": lfl[1] or "",
     }
+
+
+def do_not_quote(rows) -> list[str]:
+    """Plain 'don't quote' lines for sales teams, built from the discrepancy log (Council 3)."""
+    import re
+    out, missing = [], {}
+    for check, entity, detail, week in rows:
+        if check == "pos_vs_shipments":
+            m = re.search(r"(\d{4}-\d{2}-\d{2}) to (\d{4}-\d{2}-\d{2})", detail)
+            span = f"weeks ending {m.group(1)} to {m.group(2)}" if m else "flagged weeks"
+            out.append(f"{entity} POS, {span}: stores missing from the feed")
+        else:
+            missing.setdefault(entity, []).append(str(pd.Timestamp(week).date()))
+    for entity, weeks in missing.items():
+        src = "POS" if entity.isupper() else "syndicated"
+        name = entity
+        if entity.isupper():                       # POS streams are logged as "BANNER PROV"
+            *banner, prov = entity.split()
+            name = f"{' '.join(banner).title()} {prov}"
+        out.append(f"{name} {src}, week(s) ending {', '.join(weeks)}: no data received")
+    return out
 
 
 def sales(dim: str = "brand", scope: str = "ours", brand: str = "All") -> dict:
@@ -116,9 +141,44 @@ def pricing(brand: str = "Maple Hearth", segment: str = "White Loaf") -> dict:
         con.close()
     est = metrics.log_log_elasticity(inp) if len(inp) > 30 else None
     return {"trend": _records(trend), "gaps": _records(gaps), "elasticity": est,
+            "margin": price_margin(brand, segment),
             "brand": brand, "segment": segment,
             "method": "OLS on logs, one row per UPC x market x week, with series fixed effects, "
-                      "promo terms, two seasonal harmonics and a linear trend. 95% CI from robust (HC1) errors."}
+                      "promo terms, two seasonal harmonics and a linear trend. 95% CI from Newey-West (HAC) errors, 4 lags, within each series."}
+
+
+def price_margin(brand: str = "Maple Hearth", segment: str = "White Loaf", change_week: str = "2026-03-07") -> dict:
+    """Did the price increase pay in margin dollars? (Council 3, finance director.)
+
+    Compares regular (non-promo) weeks in the 26 weeks before and after the list-price change.
+    Our net price = shelf price x (1 - retailer margin). Unit cost is held at its pre-increase
+    level: cost = pre-increase list price x (1 - retailer margin) x (1 - gross margin).
+    """
+    con = connect(read_only=True)
+    try:
+        d = q("price_margin_input", con, brand=brand, segment=segment, change_week=change_week)
+        list0 = con.execute("SELECT avg(list_price) FROM dim_product WHERE brand = ? AND segment = ?",
+                            [brand, segment]).fetchone()[0]
+    finally:
+        con.close()
+    if d.empty or d.period.nunique() < 2:
+        return {}
+    keep = 1 - A["retailer_margin_pct"]
+    unit_cost = list0 * keep * (1 - A["gross_margin_pct"])
+    d["net"] = d.reg_price * keep
+    d["margin"] = d.units * (d.net - unit_cost)
+    g = d.groupby("period").agg(weeks=("units", "size"), units=("units", "mean"),
+                               reg_price=("reg_price", "mean"), margin=("margin", "mean"))
+    b, a = g.loc["before"], g.loc["after"]
+    return {"brand": brand, "segment": segment, "change_week": change_week,
+            "before": {k: float(v) for k, v in b.items()}, "after": {k: float(v) for k, v in a.items()},
+            "price_change_pct": float(a.reg_price / b.reg_price - 1),
+            "units_change_pct": float(a.units / b.units - 1),
+            "margin_change_pct": float(a.margin / b.margin - 1),
+            "margin_change_per_week": float(a.margin - b.margin),
+            "method": "Regular (non-promo) weeks, 26 weeks before vs after the change, all markets. Unit cost held at "
+                      "its pre-increase level; margin assumptions as in config.py. Not adjusted for category trend "
+                      "or seasonality, so it shows direction and size, not a precise effect."}
 
 
 # ------------------------------------------------------------------ promotions (F)
@@ -200,10 +260,55 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
                    "events_paying_back": int((ev.roi > 0).sum()),
                    "median_breakeven_lift": float(ev.breakeven_lift.replace(np.inf, np.nan).median()),
                    "median_breakeven_funded_pct": float(ev.breakeven_funded_pct.median())}
+    summary["scope"] = f"{brand} {segment}, {market}, all events in 2 years"
     return {"series": _records(s), "events": _records(ev), "summary": summary,
             "calendar": _records(cal), "market": market,
             "assumptions": {k: A[k] for k in ("gross_margin_pct", "retailer_margin_pct", "promo_fixed_fee",
                                               "trade_funded_pct", "baseline_window_weeks", "post_promo_weeks")}}
+
+
+_PORTFOLIO_CACHE: dict = {}
+
+
+def promo_portfolio(weeks: int = 52) -> dict:
+    """Every promo event for our items in every market in the latest `weeks` weeks, with the
+    portfolio totals. This is the one promo figure the overview, report and docs quote
+    (Council 3: three different scopes read as contradictions). Cached per model build."""
+    key = (weeks, config.DB_PATH.stat().st_mtime, tuple(sorted(A.items())))
+    if key in _PORTFOLIO_CACHE:
+        return _PORTFOLIO_CACHE[key]
+    con = connect(read_only=True)
+    try:
+        lp = con.execute("SELECT s.brand, s.segment, s.market, sum(p.list_price * s.units) / sum(s.units) "
+                         "FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL").fetchall()
+        latest = pd.Timestamp(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0])
+        rows = []
+        for brand, seg, market, price in lp:
+            _, ev = promo_events(q("promo_series", con, brand=brand, segment=seg, market=market), price)
+            if ev.empty:
+                continue
+            ev = ev[pd.to_datetime(ev.start) > latest - pd.Timedelta(weeks=weeks)]
+            for r in ev.to_dict(orient="records"):
+                rows.append({"brand": brand, "segment": seg, "market": market, **r})
+    finally:
+        con.close()
+    ev = pd.DataFrame(rows)
+    summary = {}
+    if len(ev):
+        be = ev.breakeven_lift.replace(np.inf, np.nan)
+        summary = {"scope": f"All our items in all markets, latest {weeks} weeks", "events": int(len(ev)),
+                   "events_paying_back": int((ev.roi > 0).sum()),
+                   "median_lift_pct": float(ev.lift_pct.median()),
+                   "median_breakeven_lift": float(be.median()),
+                   "median_breakeven_funded_pct": float(ev.breakeven_funded_pct.median()),
+                   "total_spend": float(ev.spend.sum()),
+                   "total_incremental_margin": float(ev.incremental_margin.sum()),
+                   "net_after_spend": float(ev.incremental_margin.sum() - ev.spend.sum()),
+                   "funded_pct": A["trade_funded_pct"]}
+    out = {"summary": summary, "events": _records(ev)}
+    _PORTFOLIO_CACHE.clear()
+    _PORTFOLIO_CACHE[key] = out
+    return out
 
 
 # ------------------------------------------------------------------ data quality (B)
@@ -215,6 +320,8 @@ def quality() -> dict:
             SELECT banner, region, has_pos_feed,
                    count(*) FILTER (WHERE flag_pos_vs_ship) AS pos_flags,
                    count(*) FILTER (WHERE flag_syn_vs_pos) AS syn_flags,
+                   -- a week flagged by both checks is one flagged week (Council 3: table said 10, log said 5)
+                   count(*) FILTER (WHERE flag_pos_vs_ship OR flag_syn_vs_pos) AS flagged_weeks,
                    median(pos_to_ship) AS pos_to_ship_norm, median(syn_to_ship) AS syn_to_ship_norm
             FROM recon_weekly GROUP BY ALL ORDER BY 1, 2""").df()
         run = con.execute("SELECT * FROM dq_runs ORDER BY run_at DESC LIMIT 1").df()

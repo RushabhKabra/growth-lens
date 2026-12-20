@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
@@ -64,3 +65,27 @@ def test_lift_close_to_generator_truth():
 def test_sql_endpoint_serves_only_sql_files():
     assert client.get("/api/sql/share_change").json()["sql"].startswith("-- Uses v_sales_lfl")
     assert client.get("/api/sql/..%2Fgrowthlens%2Fconfig").status_code == 404
+
+
+def test_one_promo_story_everywhere():
+    """Council 3: the landing page, the API and the report must quote the same portfolio figure."""
+    pf = client.get("/api/promotions/portfolio").json()
+    assert pf["scope"].startswith("All our items in all markets")
+    meta = report.run()
+    line = next(h for h in meta["headlines"] if h.startswith("Promotions, all our items"))
+    assert f"({pf['events']} events)" in line and f"so {pf['events_paying_back']} paid back" in line
+
+
+def test_price_increase_margin_check():
+    from growthlens import analytics
+    m = analytics.price_margin("Maple Hearth", "White Loaf", "2026-03-07")
+    assert m["before"]["weeks"] == m["after"]["weeks"] == 26
+    assert m["price_change_pct"] > 0 > m["units_change_pct"]
+    # margin per week = units x (net price - cost); check the reported change is consistent
+    assert m["margin_change_per_week"] == pytest.approx(m["after"]["margin"] - m["before"]["margin"])
+
+
+def test_overview_names_what_not_to_quote():
+    o = client.get("/api/overview").json()
+    assert any("Lakeshore Foods - Quebec POS" in x for x in o["do_not_quote"])
+    assert o["our_brands"] == "Maple Hearth + Hearthstone"

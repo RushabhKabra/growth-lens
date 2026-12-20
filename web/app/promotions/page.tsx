@@ -10,7 +10,7 @@ type Ev = { event: number; start: string; weeks: number; depth_pct: number; unit
 type Data = {
   series: { week_ending: string; units: number; baseline: number; on_promo: boolean }[];
   events: Ev[];
-  summary: { events?: number; avg_lift_pct?: number; avg_post_dip_pct?: number; total_incremental?: number; total_spend?: number; avg_roi?: number; events_paying_back?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number };
+  summary: { events?: number; avg_lift_pct?: number; avg_post_dip_pct?: number; total_incremental?: number; total_spend?: number; avg_roi?: number; events_paying_back?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number; scope?: string };
   calendar: { week_ending: string; banner: string; brand: string; upcs_on_promo: number; avg_discount: number }[];
   assumptions: Record<string, number>;
 };
@@ -38,6 +38,7 @@ export default function PromotionsPage() {
         <Select label="Market (retailer and region)" value={market} options={f.data?.markets ?? [market]} onChange={setMarket} />
       </PageHead>
       <Status loading={loading} error={error} />
+      {s.scope && <p className="small muted" style={{ margin: "0 0 8px" }} data-testid="promo-scope">Scope: {s.scope}. The portfolio figure for all items and markets is on the landing page and in the Monday report.</p>}
       <div className="grid g4" style={{ marginBottom: 16 }}>
         <Kpi label="Average lift" value={pct(s.avg_lift_pct, 0)} delta={`${num(s.events)} events in 2 years`} />
         <Kpi label="Lift needed to break even (median)" value={pct(s.median_breakeven_lift, 0)}

@@ -67,6 +67,11 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", mar
     return analytics.promotions(brand, segment, market)
 
 
+@app.get("/api/promotions/portfolio")
+def promotions_portfolio():
+    return analytics.promo_portfolio(52)["summary"]
+
+
 @app.get("/api/quality")
 def quality():
     return analytics.quality()

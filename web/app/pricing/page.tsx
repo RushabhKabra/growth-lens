@@ -4,13 +4,14 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { Card, Legend, PageHead, Select, Status } from "@/components/ui";
 import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
-import { AXIS, C, colourFor } from "@/lib/format";
+import { AXIS, C, colourFor, money, pct, tone } from "@/lib/format";
 
 type Elasticity = { elasticity: number; ci_low: number; ci_high: number; promo_elasticity: number; promo_ci_low: number; promo_ci_high: number; n: number; r2: number };
 type Data = {
   trend: { week_ending: string; brand: string; avg_price: number; base_price: number }[];
   gaps: { segment: string; our_brand: string; competitor: string; our_price: number; competitor_price: number; price_index: number }[];
   elasticity: Elasticity | null; method: string;
+  margin: { change_week: string; price_change_pct: number; units_change_pct: number; margin_change_pct: number; margin_change_per_week: number; method: string } | Record<string, never>;
 };
 
 export default function PricingPage() {
@@ -64,6 +65,19 @@ export default function PricingPage() {
             </div>
           ) : <p className="muted">Not enough data to fit.</p>}
           <SqlPeek name="elasticity_input" note="SQL builds the model input; the regression is growthlens/metrics.py log_log_elasticity (statsmodels OLS)." />
+        </Card>
+        <Card title="Did it pay in margin dollars?" note={data?.margin && "method" in data.margin ? data.margin.method : undefined}>
+          {data?.margin && "change_week" in data.margin ? (
+            <div data-testid="price-margin">
+              <p>Regular weeks, 26 before vs 26 after the {data.margin.change_week} increase:</p>
+              <table><tbody>
+                <tr><td>Regular shelf price</td><td className={`n ${tone(data.margin.price_change_pct)}`}>{pct(data.margin.price_change_pct)}</td></tr>
+                <tr><td>Units per week</td><td className={`n ${tone(data.margin.units_change_pct)}`}>{pct(data.margin.units_change_pct)}</td></tr>
+                <tr><td>Our margin per week</td><td className={`n ${tone(data.margin.margin_change_pct)}`}><strong>{pct(data.margin.margin_change_pct)}</strong></td></tr>
+                <tr><td>Margin $ per week</td><td className={`n ${tone(data.margin.margin_change_per_week)}`}>{money(data.margin.margin_change_per_week)}</td></tr>
+              </tbody></table>
+            </div>
+          ) : <p className="muted">No price change in this line to compare.</p>}
         </Card>
         <Card title="Price gaps vs competitors, latest 13 weeks" className="span2" note="Index = our regular price / competitor regular price × 100, same segment and market, averaged across markets. Above 100 = we are dearer.">
           <table data-testid="gap-table">

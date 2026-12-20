@@ -8,10 +8,14 @@ A question becomes ONE read-only SELECT over the DuckDB model. Two translators:
 2. LLM (optional): if ANTHROPIC_API_KEY is set, Claude writes the SQL from the
    schema below. Its output goes through the same guard.
 
-Whatever writes the SQL, three guards apply before it runs:
+Whatever writes the SQL, these guards apply:
 - one statement, starting with SELECT or WITH, no write/admin keywords;
-- only known tables and views;
-- the database is opened read-only, and results are capped at 500 rows.
+- only known tables and views; no quoted file paths or table functions after FROM/JOIN;
+- it runs on a sandboxed connection: an in-memory DuckDB that attaches the model
+  READ_ONLY, then turns off all file-system access and locks its settings, so even
+  SQL that slips past the text checks cannot read files (Council 3 found a quoted
+  path did: SELECT * FROM 'data/raw/x.csv');
+- results are capped at 500 rows.
 """
 from __future__ import annotations
 
@@ -26,7 +30,7 @@ from .analytics import _records
 
 ALLOWED_TABLES = {"v_sales", "dim_product", "dim_market", "dim_week", "dim_store", "fact_market_sales",
                   "fact_pos", "fact_shipments", "fact_panel", "fact_switching", "dq_issues", "recon_weekly"}
-FORBIDDEN = r"\b(insert|update|delete|drop|alter|create|attach|detach|copy|export|import|pragma|install|load|call|set|checkpoint|vacuum|replace|grant|truncate|read_csv|read_parquet|read_json|glob|httpfs)\b"
+FORBIDDEN = r"\b(insert|update|delete|drop|alter|create|attach|detach|copy|export|import|pragma|install|load|call|set|reset|use|checkpoint|vacuum|replace|grant|truncate|read_\w+|parquet_scan|csv_scan|sniff_csv|glob|httpfs|sqlite_scan|postgres_scan)\b"
 
 SCHEMA_DOC = """v_sales(week_ending DATE, year, week_of_year, period_4wk, l52_bucket ['L52','P52'], market, banner,
 region, upc, description, brand, manufacturer, segment, category, is_ours BOOL, is_private_label BOOL,
@@ -50,12 +54,25 @@ def guard(sql: str) -> str:
         raise UnsafeSQL("Only SELECT queries are allowed.")
     if re.search(FORBIDDEN, s, re.I):
         raise UnsafeSQL("The query uses a keyword that could change data or read files.")
+    if re.search(r"""(?i)\b(from|join)\s*['"`]""", s) or re.search(r"""(?i)\b(from|join)\s+\w+\s*\(""", s):
+        raise UnsafeSQL("Only named tables can follow FROM or JOIN; file paths and table functions are blocked.")
     cte = {m.lower() for m in re.findall(r"(?i)\b(\w+)\s+as\s*\(", s)}
     tables = {t.lower() for t in re.findall(r"(?i)\b(?:from|join)\s+([a-z_][\w]*)", s)}
     unknown = tables - ALLOWED_TABLES - cte
     if unknown:
         raise UnsafeSQL(f"Unknown table(s): {', '.join(sorted(unknown))}")
     return s
+
+
+def sandboxed_connection() -> duckdb.DuckDBPyConnection:
+    """In-memory DuckDB with the model attached read-only, no file access, settings locked."""
+    con = duckdb.connect(":memory:")
+    path = str(config.DB_PATH).replace("'", "''")
+    con.execute(f"ATTACH '{path}' AS gl (READ_ONLY)")
+    con.execute("USE gl")
+    con.execute("SET enable_external_access = false")
+    con.execute("SET lock_configuration = true")
+    return con
 
 
 def _lit(v: str) -> str:
@@ -160,7 +177,7 @@ def ask(question: str, sql_override: str | None = None) -> dict:
     else:
         sql, how = rule_based(question)
     safe = guard(sql)
-    con = duckdb.connect(str(config.DB_PATH), read_only=True)
+    con = sandboxed_connection()
     try:
         df: pd.DataFrame = con.execute(f"SELECT * FROM ({safe}) LIMIT 500").df()
     finally:

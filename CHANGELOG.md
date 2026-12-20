@@ -2,6 +2,14 @@
 
 All dates 2026-12-19. Synthetic demo data only.
 
+## 0.6.0: stakeholder review (council 3)
+- One promo story: a portfolio figure (all our items, all markets, latest 52 weeks) quoted the same way on the landing page, in the API, the report and the docs; the promotions page labels its one-line, one-market scope.
+- Security: plain-English SQL runs on a sandboxed, read-only, file-access-off connection, and the guard rejects quoted paths and table functions. Council 3 had read a raw CSV through a quoted path.
+- The reconciliation table counts each flagged week once (Lakeshore Quebec: 5, as in the log).
+- Plain language: share labelled "Maple Hearth + Hearthstone", elasticity leads with a plain sentence, and the data-quality card and report say exactly what not to quote.
+- Margin: opportunity upside labelled as gross sales before listing fees; the pricing page checks the price increase in margin dollars (white loaf: units −13%, margin +4%).
+- Docs: DEMO_WALKTHROUGH and RESUME_BULLETS added; REPORT.md lists the three verdicts and the ranked gaps. 53 pytest and 19 Playwright tests.
+
 ## 0.5.0: council reviews 1 and 2
 - Council 1 (what to build): landing page is now "This week's story", a 5-step demo path that opens on the reconciliation flag. Screens are named after the question they answer, the nav splits "Demo path" from "Also built", and five screens have a "Show the SQL" panel.
 - Council 2 (metrics): promo ROI takes a funding share and reports break-even lift and break-even funding share; promos are measured per market on a full calendar; the dip covers 2 weeks; competitor-promo weeks stay out of the baseline; L52 vs P52 is like-for-like; "who took our share" uses panel switching; elasticity uses Newey-West errors.

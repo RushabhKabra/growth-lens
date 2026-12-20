@@ -14,10 +14,10 @@ export default function OpportunitiesPage() {
     <>
       <PageHead title="Where can we grow?" lede="Our item × retailer-region gaps, ranked by estimated annual $ upside. Inputs: %ACV gap, velocity and price gap, latest 13 weeks." />
       <Status loading={loading} error={error} />
-      <Card title={`Top ${rows.length} opportunities, about ${money(total)} a year combined`} note={data?.method}>
+      <Card title={`Top ${rows.length} opportunities, about ${money(total)} a year in gross sales`} note={<>{data?.method} Upside is gross retail sales before listing fees, slotting and shelf space; use it to rank gaps, not as a forecast.</>}>
         <div className="table-wrap">
           <table data-testid="opp-table">
-            <thead><tr><th>#</th><th>Item</th><th>Market</th><th className="n">%ACV</th><th className="n">Target</th><th className="n">Velocity $/pt/wk</th><th className="n">Price index</th><th className="n">Upside / yr</th><th style={{ width: 140 }}></th><th>Why</th></tr></thead>
+            <thead><tr><th>#</th><th>Item</th><th>Market</th><th className="n">%ACV</th><th className="n">Target</th><th className="n">Velocity $/pt/wk</th><th className="n">Price index</th><th className="n">Gross sales upside / yr</th><th style={{ width: 140 }}></th><th>Why</th></tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={r.description + r.market}>

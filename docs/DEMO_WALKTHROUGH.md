@@ -17,7 +17,7 @@ _All data is synthetic: a fictional bakery and files laid out like NielsenIQ, Nu
 
 **1:30 Who is taking our share? (45 s).** "We're down 2.0 dollar-share points in a flat category. Private label is the only brand gaining, up 2.8. The panel says 47% of Maple Hearth's lost volume went to private label." Point at the note: "This compares like for like. Two weeks with no prior-year match are left out, and it says so."
 
-**2:15 Which promotions pay back? (60 s).** Hamburger buns, Northway Ontario. "Promos lift units about 160%. The median event needed about 230% to pay back, at our assumption that we fund half the discount. The column that matters is the last one: at the lift we actually got, we could fund about a third of the discount and break even. That's the number I'd take into a trade-spend negotiation." Point at the assumptions line.
+**2:15 Which promotions pay back? (60 s).** Start on the landing page's portfolio line: "Across all our items and markets in the last 52 weeks, 640 events: units up about 140%, but the median event needed about 300% to pay back with us funding half the discount, so only 6 did. They'd pay back if we funded about a quarter." Then click through to one example, labelled on the page: hamburger buns at Northway Ontario, 14 events in two years, 2 paid back. "The column that matters is the last one: the most of the discount we could fund at the lift we got. That's the number I'd take into a trade-spend negotiation." Point at the assumptions line.
 
 **3:15 Monday report (45 s).** Click *Build this week's report*. "One click, or a Monday 7 a.m. schedule, makes the PDF and this Excel file." Switch to Excel. "Every number comes from code. If an LLM is switched on, it can only rephrase, and any changed number gets its text thrown out. The Assumptions & limitations sheet is always there."
 
@@ -39,11 +39,11 @@ It's the median of the previous 8 clean weeks. A clean week isn't on promo, isn'
 **4. (Finance director) Your ROI depends on the assumptions. Why should I believe it?**
 It does, so the tool doesn't stop at one ROI number. For each event it shows the lift needed to break even and the largest share of the discount we could fund at the lift we got. METRICS.md has a table across funding share and fee: at 25% funding half the events pay back; at 50% almost none do. The decision is about funding, not "do promos work". [Confirmed: sensitivity table in METRICS.md]
 
-**5. (Senior analyst) How confident is the −1.3 elasticity?**
-The 95% interval is −1.67 to −0.94, using Newey-West errors within each series. It's identified from one list-price change in March, so anything else that changed then could bias it. It recovers the generator's −1.4, but that's a sanity check, because the generator was built to fit the model. [Confirmed]
+**5. (Senior analyst / finance) How confident is the −1.3 elasticity, and did the increase pay?**
+The 95% interval is −1.67 to −0.94, using Newey-West errors within each series. It's identified from one list-price change in March, so anything else that changed then could bias it. It recovers the generator's −1.4, but that's a sanity check, because the generator was built to fit the model. On margin: in regular weeks, units fell 13% but our margin rose about 4% after the increase, with unit cost held flat and no trend adjustment. So it cost volume and still paid. [Confirmed]
 
 **6. (Finance director) Where did the "$52K a year" opportunity come from?**
-Target distribution minus current distribution, times sales per point of distribution, times 52, cut by 25% when we're more than 10% dearer than competitors. The target (each item's 75th-percentile %ACV across markets) and the 25% cut are judgment calls, and the page says so. I'd use it to rank, not to forecast. [Assumption]
+Target distribution minus current distribution, times sales per point of distribution, times 52, cut by 25% when we're more than 10% dearer than competitors. It's gross retail sales before listing fees, so it ranks gaps; it isn't a profit forecast. The target (each item's 75th-percentile %ACV across markets) and the 25% cut are judgment calls, and the page says so. I'd use it to rank, not to forecast. [Assumption]
 
 **7. (Skeptical engineer) What stops "Ask a question" from damaging the data?**
 The SQL has to be a single SELECT on known tables with no write or file keywords. It runs on a read-only DuckDB connection with a 500-row cap. Six blocked-query tests cover it. [Confirmed]
