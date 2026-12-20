@@ -4,17 +4,20 @@ Run:  uvicorn api.main:app --reload --port 8000
 """
 from __future__ import annotations
 
+import hmac
 import json
+import os
 import shutil
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from growthlens import analytics, config, mapping, nlq, pipeline, powerbi, report
+from growthlens import analytics, audit, config, mapping, nlq, pipeline, powerbi, report
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -28,6 +31,25 @@ app = FastAPI(title="Growth Lens API", version="0.4.0", lifespan=lifespan,
                           "report and export runners.")
 
 PENDING = config.DATA_DIR / "pending"
+API_KEY = os.getenv("GL_API_KEY", "")                       # empty = local use, no key needed
+MAX_UPLOAD_BYTES = int(float(os.getenv("GL_MAX_UPLOAD_MB", "25")) * 1024 * 1024)
+PENDING_TTL_SECONDS = 3600
+
+
+@app.middleware("http")
+async def require_api_key(request: Request, call_next):
+    """If GL_API_KEY is set, every /api route except /api/health needs the X-API-Key header.
+    The Next.js server adds it for the browser (web/middleware.ts), so the key never reaches the page."""
+    if API_KEY and request.url.path.startswith("/api") and request.url.path != "/api/health":
+        sent = request.headers.get("x-api-key", "")
+        if not hmac.compare_digest(sent, API_KEY):
+            return JSONResponse({"detail": "Missing or wrong API key"}, status_code=401)
+    return await call_next(request)
+
+
+def actor(request: Request) -> str:
+    """Who did it: the user the web server signed in (X-GL-User), else the client address."""
+    return request.headers.get("x-gl-user") or (request.client.host if request.client else "unknown")
 
 
 @app.get("/api/health")
@@ -84,10 +106,12 @@ class Ack(BaseModel):
 
 
 @app.post("/api/quality/ack")
-def quality_ack(body: Ack):
+def quality_ack(body: Ack, request: Request):
     from growthlens import register
     try:
-        return register.acknowledge(body.issue_key, body.owner, body.note)
+        out = register.acknowledge(body.issue_key, body.owner, body.note)
+        audit.log("issue_acknowledged", actor(request), issue_key=body.issue_key, owner=out["owner"])
+        return out
     except KeyError:
         raise HTTPException(404, "Unknown issue")
     except ValueError as e:
@@ -110,8 +134,10 @@ def sql_source(name: str):
 
 
 @app.post("/api/pipeline/run")
-def run_pipeline():
-    return pipeline.run()
+def run_pipeline(request: Request):
+    out = pipeline.run()
+    audit.log("pipeline_run", actor(request), run_id=out["run_id"], issues=out["issues"])
+    return out
 
 
 @app.get("/api/panel")
@@ -130,9 +156,12 @@ class Ask(BaseModel):
 
 
 @app.post("/api/ask")
-def ask(body: Ask):
+def ask(body: Ask, request: Request):
     try:
-        return nlq.ask(body.question, body.sql)
+        out = nlq.ask(body.question, body.sql)
+        audit.log("question", actor(request), question=body.question[:200], edited_sql=bool(body.sql),
+                  rows=out["row_count"])
+        return out
     except nlq.UnsafeSQL as e:
         raise HTTPException(400, f"Blocked: {e}")
     except ValueError as e:
@@ -142,8 +171,10 @@ def ask(body: Ask):
 
 
 @app.post("/api/report")
-def run_report():
-    return report.run()
+def run_report(request: Request):
+    out = report.run()
+    audit.log("report_built", actor(request), week=out["week"], pdf=out["pdf"])
+    return out
 
 
 @app.get("/api/report/latest")
@@ -153,8 +184,15 @@ def report_latest():
 
 
 @app.post("/api/powerbi")
-def run_powerbi():
-    return powerbi.run()
+def run_powerbi(request: Request):
+    out = powerbi.run()
+    audit.log("powerbi_export", actor(request), folder=out["folder"])
+    return out
+
+
+@app.get("/api/audit")
+def audit_log(limit: int = 50):
+    return audit.recent(min(limit, 500))
 
 
 @app.get("/api/files/{path:path}")
@@ -178,20 +216,42 @@ def hub_sources():
             "schemas": {k: list(v) for k, v in mapping.SCHEMAS.items()}, "required": mapping.REQUIRED}
 
 
+def _clean_pending() -> None:
+    """Delete uploads nobody committed within an hour."""
+    if PENDING.exists():
+        cutoff = time.time() - PENDING_TTL_SECONDS
+        for p in PENDING.iterdir():
+            if p.is_file() and p.stat().st_mtime < cutoff:
+                p.unlink(missing_ok=True)
+
+
 @app.post("/api/hub/preview")
-async def hub_preview(file: UploadFile = File(...)):
+async def hub_preview(request: Request, file: UploadFile = File(...)):
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in (".csv", ".xlsx"):
         raise HTTPException(400, "Upload a .csv or .xlsx file")
+    _clean_pending()
     PENDING.mkdir(parents=True, exist_ok=True)
     upload_id = uuid.uuid4().hex[:10]
     dest = PENDING / f"{upload_id}{suffix}"
-    with dest.open("wb") as fh:
-        shutil.copyfileobj(file.file, fh)
-    df = mapping.read_any(dest)
+    size = 0
+    with dest.open("wb") as fh:                  # stream with a cap, never trust the declared size
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_UPLOAD_BYTES:
+                fh.close()
+                dest.unlink(missing_ok=True)
+                raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+            fh.write(chunk)
+    try:
+        df = mapping.read_any(dest)
+    except Exception as e:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(400, f"Could not read the file: {e}")
     cols = list(df.columns)
     saved = mapping.load_saved(cols)
     proposal = saved or mapping.detect(cols)
+    audit.log("file_previewed", actor(request), file=file.filename, bytes=size, upload_id=upload_id)
     return {"upload_id": upload_id, "filename": file.filename, "rows": len(df), "columns": cols,
             "sample": df.head(5).fillna("").to_dict(orient="records"),
             "proposal": proposal, "saved_mapping_found": saved is not None}
@@ -205,7 +265,9 @@ class Commit(BaseModel):
 
 
 @app.post("/api/hub/commit")
-def hub_commit(body: Commit):
+def hub_commit(body: Commit, request: Request):
+    if not (len(body.upload_id) == 10 and all(c in "0123456789abcdef" for c in body.upload_id)):
+        raise HTTPException(400, "Bad upload id")
     src = next(PENDING.glob(f"{body.upload_id}.*"), None)
     if src is None:
         raise HTTPException(404, "Upload expired; upload the file again")
@@ -228,4 +290,6 @@ def hub_commit(body: Commit):
     except Exception as e:
         shutil.move(dest, src)  # roll back: the file stays pending, the model is untouched
         raise HTTPException(400, f"Load failed, nothing changed: {e}")
+    audit.log("file_loaded", actor(request), file=body.filename, source_type=body.source_type,
+              saved_to=config.rel(dest), run_id=result["run_id"])
     return {"saved_to": config.rel(dest), "pipeline": result}

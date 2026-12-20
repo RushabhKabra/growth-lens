@@ -11,6 +11,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
+      # Required before sharing: the API refuses calls without this key (set the same value on the web service).
+      - key: GL_API_KEY
+        sync: false
   - type: web
     name: growth-lens-web
     runtime: node
@@ -22,4 +25,9 @@ services:
       # Set to the API service's public URL after the first deploy,
       # e.g. https://growth-lens-api.onrender.com (shown in the Render dashboard).
       - key: API_URL
+        sync: false
+      - key: GL_API_KEY
+        sync: false
+      # Browser sign-in for the whole site, as user:password
+      - key: GL_BASIC_AUTH
         sync: false

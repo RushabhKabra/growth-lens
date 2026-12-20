@@ -1,0 +1,18 @@
+# docker compose up --build   ->  http://localhost:3000
+# Set GL_API_KEY and GL_BASIC_AUTH in a .env file (see .env.example) before sharing it.
+services:
+  api:
+    build: { context: ., dockerfile: Dockerfile.api }
+    environment:
+      GL_API_KEY: ${GL_API_KEY:-}
+      GL_MAX_UPLOAD_MB: ${GL_MAX_UPLOAD_MB:-25}
+    restart: unless-stopped
+  web:
+    build: { context: ., dockerfile: Dockerfile.web }
+    depends_on: [api]
+    environment:
+      API_URL: http://api:8000
+      GL_API_KEY: ${GL_API_KEY:-}
+      GL_BASIC_AUTH: ${GL_BASIC_AUTH:-}
+    ports: ["3000:3000"]
+    restart: unless-stopped
