@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from . import calendar, config, metrics, seasonal, switching, weather
-from .db import connect, q
+from .db import connect, promo_series, q
 
 A = config.ASSUMPTIONS
 
@@ -340,7 +340,7 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
     a = assumptions(overrides)
     con = connect(read_only=True)
     try:
-        series = q("promo_series", con, brand=brand, segment=segment, market=market)
+        series = promo_series(brand, segment, market, con)
         # unit-weighted list price over the segment's items (Council 2: not a plain average)
         lp = con.execute("""SELECT sum(p.list_price * s.units) / sum(s.units)
                             FROM v_sales s JOIN dim_product p USING (upc)
@@ -385,9 +385,18 @@ _PORTFOLIO_CACHE: dict = {}
 
 
 def _portfolio_events(weeks: int, seasonal_on: bool = True) -> pd.DataFrame:
+    ev = _all_events(seasonal_on)
+    if ev.empty:
+        return ev
+    latest = pd.Timestamp(config.LAST_WEEK) if "latest" not in ev.attrs else ev.attrs["latest"]
+    return ev[pd.to_datetime(ev.start) > latest - pd.Timedelta(weeks=weeks)].reset_index(drop=True)
+
+
+def _all_events(seasonal_on: bool = True) -> pd.DataFrame:
     """Volume side of every promo event for our items in every market (slow: ~4 s), cached
     per model build. Money assumptions are applied afterwards, so what-ifs are instant."""
-    key = (weeks, config.DB_PATH.stat().st_mtime, A["baseline_window_weeks"], A["post_promo_weeks"], seasonal_on)
+    key = (config.DB_PATH.stat().st_mtime, A["baseline_window_weeks"], A["post_promo_weeks"], A["baseline_trend"],
+           config.SEASONAL["fourier_k"], config.SEASONAL["warm_normal_c"], seasonal_on)
     if key in _PORTFOLIO_CACHE:
         return _PORTFOLIO_CACHE[key]
     con = connect(read_only=True)
@@ -397,17 +406,18 @@ def _portfolio_events(weeks: int, seasonal_on: bool = True) -> pd.DataFrame:
         latest = pd.Timestamp(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0])
         frames = []
         for brand, seg, market, price in lp:
-            ser = q("promo_series", con, brand=brand, segment=seg, market=market)
+            ser = promo_series(brand, seg, market, con)
             _, ev = promo_events(ser, price, index=_season_index(seg, market, ser, seasonal_on))
             if ev.empty:
                 continue
             ev = add_switching(ev, seg)
-            ev = ev[pd.to_datetime(ev.start) > latest - pd.Timedelta(weeks=weeks)]
             frames.append(ev.assign(brand=brand, segment=seg, market=market))
     finally:
         con.close()
     ev = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-    _PORTFOLIO_CACHE.clear()
+    ev.attrs["latest"] = latest
+    if len(_PORTFOLIO_CACHE) > 4:
+        _PORTFOLIO_CACHE.clear()
     _PORTFOLIO_CACHE[key] = ev
     return ev
 

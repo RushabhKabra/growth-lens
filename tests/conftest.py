@@ -4,6 +4,7 @@ import os
 import tempfile
 
 _TMP = tempfile.mkdtemp(prefix="growthlens-test-")
+os.environ["GL_WARM"] = "0"
 os.environ["GL_DATA_DIR"] = _TMP
 os.environ["GL_DB_PATH"] = os.path.join(_TMP, "growth_lens.duckdb")
 os.environ.setdefault("GL_AS_OF", "2026-12-20")

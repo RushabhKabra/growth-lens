@@ -21,6 +21,7 @@ const PAGES: [string, string, RegExp][] = [
   ["/premium", "premium", /Where do we grow/],
   ["/talking-points", "talking-points", /What do I say to each retailer/],
   ["/calendar", "calendar", /When do holidays and weather move sales/],
+  ["/planner", "planner", /What should we promote next year/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -95,7 +96,7 @@ test("what-if funding changes the trade-spend answer", async ({ page }) => {
   await page.goto("/trade-spend");
   const net = page.getByTestId("ts-net");
   await expect(net).toContainText("spend exceeded");
-  await page.getByTestId("a-trade_funded_pct").fill("25");
+  await page.getByTestId("a-trade_funded_pct").fill("15");
   await page.getByRole("button", { name: "Recalculate" }).click();
   await expect(net).not.toContainText("spend exceeded");
   await expect(page.getByText("What-if: not the defaults")).toBeVisible();
@@ -132,4 +133,19 @@ test("promo baseline can be switched to plain for comparison", async ({ page }) 
   await expect(page.getByTestId("promo-scope")).toContainText("Baseline: seasonal");
   await page.getByTestId("seasonal-toggle").uncheck();
   await expect(page.getByTestId("promo-scope")).toContainText("Baseline: plain");
+});
+
+
+test("planner shows a both-sides plan and what each line needs", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/planner");
+  await expect(page.getByTestId("plan-this-year")).toContainText("lost value", { timeout: 60_000 });
+  await expect(page.getByTestId("plan-table")).toContainText("Sourdough");
+  await expect(page.getByTestId("plan-levers")).toContainText("White Loaf");
+});
+
+test("promotions show where the extra units came from and the retailer's side", async ({ page }) => {
+  await page.goto("/promotions");
+  await expect(page.getByTestId("kpi-switching")).toContainText("from our other items", { timeout: 30_000 });
+  await expect(page.getByTestId("kpi-retailer")).toContainText("funding share where both sides gain");
 });

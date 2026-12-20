@@ -5,7 +5,7 @@ export const money = (x?: number | null, digits = 1): string => {
   if (a >= 1e6) return `${sign}$${(a / 1e6).toFixed(digits + 1)}M`;
   if (a >= 1e4) return `${sign}$${(a / 1e3).toFixed(0)}K`;
   if (a >= 1e3) return `${sign}$${(a / 1e3).toFixed(1)}K`;
-  return `${sign}$${a.toLocaleString("en-CA", { maximumFractionDigits: 2 })}`;
+  return `${sign}$${a.toFixed(a >= 100 ? 0 : 2)}`;              // $79.40, $205, never $79.4
 };
 export const pct = (x?: number | null, digits = 1, sign = true): string =>
   x === null || x === undefined || Number.isNaN(x)

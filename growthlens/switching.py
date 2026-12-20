@@ -21,7 +21,7 @@ import pandas as pd
 import statsmodels.api as sm
 
 from . import config, metrics, seasonal
-from .db import connect, q
+from .db import connect, promo_series, q
 
 OUR_BRANDS = ("Maple Hearth", "Hearthstone")
 SIBLING_GROUP = {"Hamburger Buns": "buns", "Hot Dog Buns": "buns",
@@ -38,7 +38,7 @@ def _series() -> pd.DataFrame:
         combos = con.execute("SELECT DISTINCT brand, segment, market FROM v_sales").fetchall()
         frames, idx_cache = [], {}
         for brand, seg, market in combos:
-            s = q("promo_series", con, brand=brand, segment=seg, market=market)
+            s = promo_series(brand, seg, market, con)
             region = market.split(" - ")[-1]
             if (seg, region) not in idx_cache:
                 idx_cache[(seg, region)] = seasonal.index(seg, region, s.week_ending)

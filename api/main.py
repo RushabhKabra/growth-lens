@@ -17,12 +17,15 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from growthlens import analytics, audit, config, mapping, nlq, pipeline, powerbi, report
+from growthlens import analytics, audit, config, mapping, nlq, pipeline, planner, powerbi, report
 
 @asynccontextmanager
 async def lifespan(_app):
     if not config.DB_PATH.exists():   # first start: build the model from the raw files
         pipeline.run()
+    if os.getenv("GL_WARM", "1") == "1":  # fill the model caches in the background (planner: ~15 s cold)
+        import threading
+        threading.Thread(target=lambda: planner.plan(2027), daemon=True).start()
     yield
 
 
@@ -111,6 +114,18 @@ def trade_spend(funded_pct: float | None = None, gross_margin_pct: float | None 
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {k: out[k] for k in ("summary", "pnl", "assumptions", "defaults")}
+
+
+@app.get("/api/plan")
+def promo_plan(year: int = 2027, funded_pct: float | None = None, gross_margin_pct: float | None = None,
+               retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None):
+    """Next year's best promotion events, where both we and the retailer come out ahead."""
+    if not 2027 <= year <= 2035:
+        raise HTTPException(400, "year must be 2027-2035")
+    try:
+        return planner.plan(year, _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/promotions/portfolio")

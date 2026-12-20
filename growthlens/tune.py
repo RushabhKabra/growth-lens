@@ -23,7 +23,7 @@ import pandas as pd
 from scipy import stats
 
 from . import config, metrics, seasonal
-from .db import connect, q
+from .db import connect, promo_series, q
 
 HOLDOUT_WEEKS = 26
 GRID = {"baseline_window_weeks": [4, 6, 8, 10, 13], "baseline_trend": [False, True],
@@ -36,7 +36,7 @@ def _our_series() -> list[dict]:
         combos = con.execute("SELECT DISTINCT brand, segment, market FROM v_sales WHERE is_ours").fetchall()
         out = []
         for brand, seg, market in combos:
-            s = q("promo_series", con, brand=brand, segment=seg, market=market)
+            s = promo_series(brand, seg, market, con)
             out.append({"brand": brand, "segment": seg, "market": market, "region": market.split(" - ")[-1],
                         "weeks": pd.to_datetime(s.week_ending), "units": s.units.astype(float).to_numpy(),
                         "on": s.on_promo.to_numpy(bool),

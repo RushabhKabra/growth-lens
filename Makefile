@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data model dev api web test e2e report powerbi weekly weather calibrate tune
+.PHONY: help setup data model dev api web test e2e report powerbi weekly weather calibrate tune plan
 
 help:
 	@echo "make setup   install Python and Node dependencies (once)"
@@ -15,6 +15,7 @@ help:
 	@echo "make powerbi export the star schema + DAX measures into exports/powerbi/"
 	@echo "make weather fetch real weather history (Open-Meteo, free, no key), then regenerate and rebuild"
 	@echo "make tune    choose model settings on held-out weeks, write config/tuned.json (~1 min)"
+	@echo "make plan    next year's promo plan (both sides gain) into exports/promo_plan_2027.csv"
 	@echo "make calibrate  re-run the M5 calibration (downloads the public M5 data from GitHub, ~50 MB)"
 
 .venv:
@@ -75,3 +76,6 @@ calibrate:
 
 tune: model
 	$(PY) -m growthlens.tune
+
+plan: model
+	$(PY) -m growthlens.planner

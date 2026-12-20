@@ -22,6 +22,7 @@ const GROUPS: { name: string; links: { href: string; label: string }[] }[] = [
       { href: "/sales", label: "How are we selling?" },
       { href: "/pricing", label: "Did the price increase hurt?" },
       { href: "/trade-spend", label: "What is trade spend buying?" },
+      { href: "/planner", label: "What should we promote next year?" },
       { href: "/calendar", label: "When do holidays and weather move sales?" },
       { href: "/talking-points", label: "What do I say to each retailer?" },
       { href: "/panel", label: "Who buys, and who switched?" },

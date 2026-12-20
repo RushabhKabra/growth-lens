@@ -28,6 +28,7 @@ WARM_NORMAL_C = config.SEASONAL["warm_normal_c"]          # default; a fitted mo
 MIN_OCCURRENCES = 3            # holiday groups seen fewer times (region x year) fall back to the M5 prior
 
 _CACHE: dict = {}
+_INDEX: dict = {}
 
 _SQL = """
 WITH s AS (
@@ -146,7 +147,12 @@ def season_curve(model: dict, week_endings) -> np.ndarray:
 def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | None = None,
           model: dict | None = None) -> np.ndarray:
     """Season x holidays x weather multiplier for each week, for one segment in one region."""
+    cacheable = weather_df is None and model is None
     m = model or fit(segment)
+    we_key = tuple(pd.to_datetime(pd.Series(week_endings)).astype("int64"))
+    key = (segment, region, we_key, m["k"], m["warm_c"], config.DB_PATH.stat().st_mtime)
+    if cacheable and key in _INDEX:
+        return _INDEX[key].copy()
     we = pd.to_datetime(pd.Series(week_endings)).reset_index(drop=True)
     idx = season_curve(m, we)
     G = calendar.week_groups(region, we)
@@ -163,7 +169,9 @@ def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | No
     warm = (w.temp_normal_c.fillna(0) >= m["warm_c"]).values
     per = np.log1p(m["weather_per_degree"]["effect"])
     idx = idx * np.where(warm, np.exp(per * w.temp_anomaly_c.fillna(0).values), 1.0)
-    return idx
+    if cacheable:
+        _INDEX[key] = idx
+    return idx.copy()
 
 
 def drivers_index(model: dict, base_price, acv) -> np.ndarray:
