@@ -21,23 +21,27 @@ The setting is real, according to Canadian reporting from 2026: packaged bread s
 3. **Standard CPG metrics, tested.** Share, %ACV, velocity, baseline, lift, promo ROI and log-log elasticity are each unit-tested against a hand-calculated example.
 4. **Automate the Monday report.** One click or a schedule produces a PDF and an Excel file. Every number comes from code, and an Assumptions & limitations section is always included.
 
-## What the tool found (latest 52 weeks to 2026-12-12)
+## What the tool found (latest 52 weeks to 2026-12-12, like-for-like)
 
-- [Confirmed] **We're losing share in a flat category.** Our sales fell 5.5% while the category moved −0.4%. Dollar share fell 2.0 points to 36.7%.
+- [Confirmed] **We're losing share in a flat category.** Our sales fell 5.7% while the category moved −0.6%. Dollar share fell 2.0 points to 36.7%. Two weeks with no prior-year match were left out of the comparison.
 - [Confirmed] **Private label is taking it.** Pantry Select gained 2.8 points to 16.2% and is the only competitor gaining. In the panel, 47% of Maple Hearth's lost volume went to private label and 24% to Sunfield. Private label household penetration rose from 9% to 12%.
-- [Confirmed] **The price increase cost volume.** Maple Hearth white loaf's regular-price elasticity is −1.31 (95% CI −1.69 to −0.92). After the 7% increase in March our shelf price sits at index 140 against private label. Units fell 11% against a 5.5% drop in dollars.
-- [Confirmed] **Premium is the bright spot.** Hearthstone sourdough grew 11% and ancient grains 12%, while white loaf fell 10% and was the biggest single drag (−2.2 of the −5.5 points).
-- [Confirmed] **Promotions move volume but lose money.** Average lift is about +150% with a −19% dip the week after. Under the stated margin assumptions, none of the 254 events in the last year paid back.
+- [Confirmed] **The price increase cost volume.** Maple Hearth white loaf's regular-price elasticity is −1.31 (95% CI −1.67 to −0.94). After the 7% increase in March our shelf price sits at index 140 against private label. Units fell 11% against a 5.7% drop in dollars.
+- [Confirmed] **Premium is the bright spot.** Hearthstone sourdough grew 11% and ancient grains 12%, while white loaf fell 10% and was the biggest single drag (−2.3 of the −5.7 points).
+- [Confirmed] **Promotions move volume, but they only pay back if the retailer funds most of the discount.** Across 640 events in the last year, the median lift is +142% with a −12% dip over the next two weeks. The median event needed +301% to pay back with us funding half the discount. At the lift it got, it breaks even only if we fund about 25%. The first version of this tool reported "no promo ever pays back"; the metrics review showed that came from the settings, so it now reports break-even values instead.
 - [Confirmed] **There is $404K a year of distribution upside** across the top 25 gaps. The biggest is English Muffins at ValuMax (26% ACV against a 93% target, about $52K a year), then Multigrain at Lakeshore.
 - [Confirmed] **The data had problems, and the tool caught all of them**: missing weeks, a week of POS sent twice, UPCs without check digits, an unknown SKU code, cases keyed as units, a fat-finger quantity, and five weeks when Lakeshore Quebec's POS dropped six stores (POS 43% below its normal ratio to shipments). Without that last flag, Lakeshore Quebec would have looked like it was collapsing.
 
-**So what** [Assumption]: hold price on white loaf rather than following competitors up, move promo money from deep white-bread discounts into Hearthstone listings, and push for the top distribution gaps before negotiating more promo weeks.
+**So what** [Assumption]: hold price on white loaf rather than following competitors up, negotiate promo funding toward a quarter of the discount or move the money into Hearthstone listings, and push for the top distribution gaps before adding promo weeks.
+
+## How it was reviewed
+
+[Confirmed] Three AI council runs reviewed the scope, the metrics and the finished tool (transcripts in `council/`). The metrics review caught the forced promo result above, a year-over-year comparison that counted missing weeks, and a banner-level promo flag; all three are fixed and tested.
 
 ## Limits
 
 - [Assumption] The data is synthetic and cleaner than real data: one calendar, one product master, known truth. Real files have restatements, projection changes and banner remaps.
-- [Assumption] Promo ROI depends on the margin assumption (38% gross margin after a 30% retailer margin) and assumes we fund the whole discount. A trade-funded or shared-funding deal would change the answer.
+- [Assumption] Promo ROI depends on the margin (38% after a 30% retailer margin), the funding share (50%) and a $250 fee per event per market. METRICS.md shows how the answer moves when those change. The baseline has no seasonality, and cannibalization of our other items isn't netted out.
 - [Assumption] The elasticity rests on a single price step per item, so anything else that changed in March could bias it. The confidence interval is shown for that reason.
-- [Assumption] "Who took our share" from sales alone is a proportional split; the panel switching matrix is the stronger evidence.
+- [Assumption] "Who took our share" comes from the panel's switching data, which in this demo was generated separately from the sales data.
 - [Assumption] The opportunity $ assumes new stores sell at the item's typical rate and ignores listing fees and shelf space.
 - [Unknown] The job posting page could not be fetched; the requirements come from its summary.

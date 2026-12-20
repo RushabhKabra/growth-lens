@@ -19,22 +19,32 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | C | Sales performance: $, units, YoY and contribution to change by brand, retailer, region, segment, product | `/sales` |
 | D | Market share: trend, gainers and losers, who took our share | `/share` |
 | E | Pricing: regular price trend, price index vs competitors, elasticity with a 95% confidence interval | `/pricing` |
-| F | Promotions: baseline, incremental, lift, post-promo dip, ROI, promo calendar | `/promotions` |
+| F | Promotions: baseline, incremental, lift, 2-week post-promo dip, ROI, break-even lift and funding share, promo calendar | `/promotions` |
 | G | Consumer panel: penetration, buy rate, trips, brand switching (v2) | `/panel` |
 | H | Growth opportunities: SKU × retailer gaps ranked by $ upside (v2) | `/opportunities` |
 | I | Weekly report: PDF + Excel in one click or on a schedule, with an Assumptions & limitations section | `/reports`, `make report` |
 | J | Ask in plain English: the question becomes read-only SQL, shown and editable (v2) | `/ask` |
 | K | Power BI export: star schema in Parquet/CSV, DAX measures, a connection guide (v2) | `/exports`, `make powerbi` |
 
+## The 5-minute demo
+
+The landing page, **This week's story**, is a five-step path; the full script and ten stakeholder questions are in [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md). `docs/demo/demo-path.webm` is a silent 47-second run-through to fall back on.
+
+1. Why don't the numbers agree? (reconciliation and the methods note)
+2. Who is taking our share?
+3. Which promotions pay back?
+4. The Monday report, as PDF and Excel
+5. A plain-English question, with its SQL shown
+
 ## What it found in the demo data
 
-These are the planted patterns, recovered by the tool (week ending 2026-12-12, latest 52 weeks vs prior 52):
+These are the planted patterns, recovered by the tool (week ending 2026-12-12, latest 52 weeks vs prior 52, like-for-like):
 
-- Our sales fell 5.5% while the category was flat (−0.4%). Our dollar share dropped 2.0 points to 36.7%.
-- Private label gained 2.8 points to 16.2%. Panel switching sends 47% of Maple Hearth's lost volume to it.
-- Maple Hearth white loaf has a regular-price elasticity of −1.31 (95% CI −1.69 to −0.92). The 7% list price increase in March cost volume.
+- Our sales fell 5.7% while the category was flat (−0.6%). Our dollar share dropped 2.0 points to 36.7%.
+- Private label gained 2.8 points to 16.2%. In the panel, 47% of Maple Hearth's lost volume went to it.
+- Maple Hearth white loaf has a regular-price elasticity of −1.31 (95% CI −1.67 to −0.94). The 7% list price increase in March cost volume.
 - Premium lines grew: Hearthstone sourdough +11%, ancient grains +12%.
-- Promotions lift units a lot (about +150% on average) but none of the 254 events in the last year paid back under the stated margin assumptions.
+- Promotions lift units by about 140%, but the median event needed about 300% to pay back with us funding half the discount. At the lift they got, the median event breaks even only if we fund about a quarter of the discount. The answer depends on the funding assumption, so the tool shows break-even values next to ROI.
 - The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $52K a year.
 - Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, and 5 weeks of POS missing 6 stores.
 
@@ -54,7 +64,7 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, API, report (35 tests)
+make test     # pytest: metrics, planted-issue detection, SQL guard, API, report (43 tests)
 make e2e      # Playwright: every screen and the key flows (18 tests), refreshes docs/screenshots
 make report   # this week's PDF + Excel into reports/<week>/
 make powerbi  # star schema + measures.dax into exports/powerbi/
@@ -72,7 +82,15 @@ To schedule the report, see `ops/crontab.example` or `ops/com.growthlens.weeklyr
 - **Model**: `growthlens/mapping.py` maps any file to canonical columns. `growthlens/pipeline.py` stages it into DuckDB and runs the SQL in `sql/` (macros, dimensions, cleaning rules, views). Each cleaning rule leaves a flag column, so nothing changes silently.
 - **Checks**: `growthlens/quality.py` runs the rules, reconciles the three sales sources, logs issues, and writes a methods note to `data/runs/`.
 - **Analysis**: `sql/analytics/*.sql` does the aggregation. `growthlens/metrics.py` holds the formulas and is unit-tested against hand calculations ([METRICS.md](METRICS.md)).
-- **Outputs**: FastAPI (`api/main.py`) serves the Next.js app (`web/`). `report.py`, `powerbi.py` and `nlq.py` produce the report, the export and the plain-English answers.
+- **Outputs**: FastAPI (`api/main.py`) serves the Next.js app (`web/`). Screens with a "Show the SQL" panel load the query from `sql/` through `/api/sql/<name>`. `report.py`, `powerbi.py` and `nlq.py` produce the report, the export and the plain-English answers.
+
+## Reviewed by an AI council
+
+Three llm-council runs (5 independent advisors, anonymous peer review, a chairman) shaped this version. Each full transcript is in `council/`, and DECISIONS.md records what was accepted, what was rejected and why.
+
+- **01, what to build:** keep the web app; cut the demo to one storyline; show the SQL.
+- **02, metrics:** the old promo ROI could never come out positive with its settings; it now reports break-even values, and promos are measured per market on a real calendar.
+- **03, stakeholder review:** see `council/03-stakeholder-review.md` and REPORT.md.
 
 ## Screens
 
@@ -85,8 +103,8 @@ To schedule the report, see `ops/crontab.example` or `ops/com.growthlens.weeklyr
 ## Limits
 
 - [Assumption] Synthetic data is cleaner than real data in ways that matter: one calendar, one product master, known truth.
-- [Assumption] Promo ROI and opportunity $ depend on margin and target assumptions in `growthlens/config.py`. They're printed wherever they're used.
+- [Assumption] Promo ROI and opportunity $ depend on margin, funding and target assumptions in `growthlens/config.py`. They're printed wherever they're used, and METRICS.md has a sensitivity table for ROI.
 - [Unknown] The Indeed posting could not be fetched; the requirements come from its summary.
 - Not deployed. `render.yaml` is ready for Render's free plan.
 
-More: [DECISIONS.md](DECISIONS.md), [REPORT.md](REPORT.md), [docs/INTERVIEW_WALKTHROUGH.md](docs/INTERVIEW_WALKTHROUGH.md), [docs/POWERBI_GUIDE.md](docs/POWERBI_GUIDE.md).
+More: [DECISIONS.md](DECISIONS.md), [METRICS.md](METRICS.md), [REPORT.md](REPORT.md), [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md), [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md), [docs/POWERBI_GUIDE.md](docs/POWERBI_GUIDE.md).
