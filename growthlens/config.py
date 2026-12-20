@@ -45,6 +45,18 @@ ASSUMPTIONS = {
     "listing_fee_per_item_market": 2000.0,  # one-time fee to list one item in one banner-region (C$)
 }
 
+# Model settings chosen by `make tune` (growthlens/tune.py) on held-out weeks, when that has run.
+# The values above and below are the defaults it starts from.
+SEASONAL = {"fourier_k": 3, "warm_normal_c": 12.0}
+ASSUMPTIONS["baseline_trend"] = False
+TUNED_PATH = ROOT / "config" / "tuned.json"
+if TUNED_PATH.exists():
+    import json as _json
+    _t = _json.loads(TUNED_PATH.read_text())["chosen"]
+    for _k in ("baseline_window_weeks", "post_promo_weeks", "baseline_trend"):
+        ASSUMPTIONS[_k] = _t[_k]
+    SEASONAL.update({k: _t[k] for k in SEASONAL})
+
 # When each feed is due: the period it covers (days) and how many days after the period ends
 # the file normally arrives. Assumptions about vendor schedules, used by the freshness panel.
 FEED_SCHEDULE = {

@@ -24,8 +24,7 @@ import statsmodels.api as sm
 from . import calendar, config
 from .db import connect
 
-K = 3
-WARM_NORMAL_C = 12.0
+WARM_NORMAL_C = config.SEASONAL["warm_normal_c"]          # default; a fitted model carries its own
 MIN_OCCURRENCES = 3            # holiday groups seen fewer times (region x year) fall back to the M5 prior
 
 _CACHE: dict = {}
@@ -44,21 +43,21 @@ FROM s LEFT JOIN v_region_week r USING (region, week_ending)
 """
 
 
-def _fourier(week_ending: pd.Series) -> pd.DataFrame:
+def _fourier(week_ending: pd.Series, k_max: int) -> pd.DataFrame:
     doy = pd.to_datetime(week_ending).dt.dayofyear.values - 3          # middle of the week
     return pd.DataFrame({f"{f}{k}": fn(2 * np.pi * k * doy / 365.25)
-                         for k in range(1, K + 1) for f, fn in (("sin", np.sin), ("cos", np.cos))})
+                         for k in range(1, k_max + 1) for f, fn in (("sin", np.sin), ("cos", np.cos))})
 
 
 def _groups(v) -> list:
     return list(v) if isinstance(v, (list, tuple, np.ndarray)) else []
 
 
-def _design(d: pd.DataFrame, groups: list[str]) -> pd.DataFrame:
-    X = _fourier(d.week_ending)
+def _design(d: pd.DataFrame, groups: list[str], k: int, warm_c: float) -> pd.DataFrame:
+    X = _fourier(d.week_ending, k)
     for g in groups:
         X[f"h_{g}"] = d.holiday_groups.map(lambda v, g=g: float(g in _groups(v))).values
-    warm = (d.temp_normal_c.fillna(0) >= WARM_NORMAL_C).astype(float).values
+    warm = (d.temp_normal_c.fillna(0) >= warm_c).astype(float).values
     X["warm_temp_anomaly"] = warm * d.temp_anomaly_c.fillna(0).values
     X["log_price"] = np.log(d.base_price.astype(float).values)
     X["log_acv"] = np.log(d.acv.astype(float).clip(lower=1).values)
@@ -77,8 +76,11 @@ def _within(df: pd.DataFrame, cols: list[str], series: pd.Series, t: np.ndarray)
     return out
 
 
-def fit(segment: str) -> dict:
-    key = (segment, config.DB_PATH.stat().st_mtime)
+def fit(segment: str, k: int | None = None, warm_c: float | None = None, cutoff=None) -> dict:
+    """`cutoff` (a week-ending date) fits on earlier weeks only, for out-of-sample tests."""
+    k = k or config.SEASONAL["fourier_k"]
+    warm_c = config.SEASONAL["warm_normal_c"] if warm_c is None else warm_c
+    key = (segment, k, warm_c, str(cutoff), config.DB_PATH.stat().st_mtime)
     if key in _CACHE:
         return _CACHE[key]
     con = connect(read_only=True)
@@ -86,13 +88,16 @@ def fit(segment: str) -> dict:
         d = con.execute(_SQL, [segment]).df()
     finally:
         con.close()
-    d = d[(~d.on_promo) & (~d.post_promo.fillna(False).astype(bool)) & (d.units > 0)].reset_index(drop=True)
+    d = d[(~d.on_promo) & (~d.post_promo.fillna(False).astype(bool)) & (d.units > 0)]
+    if cutoff is not None:
+        d = d[pd.to_datetime(d.week_ending) < pd.Timestamp(cutoff)]
+    d = d.reset_index(drop=True)
     counts = {}
     for v, reg, wk in zip(d.holiday_groups, d.region, d.week_ending):
         for g in _groups(v):
             counts.setdefault(g, set()).add((reg, wk))
     groups = sorted(g for g, s in counts.items() if len(s) >= MIN_OCCURRENCES)
-    X = _design(d, groups)
+    X = _design(d, groups, k, warm_c)
     X["y"] = np.log(d.units.astype(float).values)
     series = d.upc + "|" + d.market
     t = (pd.to_datetime(d.week_ending) - pd.Timestamp("2025-01-01")).dt.days.values / 365.25
@@ -116,12 +121,12 @@ def fit(segment: str) -> dict:
                            "source": "M5 prior (too few weeks in our data)", "m5_prior": prior["multiplier"]}
     wb, wse = res.params.get("warm_temp_anomaly", 0.0), res.bse.get("warm_temp_anomaly", 0.0)
     out = {
-        "segment": segment, "n_weeks": int(res.nobs), "r2_within": float(res.rsquared),
+        "segment": segment, "k": k, "warm_c": warm_c, "n_weeks": int(res.nobs), "r2_within": float(res.rsquared),
         "fourier": {c: float(res.params[c]) for c in W.columns if c[:3] in ("sin", "cos")},
         "holidays": holidays,
         "weather_per_degree": {"effect": float(np.exp(wb) - 1), "low": float(np.exp(wb - 1.96 * wse) - 1),
                                "high": float(np.exp(wb + 1.96 * wse) - 1),
-                               "note": f"per °C above normal, weeks with a normal of {WARM_NORMAL_C:.0f} °C or more"},
+                               "note": f"per °C above normal, weeks with a normal of {warm_c:.0f} °C or more"},
         "price_elasticity": float(res.params.get("log_price", np.nan)),
         "acv_elasticity": float(res.params.get("log_acv", 0.0)),
         "other_promo_effect": float(np.exp(res.params.get("other_promos", 0.0)) - 1),
@@ -132,15 +137,16 @@ def fit(segment: str) -> dict:
 
 def season_curve(model: dict, week_endings) -> np.ndarray:
     """Yearly season only, scaled to average 1 over a year."""
-    F = _fourier(pd.Series(pd.to_datetime(week_endings)))
-    beta = np.array([model["fourier"][c] for c in F.columns])
-    year = _fourier(pd.Series(pd.date_range("2025-01-04", periods=52, freq="W-SAT")))
+    F = _fourier(pd.Series(pd.to_datetime(week_endings)), model["k"])
+    beta = np.array([model["fourier"].get(c, 0.0) for c in F.columns])
+    year = _fourier(pd.Series(pd.date_range("2025-01-04", periods=52, freq="W-SAT")), model["k"])
     return np.exp(F.to_numpy() @ beta) / np.exp(year.to_numpy() @ beta).mean()
 
 
-def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | None = None) -> np.ndarray:
+def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | None = None,
+          model: dict | None = None) -> np.ndarray:
     """Season x holidays x weather multiplier for each week, for one segment in one region."""
-    m = fit(segment)
+    m = model or fit(segment)
     we = pd.to_datetime(pd.Series(week_endings)).reset_index(drop=True)
     idx = season_curve(m, we)
     G = calendar.week_groups(region, we)
@@ -154,7 +160,7 @@ def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | No
         finally:
             con.close()
     w = weather_df[weather_df.region == region].set_index("week_ending").reindex(we)
-    warm = (w.temp_normal_c.fillna(0) >= WARM_NORMAL_C).values
+    warm = (w.temp_normal_c.fillna(0) >= m["warm_c"]).values
     per = np.log1p(m["weather_per_degree"]["effect"])
     idx = idx * np.where(warm, np.exp(per * w.temp_anomaly_c.fillna(0).values), 1.0)
     return idx

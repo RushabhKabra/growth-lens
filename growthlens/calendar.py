@@ -95,6 +95,11 @@ def prior_for(group: str) -> dict:
 
 def holidays_table(first_year: int = 2024, last_year: int = 2035) -> pd.DataFrame:
     """One row per region x holiday: date, name, group, shopping week and the M5 prior."""
+    return _holidays_table(first_year, last_year).copy()
+
+
+@lru_cache(maxsize=4)
+def _holidays_table(first_year: int, last_year: int) -> pd.DataFrame:
     import holidays as hol
     rows = []
     years = list(range(first_year, last_year + 1))

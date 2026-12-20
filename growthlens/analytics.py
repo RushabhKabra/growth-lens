@@ -221,7 +221,7 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None,
         exclude = exclude | s.sibling_promo.astype(bool)
     s["season_index"] = np.asarray(index, float) if index is not None else 1.0
     s["baseline"] = metrics.baseline(s.units, s.on_promo, A["baseline_window_weeks"], post_weeks, exclude,
-                                     index=index)
+                                     index=index, trend=A["baseline_trend"])
     s["incremental"] = np.where(s.on_promo, metrics.incremental(s.units, s.baseline), 0.0)
     # how noisy is this series around its baseline in clean weeks? (gives each lift an error bar)
     clean = (~s.on_promo.astype(bool)) & s.units.notna() & s.baseline.notna() & (s.units > 0)
@@ -624,12 +624,13 @@ def weather_view(weeks: int = 13) -> dict:
         wx = con.execute("SELECT * FROM fact_weather").df()
     finally:
         con.close()
-    buns = seasonal.fit("Hamburger Buns")["weather_per_degree"]
+    bm = seasonal.fit("Hamburger Buns")
+    buns = bm["weather_per_degree"]
     source = wx.source.iloc[0] if len(wx) else "none"
     wx["week_ending"] = pd.to_datetime(wx.week_ending)
     recent = wx[(wx.week_ending <= pd.Timestamp(latest)) &
                 (wx.week_ending > pd.Timestamp(latest) - pd.Timedelta(weeks=weeks))].copy()
-    warm = recent.temp_normal_c >= seasonal.WARM_NORMAL_C
+    warm = recent.temp_normal_c >= bm["warm_c"]
     recent["buns_effect"] = np.where(warm, (1 + buns["effect"]) ** recent.temp_anomaly_c - 1, 0.0)
     out = {"source": source, "synthetic": source.startswith("SYNTHETIC"), "latest_week": str(latest),
            "buns_per_degree": buns, "recent": _records(recent.sort_values(["region", "week_ending"])
@@ -648,7 +649,7 @@ def weather_view(weeks: int = 13) -> dict:
         normal = wx.assign(woy=wx.week_ending.dt.isocalendar().week.astype(int)).groupby(["region", "woy"]).temp_normal_c.mean()
         fw["temp_normal_c"] = [normal.get((r, int(w.isocalendar().week)), np.nan) for r, w in zip(fw.region, fw.week_ending)]
         fw["temp_anomaly_c"] = fw.temp_c - fw.temp_normal_c
-        warm = fw.temp_normal_c >= seasonal.WARM_NORMAL_C
+        warm = fw.temp_normal_c >= bm["warm_c"]
         fw["buns_effect"] = np.where(warm, (1 + buns["effect"]) ** fw.temp_anomaly_c - 1, 0.0)
         out["forecast"] = {"available": True, "source": f["source"], "weeks": _records(fw)}
     else:

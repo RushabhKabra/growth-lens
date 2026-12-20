@@ -47,7 +47,7 @@ def _series() -> pd.DataFrame:
             s["baseline"] = metrics.baseline(s.units, s.on_promo, config.ASSUMPTIONS["baseline_window_weeks"],
                                              config.ASSUMPTIONS["post_promo_weeks"],
                                              s.competitor_promo.astype(bool) | s.sibling_promo.astype(bool),
-                                             index=ix)
+                                             index=ix, trend=config.ASSUMPTIONS["baseline_trend"])
             s["post"] = metrics.post_promo_mask(s.on_promo.to_numpy(bool), config.ASSUMPTIONS["post_promo_weeks"])
             frames.append(s.assign(brand=brand, segment=seg, market=market))
     finally:
