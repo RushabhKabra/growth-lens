@@ -10,7 +10,7 @@ Every call made without asking, with the reason. Labels: **[Confirmed]**, **[Ass
 | Charts, tables, drill-down | Natural | Cramped popup | CLI: none; desktop: heavy |
 | Works next to retailer portals | Separate tab | Could overlay portals | No |
 | Scheduled reports | Server job | Not really | Cron, fine |
-| Demo in an interview | Share a URL | Install first | Screen share |
+| Show it to the team | Share a URL | Install first | Screen share |
 
 Justification (5 lines):
 1. The analyst's output is read by sales and finance people who won't install anything; a link works for them.
@@ -31,7 +31,7 @@ Justification (5 lines):
 **What I chose and why:**
 - [Confirmed] Kept the web app and stack. Every advisor agreed, and it is already built and tested.
 - [Confirmed] Rebuilt the landing page as "This week's story": five numbered steps, numbers pulled live from the API, opening on the reconciliation flag. The nav now has a "Demo path" group and an "Also built" group, and every screen is named after the question it answers.
-- [Confirmed] Added "Show the SQL" panels on the reconciliation, share, promotions, sales and pricing screens, answering the blind spot that the candidate's own SQL and Python were never on screen.
+- [Confirmed] Added "Show the SQL" panels on the reconciliation, share, promotions, sales and pricing screens, answering the blind spot that the analyst's own SQL and Python were never on screen.
 - [Confirmed] MVP split changed: J (plain-English SQL) moved into the MVP; E (pricing) moved to v2. See REQUIREMENTS.md.
 - [Assumption] Kept the opportunity finder out of the demo for the reviewers' reason. It stays built as a Q&A answer.
 - [Assumption] Answered the "you planted the problems" attack by saying so on the landing page and pointing to the list in growthlens/generate.py.
@@ -103,14 +103,14 @@ Design and plan: `docs/superpowers/specs/2026-12-20-cannibalization-retailer-opt
 3. **Baseline also allows for regular price and distribution.** A trailing median lagged the price increase and distribution drift on Maple Hearth items by about 2–3%. The baseline now divides out the fitted price and %ACV effects too. A log-linear trend term helped some checks and hurt others, so it became a setting for `make tune`, which turned it off.
 4. **The retailer's P&L uses the same assumptions as ours.** Margin on the category's extra units at their own shelf prices, less their share of the discount. The useful result is the funding range where both sides gain. Because funding only moves money between us, that range exists exactly when the promotion creates value overall.
 5. **Tuning by held-out weeks, not by truth.** Real data has no truth, so `make tune` scores settings on how well they predict the last 26 ordinary weeks, with every fit made on earlier weeks only. The truth check on the demo data is reported beside it, not used to choose. The tuner found the planted one-week dip on its own.
-6. **The planner enumerates, it doesn't learn.** About 50 weeks × 5 depths × 3 lengths per item-market is small enough to try every option, so no optimisation library. A gradient-boosted forecaster was rejected: two years of weekly data is too little, and it would be harder to explain in an interview.
+6. **The planner enumerates, it doesn't learn.** About 50 weeks × 5 depths × 3 lengths per item-market is small enough to try every option, so no optimisation library. A gradient-boosted forecaster was rejected: two years of weekly data is too little, and it would be harder to explain to the people who act on the plan.
 7. **The finding changed the story.** Under the stated assumptions none of this year's 640 promotions paid back for us and 639 lost value for both sides together. I checked this by hand: on mainstream lines a fifth of the lift is our own sales and the dip takes another fifth, so the extra margin can't cover the discount. The plan for 2027 is a few premium events; mainstream lines would need a much lower event fee or a different mechanic.
 
 ## 2. Stack
 
 Kept the default stack: DuckDB (SQL in /sql), Python (pandas, statsmodels), FastAPI, Next.js + TypeScript + Recharts, pytest + Playwright, `make dev`. No change needed.
 
-- [Assumption] **pandas, not polars.** The data is ~120K rows, so speed doesn't matter, and pandas is what most interviewers know. DuckDB does the heavy aggregation anyway.
+- [Assumption] **pandas, not polars.** The data is ~120K rows, so speed doesn't matter, and pandas is what most analysts know. DuckDB does the heavy aggregation anyway.
 - [Assumption] **Recharts** for charts: small, React-native, enough for line, bar and composed charts.
 - [Assumption] **Plain CSS with tokens, no Tailwind.** Fewer dependencies and one file (`web/app/globals.css`) to explain.
 - [Assumption] **Next.js rewrites `/api/*` to FastAPI** so the browser talks to one origin: no CORS setup, and one URL to share.
@@ -175,4 +175,4 @@ All 17 SKILL.md files in ~/.agents/skills were read (humanizer-zh too, which app
 ## 7. Deploy
 
 - [Assumption] `render.yaml` targets Render's free plan (two web services). **Not deployed.** Deploying needs your go-ahead.
-- [Unknown] Free-tier cold starts (~30–60 s) would make a live demo slow. Running locally is the safer interview demo.
+- [Unknown] Free-tier cold starts (~30–60 s) would make a live demo slow. Running locally is the safer way to show it.

@@ -66,4 +66,4 @@ Council 3's ranked items 1–5 are built (DECISIONS.md §1d), so are the seasona
 3. Deploy to the free host only with `GL_API_KEY` and `GL_BASIC_AUTH` set (needs your go-ahead).
 4. Run `make weather` on your Mac so the weather figures are real, then rehearse the calendar page.
 5. Next build: fit the switching and multi-week lift on real promotions, once a dataset with promo flags is in hand.
-6. Pitch line for the interview: the planner shows that most of this year's promotions cost both sides money, and names the few that would pay for both.
+6. Headline for the team: the planner shows that most of this year's promotions cost both sides money, and names the few that would pay for both.

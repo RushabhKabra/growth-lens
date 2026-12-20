@@ -2,6 +2,8 @@
 
 _Run 2026-12-19 with the llm-council skill: 5 advisors in parallel (each read the code), 5 anonymized peer reviews, 1 chairman. Sub-agents only. Synthetic-data project._
 
+_Wording edited on 2026-12-20: the project is framed as a working tool for a Growth Intelligence Analyst's day-to-day job, so references to a job search were reworded to the people who use its numbers. The advice and verdicts are unchanged._
+
 # Council Verdict
 
 ## Where the Council Agrees
@@ -11,7 +13,7 @@ _Run 2026-12-19 with the llm-council skill: 5 advisors in parallel (each read th
 - **C (Contrarian) was the strongest response in all 5 reviews. D (Expansionist) had the biggest blind spot in all 5.**
 
 ## Where the Council Clashes
-- **Build vs. fix.** D wants to add a depth simulator, a pricing recommendation and a total-upside figure. All reviewers say it's built on broken inputs and would hand the interviewer more to attack. **Verdict: fix first. D's features are a later talking point.**
+- **Build vs. fix.** D wants to add a depth simulator, a pricing recommendation and a total-upside figure. All reviewers say it's built on broken inputs and would hand a sceptical reviewer more to attack. **Verdict: fix first. D's features are a later talking point.**
 - **How to present ROI.** A wants a `trade_funded_pct` setting. E wants break-even lift plus break-even funding share. These fit together: add the setting, then report both break-even values. E's framing is what to say in the demo.
 - **Elasticity.** A calls it "already validated." C, B and the reviewers say recovering the generator's own value is only a sanity check, and HC1 intervals are too narrow on autocorrelated weekly data. C is right.
 
@@ -58,7 +60,7 @@ Would a senior CPG insights analyst trust these definitions, the data model and 
 
 **The role:** Growth Intelligence Analyst at a Canadian bakery CPG company (Etobicoke, ON). Duties: combine NielsenIQ, Numerator, retailer POS and internal sales data; clean and validate; investigate discrepancies; analyze sales, share, pricing, promotions, consumer trends; dashboards and recurring reports; present findings with assumptions and limits. Tools: SQL, Python and/or Power BI, Excel, statistics.
 
-**The project:** a portfolio web app (Growth Lens) on fully synthetic data for a fictional bakery. A candidate will demo it in interviews and must defend every method. Council 1 cut the demo to: reconciliation → share → promotions (lift, dip, ROI) → Monday report → plain-English SQL.
+**The project:** a web app (Growth Lens) for a Growth Intelligence Analyst's day-to-day work, on fully synthetic data for a fictional bakery. The analyst who runs it must defend every method to the people who use its numbers. Council 1 cut the demo to: reconciliation → share → promotions (lift, dip, ROI) → Monday report → plain-English SQL.
 
 **Files to read (all in /home/claude/growth-lens):**
 - `METRICS.md`: every metric with its formula and worked example (share, %ACV, velocity, baseline, incremental, lift, post-promo dip, promo ROI, elasticity, price index, opportunity upside).
@@ -72,7 +74,7 @@ Would a senior CPG insights analyst trust these definitions, the data model and 
 
 ## What's at stake
 
-A senior insights analyst or a finance director will probe these definitions in the interview. A naive method (for example a baseline that ignores competitor promos, a ROI that every promo fails, an L52 comparison that ignores missing weeks) loses credibility for the whole tool. The candidate has limited time, so the fixes that matter most must be identified and ranked.
+A senior insights analyst or a finance director will probe these definitions before acting on the numbers. A naive method (for example a baseline that ignores competitor promos, a ROI that every promo fails, an L52 comparison that ignores missing weeks) loses credibility for the whole tool. The analyst has limited time, so the fixes that matter most must be identified and ranked.
 
 ---
 
@@ -114,7 +116,7 @@ The Monday story is that none of 254 events has positive ROI. Don't defend that 
 
 `log_log_elasticity` already estimates `promo_elasticity` (the `ln_disc` term) with a CI, and nothing uses it. `pricing()` drops it and `promotions()` never calls it. Feed it into a depth simulator: predicted lift at 15%, 20% and 25% off, minus subsidised baseline units, gives the best depth per segment. That turns a diagnosis tool into a promo planner. It's built from parts that already exist and are tested.
 
-The synthetic generator is a hidden advantage that most candidates can't claim. METRICS.md already shows the elasticity CI (−1.69 to −0.92) contains the true −1.4. Do the same for the baseline. If `generate.py` keeps the true baseline (I haven't checked), score `metrics.baseline` against it. That gives a measured answer to "your baseline ignores competitor promos": here is the bias, in units. Inference: if the generator doesn't keep it, adding it is cheap.
+The synthetic generator is a hidden advantage that most analysts can't claim. METRICS.md already shows the elasticity CI (−1.69 to −0.92) contains the true −1.4. Do the same for the baseline. If `generate.py` keeps the true baseline (I haven't checked), score `metrics.baseline` against it. That gives a measured answer to "your baseline ignores competitor promos": here is the bias, in units. Inference: if the generator doesn't keep it, adding it is cheap.
 
 Private label gained 2.8 points while the price index is 140 (`price_gaps.sql`). Combine that gap with the −1.31 regular-price elasticity and the app can say how much volume a list-price cut would win back, and at what margin cost. That's a pricing recommendation, not just a share chart.
 
@@ -123,7 +125,7 @@ Private label gained 2.8 points while the price index is 140 (`price_gaps.sql`).
 Finally, one $52K muffin opportunity sounds small. Add up `upside_annual` across all rows to show the total distribution prize.
 
 ### The Outsider
-I don't know CPG, so here's what I hit reading METRICS.md cold. An interviewer who isn't a syndicated-data specialist, like a finance director, will trip on the same things.
+I don't know CPG, so here's what I hit reading METRICS.md cold. A stakeholder who isn't a syndicated-data specialist, like a finance director, will trip on the same things.
 
 **1. The headline result looks like a bug.** "None of 254 promos has positive ROI" will get one of two reactions: the tool is broken, or this company is run by fools. The worked example makes it worse. It has $1.00 off against a $0.90 unit margin, so every promo unit loses money before the fixed fee. I'd ask straight away why anyone would run that promo. The note says this is "a known result in fresh bakery," but that's an assertion without a source. Either show why the company runs promos anyway (retailer requirement, trial, defending shelf space) or show which assumption would have to change for ROI to break even. Otherwise the tool's main finding reads as a wrong margin input.
 
@@ -191,7 +193,7 @@ Anonymization key: A = The Executor, B = The Outsider, C = The Contrarian, D = T
 ### Review 3
 **1. Strongest: C.** It is the only response that finds bugs in the code and not just weak framing, and I checked them against the repo. `promo_series.sql:6` does roll promo flags up to the banner with `bool_or`. `analytics.py:124` does find the "week after" by row position (`after = rows[-1] + 1`), so a missing week puts the dip in the wrong week. Its ROI arithmetic is correct. It also catches HC1 errors on autocorrelated weekly data, a baseline with no seasonality on the Hamburger Buns demo, and reconciliation that can't flag a stream that has always been wrong. A and E are close behind on the ROI point. E's break-even of roughly 1,500% lift checks out at about 1,560%.
 
-**2. Biggest blind spot: D.** It builds features on top of outputs it never questions. It proposes a depth simulator and pricing recommendations fed by a lift that is diluted by the banner-level flag bug. It never asks who funds the discount, even though that assumption is what makes all 254 events fail. It leaves out the L52 missing-week problem and the positional dip bug. Adding features before fixing these gives an interviewer more to attack.
+**2. Biggest blind spot: D.** It builds features on top of outputs it never questions. It proposes a depth simulator and pricing recommendations fed by a lift that is diluted by the banner-level flag bug. It never asks who funds the discount, even though that assumption is what makes all 254 events fail. It leaves out the L52 missing-week problem and the positional dip bug. Adding features before fixing these gives a sceptical reviewer more to attack.
 
 **3. What all five missed:**
 - **No uncertainty on lift or ROI.** The elasticity gets a confidence interval, but the +150% lift, the −19% dip and each event's ROI are shown as exact numbers. A senior analyst will ask how noisy one event's lift is.

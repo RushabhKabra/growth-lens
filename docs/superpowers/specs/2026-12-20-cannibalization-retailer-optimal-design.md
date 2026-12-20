@@ -6,7 +6,7 @@ _Date: 2026-12-20. Approved by Rushabh in chat ("Yeah go ahead") on the outline 
 
 Two gaps are still open after 0.8: lift doesn't net out sales taken from our own other items, and promotions are judged only from our side. Rushabh also wants the app "trained to give the most optimal result", read as both: the most accurate numbers, then the best decisions built on them [Decided: option (c)]. Afterwards, the ponytail skill simplifies the code without changing behaviour [Decided].
 
-Who it's for: the interview demo and the Growth Intelligence Analyst's real job, where a promo is only "good" if it earns margin for us after cannibalization and the retailer agrees to run it.
+Who it's for: the Growth Intelligence Analyst's day-to-day job, where a promo is only "good" if it earns margin for us after cannibalization and the retailer agrees to run it.
 
 ## Goals
 
@@ -48,7 +48,7 @@ Who it's for: the interview demo and the Growth Intelligence Analyst's real job,
 **"Most optimal"**
 - A. Tune settings by out-of-sample error on ordinary weeks (works on real data). **Picked, first.**
 - B. Planner that enumerates weeks × depths × funding and picks the best win-win slots. **Picked, second**, built on A.
-- C. A machine-learning forecaster (gradient boosting). Rejected: less explainable in an interview, and two years of weekly data is too little to beat a well-specified model. [My call]
+- C. A machine-learning forecaster (gradient boosting). Rejected: harder to explain to the people who act on it, and two years of weekly data is too little to beat a well-specified model. [My call]
 
 ## The design
 

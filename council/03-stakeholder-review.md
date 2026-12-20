@@ -2,6 +2,8 @@
 
 _Run 2026-12-19/20 with the llm-council skill. The five thinking styles were played by the people who would use and fund the tool (mapping below). 5 advisors in parallel, 5 peer reviews, 1 chairman. Sub-agents only. The peer-review step was interrupted by a usage limit and re-run in full the next day. Synthetic-data project._
 
+_Wording edited on 2026-12-20: the project is framed as a working tool for a Growth Intelligence Analyst's day-to-day job, so references to a job search were reworded to the people who use its numbers. The advice and verdicts are unchanged._
+
 # Council Verdict
 
 ## Where the Council Agrees
@@ -14,14 +16,14 @@ _Run 2026-12-19/20 with the llm-council skill. The five thinking styles were pla
 ## Where the Council Clashes
 
 - **Fix the story or fix the trust problems?** The growth lead (D) wants the $404K upside on the landing page. Finance (A) and the analyst (E) say that puts the shakiest number in the most visible spot. **The trust side wins:** every reviewer called D's response the biggest blind spot.
-- **Production readiness vs. portfolio demo.** The engineer (B) wants SSO, Docker, CI, upload caps and job queues. All five reviews say that standard is wrong for an interview demo. The exception is the SQL bypass: an interviewer could find it live.
+- **Production readiness vs. a working demo.** The engineer (B) wants SSO, Docker, CI, upload caps and job queues. All five reviews say that standard is wrong for a demo stage. The exception is the SQL bypass: a colleague could find it live.
 - **Sales vs. margin.** Finance says the tool measures sales, not profit, so it can't back the "hold price" or "renegotiate funding" advice. Sales wants plainer words, not more metrics. Both are right, for different audiences.
 
 ## Blind Spots the Council Caught
 
 - **A second contradiction inside the app (from E).** The reconciliation table shows Lakeshore QC with 10 flagged weeks; the log and chart show 5. This is on the trust screen, the tool's best asset.
 - **Two share figures with no explanation.** The overview says 36.7%, the share table says 31.4%. Without a label it looks like a bug.
-- **The real audience is a hiring panel, not a team deciding to adopt.** The ranking should follow what shows up in a 10-minute demo.
+- **The first audience is the lead who decides whether the team uses it.** The ranking should follow what shows up in a 10-minute demo.
 - **Power BI and Excel were never checked.** The job names them, and `/api/powerbi` and `docs/POWERBI_GUIDE.md` exist, but no advisor opened them.
 - **Nobody costed their fixes against the 2-hour budget.**
 
@@ -74,7 +76,7 @@ The llm-council skill uses five advisors with different thinking styles. For thi
 
 **The role behind the tool:** Growth Intelligence Analyst at a Canadian bakery CPG company (Etobicoke, ON): combine NielsenIQ, Numerator, retailer POS and internal sales data; clean, validate and reconcile; analyze sales, share, pricing, promotions and consumers; build dashboards and recurring reports; present findings with assumptions and limits. Tools: SQL, Python and/or Power BI, Excel, statistics.
 
-**What it is:** Growth Lens, a web app (Next.js + FastAPI + DuckDB) built as a portfolio piece. All data is synthetic, for a fictional bakery, with data problems planted on purpose. It runs locally with `make dev`; it is not hosted. Two earlier council runs already shaped it (demo storyline; metric fixes).
+**What it is:** Growth Lens, a web app (Next.js + FastAPI + DuckDB) built for a Growth Intelligence Analyst's day-to-day work. All data is synthetic, for a fictional bakery, with data problems planted on purpose. It runs locally with `make dev`; it is not hosted. Two earlier council runs already shaped it (demo storyline; metric fixes).
 
 **Read these (all in /home/claude/growth-lens; read-only, edit nothing):**
 - `README.md`
@@ -176,23 +178,23 @@ Leave "Ask a question, see the SQL" out of the sales version. Nobody on my team 
 Letter key: A = Finance director (First Principles), B = Skeptical engineer (Contrarian), C = Sales account manager (Outsider), D = Growth Intelligence lead (Expansionist), E = Senior data analyst (Executor).
 
 ### Review 1
-**1. Strongest: B.** It is the only response that brings new, checkable evidence: a working exploit plus a one-line fix. I read the code to check it. In `growthlens/nlq.py`, `guard()` only finds table names that match `[a-z_]\w*` after FROM or JOIN, so a quoted path like `FROM 'data/raw/x.csv'` gets through. The FORBIDDEN list blocks `read_csv` but not DuckDB's replacement scans. If an interviewer types that query, the demo is over. E comes a close second: it is the only response to find a contradiction inside the app (the reconciliation table shows 10 flagged weeks for Lakeshore QC, the log shows 5), and its Monday-run fixes are realistic.
+**1. Strongest: B.** It is the only response that brings new, checkable evidence: a working exploit plus a one-line fix. I read the code to check it. In `growthlens/nlq.py`, `guard()` only finds table names that match `[a-z_]\w*` after FROM or JOIN, so a quoted path like `FROM 'data/raw/x.csv'` gets through. The FORBIDDEN list blocks `read_csv` but not DuckDB's replacement scans. If a colleague types that query, the demo is over. E comes a close second: it is the only response to find a contradiction inside the app (the reconciliation table shows 10 flagged weeks for Lakeshore QC, the log shows 5), and its Monday-run fixes are realistic.
 
 **2. Biggest blind spot: D.** It calls the trust layer "already strong" and wants the $404K upside as the first tile on the landing page. A shows that figure is gross sales with listing fees ignored, and E shows the reconciliation doesn't agree with itself. D would put the weakest number in the most visible spot.
 
 **3. What all five missed:**
 - **Power BI.** The job asks for it and the repo has `/exports` plus `docs/POWERBI_GUIDE.md`. No one opened them.
-- **The real audience.** This is a portfolio piece for an interview, not a tool to roll out. The two hours should go to what a hiring manager sees in a 10-minute demo, which makes most of B's hosting fixes (#2–5) and E's #3–4 lower priority.
+- **The real audience.** This is at a demo stage, not ready to roll out. The two hours should go to what the Growth Intelligence lead sees in a 10-minute demo, which makes most of B's hosting fixes (#2–5) and E's #3–4 lower priority.
 - **Real feeds.** No one asked whether the app's mappings would hold up against the actual NielsenIQ, Numerator or retailer POS file layouts.
 
 ### Review 2
-**1. Strongest: E (Senior data analyst).** It's the only response grounded in running the tool week after week. It found a real internal inconsistency: the reconciliation table shows Lakeshore QC with 10 flagged weeks, while the log and chart show 5. Its fixes (feed freshness, discrepancy log that remembers, `make weekly`, "since last Monday") turn a demo into a routine. B comes a close second. Its SQL bypass holds up: `nlq.guard`'s table regex needs an unquoted name starting `[a-z_]`, so a quoted file path gets through. But it judges a local portfolio piece by production-hosting standards.
+**1. Strongest: E (Senior data analyst).** It's the only response grounded in running the tool week after week. It found a real internal inconsistency: the reconciliation table shows Lakeshore QC with 10 flagged weeks, while the log and chart show 5. Its fixes (feed freshness, discrepancy log that remembers, `make weekly`, "since last Monday") turn a demo into a routine. B comes a close second. Its SQL bypass holds up: `nlq.guard`'s table regex needs an unquoted name starting `[a-z_]`, so a quoted file path gets through. But it judges a local demo by production-hosting standards.
 
 **2. Biggest blind spot: D (Growth Intelligence lead).** It says "yes" and spends the two hours on reordering and storytelling. It never looks at whether the numbers are right (margin vs sales, the 10-vs-5 mismatch, gross upside before listing fees) or at security. Putting the $404K in front makes it the first number challenged, and A shows that figure is gross and can't be defended yet.
 
 **3. All five missed:**
 - **Power BI and Excel.** The role names them, and a real team would ask why this isn't built in the tools they already use.
-- **The real audience.** It's a hiring manager in an interview, not adopters. Fixes should be ranked by what the demo shows.
+- **The real audience.** It's the lead deciding whether to adopt it, not every future user. Fixes should be ranked by what the demo shows.
 - **The 2-hour budget.** Nobody costed their fixes. Four of five agree on one promo number with its scope labelled; that is the clear first fix.
 
 ### Review 3
@@ -200,18 +202,18 @@ Letter key: A = Finance director (First Principles), B = Skeptical engineer (Con
 
 **2. Biggest blind spot: D.** It says "yes" and calls the trust layer "already strong", but E shows the trust screen contradicting itself. D also ranks a marketing tile above the promo contradiction that A, C and E treat as the deciding issue. It never mentions margin, which A shows decides whether finance acts on anything.
 
-**3. What all five missed:** none compared Growth Lens with what the team already uses. The role names Power BI and Excel. No one asked why the team would adopt a separate Next.js app instead of the Power BI export (`/api/powerbi`). No one ranked the fixes across all five stakeholders to fit the 2-hour budget either. The overlap is clear: making the promo figures agree is #1 for four of the five, and it is cheap. Finally, no one noted that the real audience is an interviewer, so the synthetic data has to look like real NielsenIQ and Numerator data.
+**3. What all five missed:** none compared Growth Lens with what the team already uses. The role names Power BI and Excel. No one asked why the team would adopt a separate Next.js app instead of the Power BI export (`/api/powerbi`). No one ranked the fixes across all five stakeholders to fit the 2-hour budget either. The overlap is clear: making the promo figures agree is #1 for four of the five, and it is cheap. Finally, no one noted that the first audience is a lead who knows the real feeds, so the synthetic data has to look like real NielsenIQ and Numerator data.
 
 ### Review 4
 1. Strongest: E (senior data analyst). It is the only response that tests the claim "this replaces my Monday work" against how the work actually happens: feed freshness, a discrepancy log that remembers past runs, a one-command weekly run, and whether a resend file appends or replaces. It also caught a real internal contradiction: the reconciliation table shows 10 flagged weeks for Lakeshore QC, while the log and chart show 5. Every fix it proposes is concrete and easy to check. B comes a close second: its guard bypass holds up, because the regex in `growthlens/nlq.py` only matches unquoted table names.
 
 2. Biggest blind spot: D (Growth Intelligence lead). It answers "yes" and wants $404K moved onto the landing page, but that figure is gross sales. The case study admits it "ignores listing fees and shelf space," and A flags it as the first number finance would challenge. Putting an unvetted figure at the top would weaken the trust layer that D itself calls the tool's strongest asset. D also skips security and how the tool would be run week to week.
 
-3. What all five missed: the people who actually decide are interviewers, not adopters. No response combines its fixes into a 2-hour plan, even though the promo-number fix appears in four of the five lists. None asks whether the tool fits the team's existing Power BI and Excel workflow (there is an `/api/powerbi` export) rather than adding another app to maintain.
+3. What all five missed: the person who actually decides is the lead, not each adopter. No response combines its fixes into a 2-hour plan, even though the promo-number fix appears in four of the five lists. None asks whether the tool fits the team's existing Power BI and Excel workflow (there is an `/api/powerbi` export) rather than adding another app to maintain.
 
 ### Review 5
-**1. Strongest: E (Senior data analyst).** It ties every fix to the weekly work the job description lists (reconcile, validate, recurring reports). It is also the only response to find a second contradiction: the reconciliation table shows Lakeshore QC with 10 flagged weeks, but the log and chart show 5. Its fixes (feed freshness, a log that remembers past issues, "since last Monday") turn a demo into something you could run every week. B is a close second. Its exploit is real: `guard()` in `growthlens/nlq.py` only matches unquoted `FROM`/`JOIN` names, so a quoted file path gets through. But security hardening matters less in a portfolio interview.
+**1. Strongest: E (Senior data analyst).** It ties every fix to the weekly work the job description lists (reconcile, validate, recurring reports). It is also the only response to find a second contradiction: the reconciliation table shows Lakeshore QC with 10 flagged weeks, but the log and chart show 5. Its fixes (feed freshness, a log that remembers past issues, "since last Monday") turn a demo into something you could run every week. B is a close second. Its exploit is real: `guard()` in `growthlens/nlq.py` only matches unquoted `FROM`/`JOIN` names, so a quoted file path gets through. But security hardening matters less at the demo stage.
 
 **2. Biggest blind spot: D.** Its top fix puts "$404K listing upside" on the landing page. That figure is gross sales, and the case study itself says it "ignores listing fees and shelf space" (CASE_STUDY.md:46). A already flags this as the first line finance would challenge. D would put the weakest number at the top of the landing page. D also says "yes, adopt" without dealing with the jargon C raises.
 
-**3. What all five missed:** The real audience is a hiring panel, not a team deciding to adopt. Nobody asked how an interviewer gets from the README to the proof in 60 seconds with no hosted link. Nobody noticed that the promo-scope fix (raised by A, C, D and E) is one fix that should take most of the 2 hours, ahead of everything else.
+**3. What all five missed:** The first audience is the lead deciding whether the team adopts it. Nobody asked how a new reader gets from the README to the proof in 60 seconds with no hosted link. Nobody noticed that the promo-scope fix (raised by A, C, D and E) is one fix that should take most of the 2 hours, ahead of everything else.

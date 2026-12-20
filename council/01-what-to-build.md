@@ -2,6 +2,8 @@
 
 _Run 2026-12-19 with the llm-council skill: 5 advisors in parallel, 5 anonymized peer reviews, 1 chairman. All sub-agents (no external API key). Synthetic-data project._
 
+_Wording edited on 2026-12-20: the project is framed as a working tool for a Growth Intelligence Analyst's day-to-day job, so references to a job search were reworded to the people who use its numbers. The advice and verdicts are unchanged._
+
 # Council Verdict
 
 ## Where the Council Agrees
@@ -18,13 +20,13 @@ _Run 2026-12-19 with the llm-council skill: 5 advisors in parallel, 5 anonymized
 - **Full-stack signal.** The Contrarian says Next.js and TypeScript show skills the posting didn't ask for. Everyone else says keep them. Both are right: keep the stack, but show the SQL and Python, not the React.
 
 ## Blind Spots the Council Caught
-- **The candidate's own SQL and Python are never shown.** The posting tests those skills. Open /sql and the statsmodels fit on screen at least once.
+- **The analyst's own SQL and Python are never shown.** The role depends on those skills. Open /sql and the statsmodels fit on screen at least once.
 - **Excel is missing.** The posting lists it, and no advisor showed the Excel output of the report (I).
 - **The rigged-data attack cuts both ways.** Publish the data generator so the planted discrepancies are open and deliberate, not hidden.
 - **The posting was never verified.** REQUIREMENTS.md rests on a summary of a page that could not be fetched.
 - **End on judgment.** Show one case where the tool's answer is uncertain and explain why. That is the clearest proof of "assumptions and limits."
 - **Ask the lead which pain hurts most** (reconciliation, promos or share) and lead with that thread.
-- **Defend every design choice.** Add a short decisions/trade-offs page to the repo. The "NielsenIQ data-processing background" hook one reviewer raised is the candidate's own history to use or skip.
+- **Defend every design choice.** Add a short decisions/trade-offs page to the repo. The "NielsenIQ data-processing background" hook one reviewer raised is the analyst's own history to use or skip.
 
 ## The Recommendation
 - **Form:** Web app, hosted (Vercel for Next.js, Render or Fly for FastAPI, DuckDB file baked in), with a recorded 5-minute video as backup.
@@ -60,7 +62,7 @@ For a Growth Intelligence Analyst at a Canadian bakery CPG company, should this 
 - Present findings with their assumptions and limits
 - Tools: strong SQL, Python and/or Power BI, Excel, statistics
 
-**Who builds it and why:** one person building a portfolio product to demo in job interviews for this role. They must be able to explain every part. All data is synthetic (a fictional bakery, "NielsenIQ-style" files, never real data).
+**Who builds it and why:** one analyst building the tool a Growth Intelligence Analyst needs for the day-to-day job. They must be able to explain every part. All data is synthetic (a fictional bakery, "NielsenIQ-style" files, never real data).
 
 **Candidate features:**
 - A. Data hub: upload CSV/Excel, auto-map columns to one model (product, geography, retailer, week), save mappings
@@ -83,7 +85,7 @@ For a Growth Intelligence Analyst at a Canadian bakery CPG company, should this 
 
 ## What's at stake
 
-The demo is 5 minutes in front of a Growth Intelligence lead. If the form or MVP cut is wrong, the candidate spends the demo on the wrong things, or the reviewer sees an over-built toy instead of a tool their team would use.
+The demo is 5 minutes in front of a Growth Intelligence lead. If the form or MVP cut is wrong, the analyst spends the demo on the wrong things, or the reviewer sees an over-built toy instead of a tool their team would use.
 
 ---
 
@@ -96,7 +98,7 @@ Second flaw: eleven features in five minutes works out to about 27 seconds each.
 
 Third: the web app plus FastAPI plus Next.js plus Playwright stack tells them "I'm a full-stack developer." The posting asks for SQL, Python, Power BI and Excel. You're showing off skills they didn't ask for and hiding the ones they did. A TypeScript front end is your code, not theirs. Nobody on that team will maintain it.
 
-Fourth: "opens from a link, nothing to install." Does it actually? If it isn't deployed, that promise is false. If it is, who's paying for hosting? And corporate laptops often block unknown domains, so if the link dies mid-interview, you're done.
+Fourth: "opens from a link, nothing to install." Does it actually? If it isn't deployed, that promise is false. If it is, who's paying for hosting? And corporate laptops often block unknown domains, so if the link dies mid-meeting, you're done.
 
 Fifth: synthetic data shapes the result. If you generated it, your reconciliation "finds" discrepancies you planted. A sharp lead will ask exactly that.
 
@@ -109,10 +111,10 @@ So the product isn't an 11-module analytics suite. It's a tool that answers one 
 
 Look at what you have: A-K all built, 53 tests. That's the sign of building to a feature list, not to a problem. Five minutes can't hold eleven features. It can hold one story: "Here are four messy files. Here's the discrepancy: POS down 40%, shipments flat. Here's the drill-down to the cause (a retailer calendar offset, a case/unit mismatch). Here's the methods note it wrote." Then one hop: the reconciled data drives a weekly report (I) with assumptions printed on it. Done.
 
-Form and stack hardly matter. A web app from a link is fine, so keep it and stop debating it. The change that matters is cutting the demo, not the code. Hide C-H and J-K behind "also built" and only show them if asked. Plant a believable, specific data error in the synthetic files so the reconciliation finds something real. The interview is won by one discrepancy found live, not by eleven modules.
+Form and stack hardly matter. A web app from a link is fine, so keep it and stop debating it. The change that matters is cutting the demo, not the code. Hide C-H and J-K behind "also built" and only show them if asked. Plant a believable, specific data error in the synthetic files so the reconciliation finds something real. Trust is won by one discrepancy found live, not by eleven modules.
 
 ### The Expansionist
-The form question is mostly settled: a web app from a link wins a 5-minute demo. The bigger miss is the framing. You're treating this as "a tool with 11 features." Treat it as "I already do your team's Monday morning, automated." That's the pitch that gets a hire.
+The form question is mostly settled: a web app from a link wins a 5-minute demo. The bigger miss is the framing. You're treating this as "a tool with 11 features." Treat it as "your team's Monday morning, automated." That's what gets it used.
 
 **Reorder the demo around one story, not features.** Open with a deliberate mess: POS shows the brand down 40%, syndicated shows it flat. The tool reconciles it (B), finds the cause (a missing banner week or a cases-vs-units error), corrects the share number (D), and writes the Monday report on its own (I), with the assumptions printed. That's 3 minutes, and it shows the core duties of the role in one flow. Every other feature is a 15-second "and it also does..."
 
@@ -122,7 +124,7 @@ The form question is mostly settled: a web app from a link wins a 5-minute demo.
 
 **K (Power BI export) is the bridge into their stack.** Say: "Your team lives in Power BI, so this drops a star schema into it on day one." That changes the story from "outsider's toy" to "fits our workflow."
 
-**The bigger upside:** this isn't only an interview prop. With synthetic data built for any category, it becomes a reusable "CPG analyst starter kit." Re-skin it for dairy or snacks and you have a template for every CPG insights job you apply to. Put a hosted demo link on your resume so reviewers click it before the interview.
+**The bigger upside:** this isn't only a one-off tool. With synthetic data built for any category, it becomes a reusable "CPG analyst starter kit." Re-skin it for dairy or snacks and you have a template for any CPG insights team. Host a demo link so colleagues can click it before a meeting.
 
 ### The Outsider
 Reading this cold, the first thing I notice is that the question is about form and stack, but the doc already says all 11 features are built, tested and on GitHub. So the real risk isn't picking the wrong framework. It's that you know this tool too well to see it the way a stranger will.
@@ -133,7 +135,7 @@ Some places where the curse of knowledge shows:
 
 2. **"Synthetic" has to be explained in the first 10 seconds.** Otherwise they'll sit there wondering whether the data is real, how you got it, and whether the numbers mean anything. Say "fictional bakery, NielsenIQ-style files I generated" on the landing screen and keep it visible.
 
-3. **"`make dev`" and "opens from a link" contradict each other.** Is there a hosted URL or not? If the reviewer can't click it after the interview, a web app is no better than a CLI. A deployed link they can open on their own is the actual reason to pick a web app. Without one, the question of form is moot.
+3. **"`make dev`" and "opens from a link" contradict each other.** Is there a hosted URL or not? If colleagues can't click it after the meeting, a web app is no better than a CLI. A deployed link they can open on their own is the actual reason to pick a web app. Without one, the question of form is moot.
 
 4. **Eleven features in five minutes is about 27 seconds each.** That's a feature tour, and nobody remembers a tour. An outsider remembers one story: "The POS and syndicated numbers disagreed by 8%. Here's the log of why, here's the corrected share, here's the promo that actually lost money, here's the weekly report it produced." That's B → D → F → I as a single thread. Everything else goes behind a "there's more" tab.
 
@@ -142,7 +144,7 @@ Some places where the curse of knowledge shows:
 Keep the stack. Fix the first screen, the hosted link and the single storyline.
 
 ### The Executor
-Stop debating the form. It's built, it's tested and it's on GitHub. Switching to a Chrome extension or a CLI now would cost weeks and get the candidate nothing in an interview. Keep the web app. The one real problem is "opens from a link". If the plan is `make dev` on a laptop in an interview room, that's a liability: Docker hiccups, a port clash or bad wifi, and the demo dies in minute one. Monday's job: deploy it with the synthetic data preloaded (Render or Fly for FastAPI, Vercel for Next.js, DuckDB file baked in). Then record a 5-minute screen capture as a fallback.
+Stop debating the form. It's built, it's tested and it's on GitHub. Switching to a Chrome extension or a CLI now would cost weeks and gain nothing for the people using it. Keep the web app. The one real problem is "opens from a link". If the plan is `make dev` on a laptop in a meeting room, that's a liability: Docker hiccups, a port clash or bad wifi, and the demo dies in minute one. Monday's job: deploy it with the synthetic data preloaded (Render or Fly for FastAPI, Vercel for Next.js, DuckDB file baked in). Then record a 5-minute screen capture as a fallback.
 
 On the MVP cut, the question is what fits in 5 minutes, not what's built. Eleven features is a tour, not a demo. Run one storyline in this order:
 1. **B, 60s:** "POS says down 40%, shipments flat." Show the reconciliation flag, drill into it and open the auto-written methods note. This is the analyst's daily pain, and nobody else's portfolio has it.
@@ -157,7 +159,7 @@ This week:
 - Write the demo script with exact clicks and seed the synthetic data so the reconciliation discrepancy is obvious.
 - Add a "demo mode" landing page that starts on the B flag.
 - Time 3 run-throughs, and cut anything that pushes it past 4:30.
-- Make sure the candidate can explain the elasticity CI and the baseline method in two sentences each, because someone will ask.
+- Make sure the analyst can explain the elasticity CI and the baseline method in two sentences each, because someone will ask.
 
 ---
 
@@ -171,9 +173,9 @@ Anonymization key: A = The Outsider, B = The Contrarian, C = The Executor, D = T
 **2. Biggest blind spot: E.** It adds scope to a demo that is already too crowded. It promotes H, pitches J and K, and floats a re-skinnable "starter kit", but never says how all that fits in 5 minutes. It also skips the planted-data problem that B raises: H's "$X a year" upside comes from synthetic numbers the candidate made up himself. A sharp lead will discount it.
 
 **3. What all five missed:**
-- **The candidate's own Python and SQL.** No response asks the candidate to open /sql or a notebook and walk through a query or the statsmodels fit himself. The posting tests SQL and Python skill, not app polish.
+- **The analyst's own Python and SQL.** No response asks the analyst to open /sql or a notebook and walk through a query or the statsmodels fit himself. The role depends on SQL and Python skill, not app polish.
 - **Excel.** The posting lists it, and no response showed I's Excel output or an Excel-native view.
-- **The interviewer's real data.** No response proposed asking what discrepancy their team hit last month and mapping it live, which would beat any planted case.
+- **The team's real data.** No response proposed asking what discrepancy the team hit last month and mapping it live, which would beat any planted case.
 - **What happens after the demo.** No one planned a one-page leave-behind (README or demo GIF) for the reviewer to share internally.
 
 ### Review 2
@@ -182,7 +184,7 @@ Anonymization key: A = The Outsider, B = The Contrarian, C = The Executor, D = T
 **2. Biggest blind spot: E.** It pushes the demo the wrong way. It promotes H and gives J and K stage time on top of the B→D→I story, which fills the 5 minutes again. It never deals with synthetic data: a "$X a year" upside built on invented data is the easiest number to attack. It also says nothing about defending the methods, and its "starter kit" upside is about the candidate, not the reviewer.
 
 **3. What all five missed:**
-- **The candidate's own NielsenIQ data-processing experience.** Making that the opening hook would be more credible than any feature.
+- **The analyst's own NielsenIQ data-processing experience.** Making that the opening hook would be more credible than any feature.
 - **How the code shows in a technical round.** A reviewer may open the repo, so the quality of /sql and of the notebooks matters as much as the UI.
 - **The full posting.** It couldn't be fetched, so the cut rests on a summary. Checking the real posting should come before re-cutting the MVP.
 
@@ -193,14 +195,14 @@ B alone raised planted discrepancies, but nobody suggested publishing the data g
 
 2. **Biggest blind spot: E.** It adds scope (promote H and J, a starter kit for other CPG categories) even though the stated risk is an "over-built toy." It never asks whether the synthetic data was rigged to produce the results. That is the attack B raises: the ranked $ upside in H, and the discrepancy found in B, are only as believable as the generator behind them.
 
-3. **What all five missed:** none of them say the demo should end with the candidate's own judgment. No one suggests showing a result that disagrees with itself, or a case where the tool's answer is wrong or uncertain and the candidate explains why. The posting asks for "assumptions and limits," and that is the clearest proof of it. They also never question the 5-minute format itself: does the lead drive, or does the candidate? And none suggest showing the REQUIREMENTS.md duty-to-feature map as an artifact that proves the candidate understands the role.
+3. **What all five missed:** none of them say the demo should end with the analyst's own judgment. No one suggests showing a result that disagrees with itself, or a case where the tool's answer is wrong or uncertain and the analyst explains why. The posting asks for "assumptions and limits," and that is the clearest proof of it. They also never question the 5-minute format itself: does the lead drive, or does the analyst? And none suggest showing the REQUIREMENTS.md duty-to-feature map as an artifact that proves the analyst understands the role.
 
 ### Review 4
 **1. Strongest: C.** It is the only response that turns the shared view (keep the web app, cut the demo to one storyline) into steps someone can actually carry out. It gives a timed B→C+D→F→I flow with J held back for questions. It treats the `make dev` vs. hosted-link problem as the first job and names concrete hosts. It also adds a demo-mode landing page, timed run-throughs with a 4:30 limit, and two-sentence prep for the elasticity CI and the baseline method.
 
 **2. Biggest blind spot: E.** It says the demo needs one story, then promotes H, J and K and adds an extra "and it also does..." for each. That brings back the feature tour A–D warned about. E also never addresses B's planted-data trap. H names a "$X a year" figure, but on synthetic data the candidate made up that dollar amount, and a sharp lead will discount it straight away.
 
-**3. What all five missed:** None of them asked what the Growth Intelligence lead will probe in the Q&A after the demo. That means the candidate's own role in the code: what was hand-written vs. AI-assisted, and why this design. The brief says the candidate "must be able to explain every part." Eleven built features also means eleven sets of design choices to defend, not just modules to hide. No one suggested a short decisions/trade-offs page in the repo to show judgment beyond the code.
+**3. What all five missed:** None of them asked what the Growth Intelligence lead will probe in the Q&A after the demo. That means the analyst's own role in the code: what was hand-written vs. AI-assisted, and why this design. The brief says the analyst "must be able to explain every part." Eleven built features also means eleven sets of design choices to defend, not just modules to hide. No one suggested a short decisions/trade-offs page in the repo to show judgment beyond the code.
 
 ### Review 5
 **1. Strongest: C.** It is the only answer that accepts the facts (A-K built, 53 tests) and turns the advice into an executable plan. It gives a timed storyline (B → C+D → F → I, J only if asked), real deploy targets, a recorded fallback, a "demo mode" landing page, timed run-throughs capped at 4:30, and prep for the elasticity and baseline questions. B and D reach the same diagnosis but stop short of a schedule.

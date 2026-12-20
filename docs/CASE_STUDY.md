@@ -1,6 +1,6 @@
 # Case study: Growth Lens
 
-_One page to walk through in an interview. All data is synthetic; the company, brands and retailers are invented. Labels: [Confirmed] = measured in the demo data or tested, [Assumption] = a choice I made, [Unknown] = not checked._
+_One page to walk a stakeholder through. All data is synthetic; the company, brands and retailers are invented. Labels: [Confirmed] = measured in the demo data or tested, [Assumption] = a choice I made, [Unknown] = not checked._
 
 ## Problem
 

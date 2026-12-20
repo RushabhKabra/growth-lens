@@ -12,5 +12,5 @@ _Labels: [Confirmed] = checked in the repo or on the demo data, [Assumption] = a
 
 - [Confirmed] Each claim matches the code: see `growthlens/quality.py`, `growthlens/metrics.py`, `growthlens/report.py`, `growthlens/nlq.py` and `tests/`.
 - [Assumption] Keep "synthetic data" in the project title. A reader who assumes real data and later finds out otherwise stops trusting the rest of the resume.
-- [Assumption] The code was produced with an AI coding agent under your direction. Interviewers may ask how much you wrote; answer plainly, then show that you can explain the SQL, the metrics and the decisions. Adjust "Built" and "Implemented" to wording you're comfortable defending, such as "Designed and built with an AI coding assistant".
+- [Assumption] The code was produced with an AI coding agent under your direction. If anyone asks how much you wrote, answer plainly, then show that you can explain the SQL, the metrics and the decisions. Adjust "Built" and "Implemented" to wording you're comfortable defending, such as "Designed and built with an AI coding assistant".
 - [Assumption] The brag skill wasn't used: it makes a launch video, not resume text.
