@@ -19,6 +19,7 @@ data/audit.jsonl
 data/issue_register.json
 data/*.duckdb
 data/*.wal
+data/external/
 /reports/
 /exports/
 .env

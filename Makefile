@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data model dev api web test e2e report powerbi weekly
+.PHONY: help setup data model dev api web test e2e report powerbi weekly weather calibrate
 
 help:
 	@echo "make setup   install Python and Node dependencies (once)"
@@ -13,6 +13,8 @@ help:
 	@echo "make report  build this week's PDF + Excel report into reports/"
 	@echo "make weekly  the Monday run: load data/inbox/, rebuild, check, report"
 	@echo "make powerbi export the star schema + DAX measures into exports/powerbi/"
+	@echo "make weather fetch real weather history (Open-Meteo, free, no key), then regenerate and rebuild"
+	@echo "make calibrate  re-run the M5 calibration (downloads the public M5 data from GitHub, ~50 MB)"
 
 .venv:
 	python3 -m venv .venv
@@ -58,3 +60,14 @@ powerbi: model
 
 weekly: data
 	$(PY) -m growthlens.weekly
+
+weather:
+	$(PY) -m growthlens.weather
+	$(PY) -m growthlens.generate
+	$(PY) -m growthlens.pipeline
+
+M5_DIR ?= data/external/m5
+calibrate:
+	mkdir -p $(M5_DIR)
+	test -f $(M5_DIR)/calendar.csv || (curl -sSL -o $(M5_DIR)/m5.zip https://github.com/Nixtla/m5-forecasts/raw/main/datasets/m5.zip && unzip -q -o $(M5_DIR)/m5.zip -d $(M5_DIR) && rm $(M5_DIR)/m5.zip)
+	$(PY) research/m5_calibration.py $(M5_DIR)

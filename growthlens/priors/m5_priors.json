@@ -1,0 +1,201 @@
+{
+  "source": "M5 Forecasting (University of Nicosia / Walmart, via Kaggle); Zenodo 12636070 lists CC BY 4.0. FOODS category, 10 US stores, Jan 2011 - May 2016. Derived numbers only.",
+  "event_mapping": {
+    "NewYear": "new_year",
+    "PresidentsDay": "winter_long_weekend",
+    "Easter": "easter",
+    "Mother's day": "mothers_day",
+    "MemorialDay": "spring_long_weekend",
+    "Father's day": "fathers_day",
+    "IndependenceDay": "national_day",
+    "LaborDay": "labour_day",
+    "Halloween": "halloween",
+    "Thanksgiving": "thanksgiving",
+    "Christmas": "christmas",
+    "SuperBowl": "big_game"
+  },
+  "holiday_multipliers": {
+    "big_game": {
+      "multiplier": 0.9879475207877033,
+      "low": 0.9632881443375265,
+      "high": 1.0132381567945203,
+      "n_weeks": 6
+    },
+    "christmas": {
+      "multiplier": 0.9017577645759867,
+      "low": 0.8645320520460664,
+      "high": 0.9405863716082921,
+      "n_weeks": 5
+    },
+    "easter": {
+      "multiplier": 1.0026761484932574,
+      "low": 0.975099247754367,
+      "high": 1.0310329549249413,
+      "n_weeks": 6
+    },
+    "fathers_day": {
+      "multiplier": 0.9683978172116737,
+      "low": 0.9392712930102225,
+      "high": 0.99842754628947,
+      "n_weeks": 5
+    },
+    "halloween": {
+      "multiplier": 0.9885255907333007,
+      "low": 0.9553257254162426,
+      "high": 1.0228792311741162,
+      "n_weeks": 5
+    },
+    "labour_day": {
+      "multiplier": 0.9734712206039844,
+      "low": 0.9466846975830279,
+      "high": 1.0010156705433584,
+      "n_weeks": 5
+    },
+    "mothers_day": {
+      "multiplier": 1.014881747907759,
+      "low": 0.988278113144431,
+      "high": 1.0422015306593984,
+      "n_weeks": 6
+    },
+    "national_day": {
+      "multiplier": 0.9637020288309593,
+      "low": 0.9347371196961504,
+      "high": 0.9935644801126561,
+      "n_weeks": 5
+    },
+    "new_year": {
+      "multiplier": 0.9155598297540334,
+      "low": 0.8883998198987577,
+      "high": 0.9435501708619907,
+      "n_weeks": 5
+    },
+    "spring_long_weekend": {
+      "multiplier": 0.9103447493417025,
+      "low": 0.8791487087036755,
+      "high": 0.9426477619195786,
+      "n_weeks": 5
+    },
+    "thanksgiving": {
+      "multiplier": 0.97911994938044,
+      "low": 0.9480796768980735,
+      "high": 1.0111764850939011,
+      "n_weeks": 5
+    },
+    "winter_long_weekend": {
+      "multiplier": 0.984484061332129,
+      "low": 0.9623788480677019,
+      "high": 1.0070970169003763,
+      "n_weeks": 6
+    },
+    "thanksgiving_lead": {
+      "multiplier": 1.0726016932250495,
+      "low": 1.0434946222359993,
+      "high": 1.1025206721660028,
+      "n_weeks": 5
+    },
+    "christmas_lead": {
+      "multiplier": 1.1177150462467287,
+      "low": 1.0804717514429354,
+      "high": 1.1562420978965384,
+      "n_weeks": 5
+    },
+    "labour_day_lead": {
+      "multiplier": 0.9819908779414528,
+      "low": 0.9544349260855699,
+      "high": 1.0103424109961483,
+      "n_weeks": 5
+    },
+    "spring_long_weekend_lead": {
+      "multiplier": 0.9604641873904913,
+      "low": 0.9266627473281548,
+      "high": 0.9954985866427619,
+      "n_weeks": 5
+    },
+    "national_day_lead": {
+      "multiplier": 0.9399089109225786,
+      "low": 0.9109988184831458,
+      "high": 0.9697364507043122,
+      "n_weeks": 5
+    },
+    "easter_lead": {
+      "multiplier": 1.0663017237600274,
+      "low": 1.0364045478323747,
+      "high": 1.0970613439236867,
+      "n_weeks": 6
+    }
+  },
+  "fit": {
+    "r2": 0.944020593482699,
+    "resid_sd": 0.22007275649867764,
+    "n_obs": 8310
+  },
+  "baseline_backtest": {
+    "test_weeks": 52,
+    "series": 14370,
+    "weeks_scored": 738103,
+    "all": {
+      "current_wape": 0.4022971987724304,
+      "seasonal_wape": 0.40185752511024475,
+      "current_bias": -0.05324669927358627,
+      "seasonal_bias": -0.05425308272242546
+    },
+    "holiday_weeks": {
+      "n": 170367,
+      "current_wape": 0.4173615872859955,
+      "seasonal_wape": 0.413459837436676,
+      "current_bias": -0.034896738827228546,
+      "seasonal_bias": -0.056367069482803345
+    },
+    "high_volume": {
+      "n": 185211,
+      "current_wape": 0.35729727149009705,
+      "seasonal_wape": 0.35662874579429626,
+      "current_bias": -0.03983752429485321,
+      "seasonal_bias": -0.04086591675877571
+    },
+    "high_volume_holiday": {
+      "n": 42753,
+      "current_wape": 0.36787277460098267,
+      "seasonal_wape": 0.36478638648986816,
+      "current_bias": -0.03280846029520035,
+      "seasonal_bias": -0.0540064238011837
+    },
+    "season_ramp_weeks": {
+      "n": 256601,
+      "current_wape": 0.42242756485939026,
+      "seasonal_wape": 0.4215083122253418,
+      "current_bias": -0.038579028099775314,
+      "seasonal_bias": -0.03791709989309311
+    },
+    "promo_lift": {
+      "n_promo_weeks": 2782,
+      "current": -0.35995054244995117,
+      "seasonal": -0.36875051259994507,
+      "holiday_current": -0.4994664788246155,
+      "holiday_seasonal": -0.4868401288986206
+    }
+  },
+  "price_cut_check": {
+    "n": 9293,
+    "cut_week_vs_before": -0.06432873010635376,
+    "after_vs_before": -0.071688711643219,
+    "by_depth": {
+      "5-10%": {
+        "n": 853,
+        "cut_week_vs_before": -0.13572698831558228
+      },
+      "10-20%": {
+        "n": 2953,
+        "cut_week_vs_before": -0.184484601020813
+      },
+      "20-30%": {
+        "n": 2649,
+        "cut_week_vs_before": 0.08867251873016357
+      },
+      "30%+": {
+        "n": 2838,
+        "cut_week_vs_before": -0.24288660287857056
+      }
+    }
+  }
+}
