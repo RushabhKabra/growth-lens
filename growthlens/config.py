@@ -34,8 +34,10 @@ LAST_WEEK = "2026-12-12"                    # Saturday week-ending date
 ASSUMPTIONS = {
     "gross_margin_pct": 0.38,          # our gross margin on net revenue at list price
     "retailer_margin_pct": 0.30,       # retailer margin: shelf price -> our net price
-    "promo_fixed_fee": 1500.0,         # flat fee per promo event per market (C$)
+    "promo_fixed_fee": 250.0,          # flat fee per promo event per market (C$); about $1,000 per banner event
+    "trade_funded_pct": 0.5,           # share of the shelf discount we fund (rest: retailer)
     "baseline_window_weeks": 8,        # non-promo weeks used for the rolling baseline
+    "post_promo_weeks": 2,             # weeks after a promo counted as the dip, kept out of baseline
     "pos_vs_shipment_tolerance": 0.15, # flag weekly POS/shipment gaps above 15 %
     "syndicated_vs_pos_tolerance": 0.10,
     "acv_target_percentile": 0.75,     # opportunity finder: distribution target

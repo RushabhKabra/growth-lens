@@ -2,12 +2,14 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Legend, PageHead, Select, Status } from "@/components/ui";
+import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, colourFor, money, pts, tone } from "@/lib/format";
 
 type Trend = { period_4wk: number; period_end: string; brand: string; share: number };
 type Change = { brand: string; manufacturer: string; is_ours: boolean; d_l52: number; share_l52: number; share_p52: number; share_chg_pts: number };
-type Data = { trend: Trend[]; change: Change[]; our_change_pts: number; who_took_our_share: { brand: string; gain_pts: number; attributed_pts: number }[]; method: string };
+type Sw = { from_brand: string; to_brand: string; share_pct: number; comparison: string };
+type Data = { trend: Trend[]; change: Change[]; our_change_pts: number; switching: Sw[]; gainers: { brand: string; gain_pts: number }[]; lfl_excluded_market_weeks: number; method: string };
 
 export default function SharePage() {
   const f = useApi<{ segments: string[]; regions: string[] }>("/api/filters");
@@ -26,7 +28,7 @@ export default function SharePage() {
   }, [data]);
   return (
     <>
-      <PageHead title="Market share" lede="Dollar share by brand, gainers and losers, and where our lost share went. Latest 52 weeks vs prior 52.">
+      <PageHead title="Who is taking our share?" lede="Dollar share by brand, gainers and losers, and where our lost volume went. Latest 52 weeks vs prior 52, like-for-like.">
         <Select label="Segment" value={segment} options={["All", ...(f.data?.segments ?? [])]} onChange={setSegment} />
         <Select label="Region" value={region} options={["All", ...(f.data?.regions ?? [])]} onChange={setRegion} />
       </PageHead>
@@ -52,15 +54,14 @@ export default function SharePage() {
         <Card title="Who took our share?" note={data?.method}>
           {data && (
             <>
-              <p>Our brands moved <strong className={tone(data.our_change_pts)}>{pts(data.our_change_pts)}</strong>.</p>
-              {data.who_took_our_share.length ? (
-                <ul className="list-clean" data-testid="who-took">
-                  {data.who_took_our_share.map((w) => (
-                    <li key={w.brand}><strong>{w.brand}</strong> gained {pts(w.gain_pts)}; about {pts(w.attributed_pts)} of it is ours.</li>
-                  ))}
-                </ul>
-              ) : <p className="muted">No share lost in this cut.</p>}
-              <p className="small muted" style={{ marginTop: 8 }}>The Consumer panel page has the household switching matrix.</p>
+              <p>Our brands moved <strong className={tone(data.our_change_pts)}>{pts(data.our_change_pts)}</strong> of dollar share.
+                {data.gainers.length ? <> Gaining: {data.gainers.map((g) => `${g.brand} ${pts(g.gain_pts)}`).join(", ")}.</> : null}</p>
+              <p className="small" style={{ marginTop: 8 }}>Where Maple Hearth&apos;s lost volume went (household panel):</p>
+              <table data-testid="who-took">
+                <tbody>{data.switching.filter((w) => w.from_brand === "Maple Hearth").map((w) => (
+                  <tr key={w.to_brand}><td>{w.to_brand}</td><td className="n">{w.share_pct.toFixed(0)}%</td></tr>))}</tbody>
+              </table>
+              {data.lfl_excluded_market_weeks > 0 && <p className="small muted" style={{ marginTop: 8 }}>{data.lfl_excluded_market_weeks} market-weeks left out because their prior-year week is missing.</p>}
             </>
           )}
         </Card>
@@ -77,6 +78,7 @@ export default function SharePage() {
               ))}
             </tbody>
           </table>
+          <SqlPeek name="share_change" />
         </Card>
       </div>
     </>

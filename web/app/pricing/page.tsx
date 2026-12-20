@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Legend, PageHead, Select, Status } from "@/components/ui";
+import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, colourFor } from "@/lib/format";
 
@@ -31,7 +32,7 @@ export default function PricingPage() {
   const gaps = (data?.gaps ?? []).filter((g) => g.segment === segment && g.our_brand === brand);
   return (
     <>
-      <PageHead title="Pricing" lede="Regular shelf prices, price gaps vs competitors and price elasticity with its confidence interval.">
+      <PageHead title="Did the price increase hurt?" lede="Regular shelf prices, price gaps vs competitors and price elasticity with its confidence interval.">
         <Select label="Our product line" value={pick} options={f.data?.our_segments ?? [pick]} onChange={setPick} />
       </PageHead>
       <Status loading={loading} error={error} />
@@ -62,6 +63,7 @@ export default function PricingPage() {
               <p className="small muted" style={{ marginTop: 8 }}>n = {e.n.toLocaleString("en-CA")} weekly observations, R² = {e.r2.toFixed(2)}.</p>
             </div>
           ) : <p className="muted">Not enough data to fit.</p>}
+          <SqlPeek name="elasticity_input" note="SQL builds the model input; the regression is growthlens/metrics.py log_log_elasticity (statsmodels OLS)." />
         </Card>
         <Card title="Price gaps vs competitors, latest 13 weeks" className="span2" note="Index = our regular price / competitor regular price × 100, same segment and market, averaged across markets. Above 100 = we are dearer.">
           <table data-testid="gap-table">

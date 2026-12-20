@@ -17,7 +17,7 @@ export default function ReportsPage() {
   const m = latest.data;
   return (
     <>
-      <PageHead title="Weekly report" lede="One click (or a schedule) builds the PDF and Excel report: headline insights, charts, promo scorecard, opportunities, data quality, and a required Assumptions & limitations section.">
+      <PageHead title="Monday report: PDF and Excel" lede="One click (or a schedule) builds the PDF and Excel report: headline insights, charts, promo scorecard, opportunities, data quality, and a required Assumptions & limitations section.">
         <button onClick={run} disabled={busy} data-testid="report-run">{busy ? "Building…" : "Build this week's report"}</button>
       </PageHead>
       {err && <p className="error" role="alert">{err}</p>}

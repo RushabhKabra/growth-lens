@@ -33,6 +33,7 @@ def filters() -> dict:
             "segments": get("SELECT DISTINCT segment FROM dim_product ORDER BY 1"),
             "our_segments": get("SELECT DISTINCT brand || '|' || segment FROM dim_product WHERE is_ours ORDER BY 1"),
             "banners": get("SELECT DISTINCT banner FROM dim_market ORDER BY 1"),
+            "markets": get("SELECT market FROM dim_market ORDER BY 1"),
             "regions": get("SELECT DISTINCT region FROM dim_market ORDER BY 1"),
             "latest_week": str(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]),
         }
@@ -44,6 +45,12 @@ def filters() -> dict:
 def overview() -> dict:
     k = q("overview_kpis").iloc[0]
     dq = q("quality_summary")
+    con = connect(read_only=True)
+    try:
+        lfl = con.execute("SELECT count(DISTINCT (market, week_ending)), string_agg(DISTINCT market, ', ') "
+                          "FROM v_lfl_excluded").fetchone()
+    finally:
+        con.close()
     return {
         "latest_week": str(pd.Timestamp(k.latest_week).date()),
         "our_dollars_l52": float(k.our_dollars_l52),
@@ -58,6 +65,9 @@ def overview() -> dict:
         "latest_week_yoy": metrics.yoy(k.our_latest, k.our_latest_ya),
         "dq_high": int(dq[dq.severity == "high"].issues.sum()),
         "dq_total": int(dq.issues.sum()),
+        "share_basis": "dollar share",
+        "lfl_excluded_market_weeks": int(lfl[0] or 0),
+        "lfl_excluded_markets": lfl[1] or "",
     }
 
 
@@ -71,20 +81,28 @@ def sales(dim: str = "brand", scope: str = "ours", brand: str = "All") -> dict:
 
 # ------------------------------------------------------------------ market share (D)
 def share(segment: str = "All", region: str = "All") -> dict:
-    trend = q("share_trend", segment=segment, region=region)
-    chg = q("share_change", segment=segment, region=region)
-    ours = chg[chg.is_ours]
-    our_loss = -ours.share_chg_pts.sum()
-    gainers = chg[(~chg.is_ours) & (chg.share_chg_pts > 0)]
-    took = []
-    if our_loss > 0 and len(gainers):
-        w = gainers.share_chg_pts / gainers.share_chg_pts.sum()
-        took = [{"brand": b, "gain_pts": float(g), "attributed_pts": float(our_loss * wi)}
-                for b, g, wi in zip(gainers.brand, gainers.share_chg_pts, w)]
-    return {"trend": _records(trend), "change": _records(chg),
-            "our_change_pts": float(-our_loss), "who_took_our_share": took,
-            "method": "Our share loss is split across brands that gained share, in proportion to their gains. "
-                      "It is a first read; the panel switching matrix shows actual household moves."}
+    """Dollar share, like-for-like L52 vs P52. "Who took our share" comes from panel
+    switching (households that actually moved), not from splitting our loss across
+    gainers, which adds up by construction (Council 2 fix 7)."""
+    con = connect(read_only=True)
+    try:
+        trend = q("share_trend", con, segment=segment, region=region)
+        chg = q("share_change", con, segment=segment, region=region)
+        ours = con.execute("SELECT DISTINCT brand FROM dim_product WHERE is_ours").df().brand.tolist()
+        sw = con.execute("SELECT from_brand, to_brand, share_pct, comparison, region FROM fact_switching "
+                         "WHERE from_brand IN (SELECT unnest(?::VARCHAR[])) ORDER BY from_brand, share_pct DESC",
+                         [ours]).df()
+        excluded = con.execute("SELECT count(DISTINCT (market, week_ending)) FROM v_lfl_excluded").fetchone()[0]
+    finally:
+        con.close()
+    our_change = float(chg[chg.is_ours].share_chg_pts.sum())
+    gainers = chg[(~chg.is_ours) & (chg.share_chg_pts > 0)][["brand", "share_chg_pts"]]
+    return {"trend": _records(trend), "change": _records(chg), "our_change_pts": our_change,
+            "switching": _records(sw), "gainers": _records(gainers.rename(columns={"share_chg_pts": "gain_pts"})),
+            "lfl_excluded_market_weeks": int(excluded or 0),
+            "method": "Dollar share, like-for-like: a market-week counts only if the same market has data 52 weeks "
+                      "away. Where lost volume went comes from the household panel's switching data "
+                      "(Total Canada); it is not split out by segment or region."}
 
 
 # ------------------------------------------------------------------ pricing (E)
@@ -105,48 +123,69 @@ def pricing(brand: str = "Maple Hearth", segment: str = "White Loaf") -> dict:
 
 # ------------------------------------------------------------------ promotions (F)
 def promo_events(series: pd.DataFrame, list_price: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Baseline, incremental, dip and ROI per promo event for one market's weekly series.
+
+    `series` comes from sql/analytics/promo_series.sql: one row per calendar week, NULL
+    units for missing weeks, and a competitor_promo flag.
+    """
     s = series.reset_index(drop=True).copy()
-    s["baseline"] = metrics.baseline(s.units, s.on_promo, A["baseline_window_weeks"])
+    s["units"] = s.units.astype(float)
+    post_weeks = A["post_promo_weeks"]
+    exclude = s.competitor_promo.astype(bool) if "competitor_promo" in s else None
+    s["baseline"] = metrics.baseline(s.units, s.on_promo, A["baseline_window_weeks"], post_weeks, exclude)
     s["incremental"] = np.where(s.on_promo, metrics.incremental(s.units, s.baseline), 0.0)
-    events, eid, prev = [], 0, False
+    events, prev = [], False
     for i, r in s.iterrows():
         if r.on_promo and not prev:
-            eid += 1
-            events.append({"event": eid, "start": r.week_ending, "rows": []})
+            events.append({"event": len(events) + 1, "start": r.week_ending, "rows": []})
         if r.on_promo:
             events[-1]["rows"].append(i)
-        prev = r.on_promo
+        prev = bool(r.on_promo)
     out = []
     net_price = list_price * (1 - A["retailer_margin_pct"])
     unit_margin = net_price * A["gross_margin_pct"]
     for e in events:
         rows = s.loc[e["rows"]]
-        after = e["rows"][-1] + 1
-        dip_units, dip = 0.0, None
-        if after < len(s) and not s.loc[after, "on_promo"]:
-            dip = metrics.post_promo_dip(s.loc[after, "units"], s.loc[after, "baseline"])
-            dip_units = max(0.0, s.loc[after, "baseline"] - s.loc[after, "units"])
+        if rows.units.isna().any():
+            continue                                     # a promo week with no data can't be measured
+        # dip window: the next `post_weeks` calendar weeks, stopping at the next promo
+        after = []
+        for k in range(1, post_weeks + 1):
+            j = e["rows"][-1] + k
+            if j >= len(s) or s.loc[j, "on_promo"]:
+                break
+            after.append(j)
+        dip, dip_units = None, 0.0
+        win = s.loc[after] if after else s.iloc[0:0]
+        if len(win) and not win.units.isna().any():
+            dip = metrics.post_promo_dip(win.units.sum(), win.baseline.sum())
+            dip_units = float((win.baseline - win.units).clip(lower=0).sum())
         discount = float((rows.base_price - rows.price).mean())
-        roi = metrics.promo_roi(rows.incremental.sum(), dip_units, rows.units.sum(),
-                                discount, unit_margin, A["promo_fixed_fee"])
+        roi = metrics.promo_roi(rows.incremental.sum(), dip_units, rows.units.sum(), discount,
+                                unit_margin, A["promo_fixed_fee"], A["trade_funded_pct"])
         out.append({
             "event": e["event"], "start": e["start"], "weeks": len(rows),
             "depth_pct": float(1 - rows.price.mean() / rows.base_price.mean()),
             "units": float(rows.units.sum()), "baseline": float(rows.baseline.sum()),
             "incremental": float(rows.incremental.sum()),
             "lift_pct": metrics.lift(rows.incremental.sum(), rows.baseline.sum()),
-            "post_dip_pct": dip, **roi,
+            "post_dip_pct": dip, "dip_weeks_measured": len(win) if dip is not None else 0,
+            "competitor_promo_weeks": int(rows.competitor_promo.sum()) if "competitor_promo" in rows else 0,
+            **roi,
         })
     return s, pd.DataFrame(out)
 
 
 def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
-               banner: str = "Northway Grocers") -> dict:
+               market: str = "Northway Grocers - Ontario") -> dict:
     con = connect(read_only=True)
     try:
-        series = q("promo_series", con, brand=brand, segment=segment, banner=banner)
-        lp = con.execute("SELECT avg(list_price) FROM dim_product WHERE brand=? AND segment=?",
-                         [brand, segment]).fetchone()[0] or 0
+        series = q("promo_series", con, brand=brand, segment=segment, market=market)
+        # unit-weighted list price over the segment's items (Council 2: not a plain average)
+        lp = con.execute("""SELECT sum(p.list_price * s.units) / sum(s.units)
+                            FROM v_sales s JOIN dim_product p USING (upc)
+                            WHERE s.brand = ? AND s.segment = ? AND s.market = ?""",
+                         [brand, segment, market]).fetchone()[0] or 0
         cal = q("promo_calendar", con)
     finally:
         con.close()
@@ -157,11 +196,14 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
                    "avg_post_dip_pct": float(ev.post_dip_pct.dropna().mean()) if ev.post_dip_pct.notna().any() else None,
                    "total_incremental": float(ev.incremental.sum()),
                    "total_spend": float(ev.spend.sum()),
-                   "avg_roi": float((ev.incremental_margin.sum() - ev.spend.sum()) / ev.spend.sum())}
+                   "avg_roi": float((ev.incremental_margin.sum() - ev.spend.sum()) / ev.spend.sum()),
+                   "events_paying_back": int((ev.roi > 0).sum()),
+                   "median_breakeven_lift": float(ev.breakeven_lift.replace(np.inf, np.nan).median()),
+                   "median_breakeven_funded_pct": float(ev.breakeven_funded_pct.median())}
     return {"series": _records(s), "events": _records(ev), "summary": summary,
-            "calendar": _records(cal), "assumptions": {k: A[k] for k in
-                                                       ("gross_margin_pct", "retailer_margin_pct",
-                                                        "promo_fixed_fee", "baseline_window_weeks")}}
+            "calendar": _records(cal), "market": market,
+            "assumptions": {k: A[k] for k in ("gross_margin_pct", "retailer_margin_pct", "promo_fixed_fee",
+                                              "trade_funded_pct", "baseline_window_weeks", "post_promo_weeks")}}
 
 
 # ------------------------------------------------------------------ data quality (B)

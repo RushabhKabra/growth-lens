@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Legend, PageHead, Select, Status } from "@/components/ui";
+import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, money, num, pct, tone } from "@/lib/format";
 
@@ -18,7 +19,7 @@ export default function SalesPage() {
   const rows = data?.by ?? [];
   return (
     <>
-      <PageHead title="Sales performance" lede="Dollars, units, year-over-year change and each line's contribution to the total change. Latest 52 weeks vs prior 52.">
+      <PageHead title="How are we selling?" lede="Dollars, units, year-over-year change and each line's contribution to the total change. Latest 52 weeks vs prior 52.">
         <Select label="Break down by" value={dim} options={Object.keys(DIMS)} onChange={setDim} />
         <Select label="Scope" value={scope} options={["Our brands", "Whole category"]} onChange={setScope} />
       </PageHead>
@@ -70,6 +71,7 @@ export default function SalesPage() {
               </tbody>
             </table>
           </div>
+          <SqlPeek name="sales_by" />
         </Card>
       </div>
     </>

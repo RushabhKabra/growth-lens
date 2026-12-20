@@ -2,6 +2,11 @@
 
 All dates 2026-12-19. Synthetic demo data only.
 
+## 0.5.0: council reviews 1 and 2
+- Council 1 (what to build): landing page is now "This week's story", a 5-step demo path that opens on the reconciliation flag. Screens are named after the question they answer, the nav splits "Demo path" from "Also built", and five screens have a "Show the SQL" panel.
+- Council 2 (metrics): promo ROI takes a funding share and reports break-even lift and break-even funding share; promos are measured per market on a full calendar; the dip covers 2 weeks; competitor-promo weeks stay out of the baseline; L52 vs P52 is like-for-like; "who took our share" uses panel switching; elasticity uses Newey-West errors.
+- METRICS.md rewritten with plain-language terms, a ROI sensitivity table and a known-limits list. 43 pytest tests.
+
 ## M4: v2 features (0.4.0)
 - Consumer panel page: penetration, buy rate, trips, brand switching (G).
 - Growth opportunity finder: %ACV gaps × velocity × price index, ranked by $ upside (H).

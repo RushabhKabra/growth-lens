@@ -40,3 +40,27 @@ def test_powerbi_export():
     r = powerbi.run()
     assert r["tables"]["FactMarketSales"] > 0
     assert (config.EXPORT_DIR / "powerbi" / "measures.dax").exists()
+
+
+def test_promotions_are_measured_per_market():
+    from growthlens import analytics
+    r = analytics.promotions("Maple Hearth", "Hamburger Buns", "Northway Grocers - Ontario")
+    assert r["market"] == "Northway Grocers - Ontario" and r["summary"]["events"] > 5
+    ev = r["events"][0]
+    assert {"breakeven_lift", "breakeven_funded_pct", "competitor_promo_weeks"} <= ev.keys()
+
+
+def test_lift_close_to_generator_truth():
+    """The generator's true promo multiplier is (1 - depth)^-2.6 x 1.12. Lift measured
+    against the rolling baseline should land near it (a sanity check, not proof)."""
+    from growthlens import analytics
+    import pandas as pd
+    ev = pd.DataFrame(analytics.promotions("Maple Hearth", "White Loaf", "Northway Grocers - Ontario")["events"])
+    ev = ev[ev.weeks == 1]
+    true_lift = (1 - ev.depth_pct) ** -2.6 * 1.12 - 1
+    assert abs(ev.lift_pct.median() - true_lift.median()) < 0.35
+
+
+def test_sql_endpoint_serves_only_sql_files():
+    assert client.get("/api/sql/share_change").json()["sql"].startswith("-- Uses v_sales_lfl")
+    assert client.get("/api/sql/..%2Fgrowthlens%2Fconfig").status_code == 404

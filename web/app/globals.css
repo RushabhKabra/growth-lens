@@ -133,3 +133,11 @@ tr.selected { background: #f3ede4; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+.sql-peek { margin-top: 10px; font-size: 13px; }
+.sql-peek summary { cursor: pointer; color: var(--c-ink-2); font-weight: 560; }
+.sql-peek pre { margin-top: 6px; max-height: 320px; }
+.story { border-left: 3px solid var(--c-ours); }
+.story ol { margin: 6px 0 0; padding-left: 20px; }
+.story li + li { margin-top: 8px; }
+.story li a { font-weight: 600; }

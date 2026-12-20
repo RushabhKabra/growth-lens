@@ -1,9 +1,10 @@
+-- Uses v_sales_lfl: only market-weeks with data in both the latest and prior 52 weeks.
 -- Share L52 vs P52 by brand: gainers and losers.
 WITH s AS (
   SELECT brand, any_value(manufacturer) AS manufacturer, bool_or(is_ours) AS is_ours,
          sum(dollars) FILTER (WHERE l52_bucket = 'L52') AS d_l52,
          sum(dollars) FILTER (WHERE l52_bucket = 'P52') AS d_p52
-  FROM v_sales WHERE ($segment = 'All' OR segment = $segment)
+  FROM v_sales_lfl WHERE ($segment = 'All' OR segment = $segment)
     AND ($region = 'All' OR region = $region)
   GROUP BY 1
 )

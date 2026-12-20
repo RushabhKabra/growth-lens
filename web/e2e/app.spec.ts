@@ -5,18 +5,18 @@ const SHOTS = path.join(__dirname, "..", "..", "docs", "screenshots");
 const shot = (page: Page, name: string) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
 
 const PAGES: [string, string, RegExp][] = [
-  ["/", "overview", /Overview/],
-  ["/hub", "data-hub", /Data hub/],
-  ["/quality", "quality", /Data quality/],
-  ["/sales", "sales", /Sales performance/],
-  ["/share", "share", /Market share/],
-  ["/pricing", "pricing", /Pricing/],
-  ["/promotions", "promotions", /Promotions/],
-  ["/panel", "panel", /Consumer panel/],
-  ["/opportunities", "opportunities", /Growth opportunities/],
-  ["/reports", "weekly-report", /Weekly report/],
-  ["/ask", "ask", /Ask in plain English/],
-  ["/exports", "powerbi-export", /Power BI export/],
+  ["/", "overview", /This week's story/],
+  ["/hub", "data-hub", /Load and map files/],
+  ["/quality", "quality", /Why don't the numbers agree/],
+  ["/sales", "sales", /How are we selling/],
+  ["/share", "share", /Who is taking our share/],
+  ["/pricing", "pricing", /Did the price increase hurt/],
+  ["/promotions", "promotions", /Which promotions pay back/],
+  ["/panel", "panel", /Who buys, and who switched/],
+  ["/opportunities", "opportunities", /Where can we grow/],
+  ["/reports", "weekly-report", /Monday report/],
+  ["/ask", "ask", /Ask a question, see the SQL/],
+  ["/exports", "powerbi-export", /Export to Power BI/],
 ];
 
 for (const [url, name, heading] of PAGES) {

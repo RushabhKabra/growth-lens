@@ -21,3 +21,4 @@ data/*.wal
 /exports/
 .env
 .DS_Store
+council/_work/

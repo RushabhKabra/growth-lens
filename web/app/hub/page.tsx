@@ -53,7 +53,7 @@ export default function HubPage() {
 
   return (
     <>
-      <PageHead title="Data hub" lede="Upload a CSV or Excel file. Growth Lens guesses the source type, maps its columns to one model (product, geography, retailer, week, measures), and remembers the mapping for the next file with the same layout." />
+      <PageHead title="Load and map files" lede="Upload a CSV or Excel file. Growth Lens guesses the source type, maps its columns to one model (product, geography, retailer, week, measures), and remembers the mapping for the next file with the same layout." />
       <Status loading={src.loading} error={src.error} />
       <div className="grid g2">
         <Card title="Add a file" note={<>Try <span className="mono">data/samples/lakeshore_on_resend_2025-12-27.csv</span>: the POS week that was missing, resent in a different layout.</>}>

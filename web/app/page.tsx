@@ -12,20 +12,41 @@ type Overview = {
 };
 type Trend = { week_ending: string; dollars: number; dollars_ya: number | null };
 type ShareRow = { brand: string; share_chg_pts: number; share_l52: number; is_ours: boolean };
+type Issue = { check_name: string; entity: string; detail: string; rows_affected: number };
+type Promo = { summary: { events?: number; avg_lift_pct?: number; avg_roi?: number; events_paying_back?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number } };
 
 export default function OverviewPage() {
   const o = useApi<Overview>("/api/overview");
   const s = useApi<{ trend: Trend[] }>("/api/sales?scope=ours");
   const sh = useApi<{ change: ShareRow[] }>("/api/share");
   const rep = useApi<{ headlines?: string[]; week?: string; commentary?: string }>("/api/report/latest");
+  const q = useApi<{ issues: Issue[] }>("/api/quality");
+  const pr = useApi<Promo>("/api/promotions");
   const d = o.data;
+  const gap = q.data?.issues.find((i) => i.check_name === "pos_vs_shipments");
+  const gapPct = gap?.detail.match(/by ([+-]?\d+%)/)?.[1];
+  const pl = sh.data?.change.find((c) => c.brand === "Pantry Select");
   return (
     <>
       <PageHead
-        title="Overview"
+        title="This week's story"
         lede={d ? `Latest 52 weeks to week ending ${d.latest_week}, all tracked banners. Our brands: Maple Hearth and Hearthstone.` : undefined}
       />
       <Status loading={o.loading} error={o.error} />
+      <section className="card story" style={{ marginBottom: 16 }} data-testid="demo-path">
+        <h2>The 5-minute story: start here</h2>
+        <p className="small muted">Fictional bakery, synthetic NielsenIQ-style, Numerator-style, POS and shipment files generated for this demo. Every problem below was planted on purpose and is listed in growthlens/generate.py.</p>
+        <ol>
+          <li><Link href="/quality">Why don&apos;t the numbers agree?</Link>{" "}
+            {gap ? <>POS for {gap.entity} is {gapPct ?? "well"} off its normal ratio to shipments for {gap.rows_affected} weeks. Before anyone calls that a sales drop, the drill-down shows stores missing from the feed.</> : "Loading the reconciliation flag…"}</li>
+          <li><Link href="/share">Who is taking our share?</Link>{" "}
+            {d && pl ? <>Our dollar share is down {Math.abs(d.our_share_chg_pts).toFixed(1)} pts in a flat category; private label (Pantry Select) is up {pl.share_chg_pts.toFixed(1)} pts.</> : null}</li>
+          <li><Link href="/promotions">Which promotions pay back?</Link>{" "}
+            {pr.data?.summary.avg_roi !== undefined ? <>Hamburger buns at Northway Ontario: promos lift units {pct(pr.data.summary.avg_lift_pct, 0)}, but the median event needed {pct(pr.data.summary.median_breakeven_lift, 0)} to pay back. At the lift we got, we could fund about {pct(pr.data.summary.median_breakeven_funded_pct, 0, false)} of the discount and break even.</> : null}</li>
+          <li><Link href="/reports">Monday report</Link> One click builds the PDF and the Excel file, with Assumptions &amp; limitations always included.</li>
+          <li><Link href="/ask">Ask a question, see the SQL</Link> A plain-English question becomes one read-only SELECT, shown before its result.</li>
+        </ol>
+      </section>
       {d && (
         <div className="grid g4" style={{ marginBottom: 16 }}>
           <Kpi testId="kpi-sales" label="Our sales, latest 52 weeks" value={money(d.our_dollars_l52)}

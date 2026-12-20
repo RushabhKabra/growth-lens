@@ -31,7 +31,7 @@ export default function AskPage() {
   };
   return (
     <>
-      <PageHead title="Ask in plain English" lede="Your question becomes one read-only SQL query over the DuckDB model. The SQL is always shown, and you can edit it and run it again." />
+      <PageHead title="Ask a question, see the SQL" lede="Your question becomes one read-only SQL query over the DuckDB model. The SQL is always shown, and you can edit it and run it again." />
       <div className="grid g3">
         <Card title="Question" className="span2">
           <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="toolbar">

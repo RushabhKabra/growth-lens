@@ -36,28 +36,31 @@ def money(x):
 
 # ------------------------------------------------------------------ facts
 def promo_scorecard(weeks: int = 13) -> pd.DataFrame:
+    """Every promo event for our items in every market, latest `weeks` weeks."""
     con = connect(read_only=True)
     try:
         combos = con.execute("SELECT DISTINCT brand, segment FROM dim_product WHERE is_ours").fetchall()
-        banners = [r[0] for r in con.execute("SELECT DISTINCT banner FROM dim_market").fetchall()]
-        lp = dict(((b, s), p) for b, s, p in con.execute(
-            "SELECT brand, segment, avg(list_price) FROM dim_product WHERE is_ours GROUP BY ALL").fetchall())
+        markets = [r[0] for r in con.execute("SELECT market FROM dim_market ORDER BY 1").fetchall()]
+        lp = dict(((b, s, m), p) for b, s, m, p in con.execute(
+            "SELECT s.brand, s.segment, s.market, sum(p.list_price * s.units) / sum(s.units) "
+            "FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL").fetchall())
         latest = con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]
         rows = []
         for brand, seg in combos:
-            for banner in banners:
-                s = q("promo_series", con, brand=brand, segment=seg, banner=banner)
-                if s.empty:
+            for market in markets:
+                if (brand, seg, market) not in lp:
                     continue
-                _, ev = analytics.promo_events(s, lp[(brand, seg)])
+                s = q("promo_series", con, brand=brand, segment=seg, market=market)
+                _, ev = analytics.promo_events(s, lp[(brand, seg, market)])
                 if ev.empty:
                     continue
                 ev = ev[pd.to_datetime(ev.start) > pd.Timestamp(latest) - pd.Timedelta(weeks=weeks)]
                 for r in ev.itertuples():
-                    rows.append({"brand": brand, "segment": seg, "banner": banner, "start": r.start,
+                    rows.append({"brand": brand, "segment": seg, "market": market, "start": r.start,
                                  "weeks": r.weeks, "depth_pct": r.depth_pct, "lift_pct": r.lift_pct,
-                                 "incremental_units": r.incremental, "post_dip_pct": r.post_dip_pct,
-                                 "spend": r.spend, "roi": r.roi})
+                                 "breakeven_lift": r.breakeven_lift, "incremental_units": r.incremental,
+                                 "post_dip_pct": r.post_dip_pct, "spend": r.spend, "roi": r.roi,
+                                 "breakeven_funded_pct": r.breakeven_funded_pct})
     finally:
         con.close()
     return pd.DataFrame(rows)
@@ -77,7 +80,7 @@ def build_facts() -> dict:
     return {
         "overview": o,
         "l4_dollars": float(l4.dollars.sum()), "l4_yoy": float(l4.dollars.sum() / l4.dollars_ya.sum() - 1),
-        "share_change": sh["change"], "who_took": sh["who_took_our_share"],
+        "share_change": sh["change"], "switching": sh["switching"],
         "elasticity": pr["elasticity"], "price_gaps": pr["gaps"],
         "sales_by_brand": sales_b, "sales_by_banner": banner, "trend": trend,
         "promos": promos, "opportunities": opp, "quality": qual,
@@ -90,10 +93,12 @@ def insights(f: dict) -> list[str]:
         f"Week ending {o['latest_week']}: our sales were {money(o['latest_week_dollars'])}, "
         f"{pct(o['latest_week_yoy'])} vs the same week last year. Latest 4 weeks: {money(f['l4_dollars'])}, "
         f"{pct(f['l4_yoy'])} vs a year ago.",
-        f"Latest 52 weeks: our sales {pct(o['our_yoy'])} while the category moved {pct(o['cat_yoy'])}. "
+        f"Latest 52 weeks, like-for-like: our sales {pct(o['our_yoy'])} while the category moved {pct(o['cat_yoy'])}. "
         f"Our dollar share is {o['our_share_l52'] * 100:.1f}% ({o['our_share_chg_pts']:+.1f} pts).",
         f"Private label share is {o['pl_share_l52'] * 100:.1f}% ({o['pl_share_chg_pts']:+.1f} pts), "
-        "the biggest gainer in the category.",
+        "the biggest gainer in the category." + (
+            f" {o['lfl_excluded_market_weeks']} market-weeks without a prior-year match were left out "
+            f"({o['lfl_excluded_markets']})." if o["lfl_excluded_market_weeks"] else ""),
     ]
     e = f["elasticity"]
     if e:
@@ -102,10 +107,13 @@ def insights(f: dict) -> list[str]:
                    f"{-e['elasticity']:.1f}%, so the March price increase lost volume while raising price per unit.")
     p = f["promos"]
     if len(p):
-        worst = p.sort_values("roi").iloc[0]
-        out.append(f"{len(p)} promo events in the latest 13 weeks: average lift {p.lift_pct.mean() * 100:.0f}%, "
-                   f"average ROI {p.roi.mean() * 100:.0f}%. Weakest: {worst.brand} {worst.segment} at "
-                   f"{worst.banner} ({worst.roi * 100:.0f}% ROI at {worst.depth_pct * 100:.0f}% off).")
+        a = config.ASSUMPTIONS
+        pays = int((p.roi > 0).sum())
+        be = p.breakeven_lift.replace(float("inf"), float("nan")).median()
+        out.append(f"{len(p)} promo events in the latest 13 weeks: median lift {p.lift_pct.median() * 100:.0f}% "
+                   f"against a median break-even lift of {be * 100:.0f}%, so {pays} paid back. This assumes we fund "
+                   f"{a['trade_funded_pct']:.0%} of the discount; the median event could pay back at up to "
+                   f"{p.breakeven_funded_pct.median():.0%} funding.")
     if len(f["opportunities"]):
         top = f["opportunities"].iloc[0]
         out.append(f"Top growth opportunity: {top.description} at {top.market}, %ACV {top.acv:.0f} vs a "
@@ -141,14 +149,18 @@ def llm_rephrase(lines: list[str]) -> tuple[list[str], str]:
 LIMITATIONS = [
     "[Assumption] All data is synthetic, generated for this demo. It mimics NielsenIQ-style, Numerator-style, "
     "retailer POS and shipment formats; none of it is real.",
-    "[Assumption] Latest 52 weeks vs prior 52 weeks uses Saturday week-ending dates; year-ago weeks are 364 days back.",
-    "[Assumption] Promo baseline = median of the 8 prior clean weeks (no promo, not a post-promo week). "
-    "Overlapping competitor promos are not separated out.",
+    "[Assumption] Latest 52 weeks vs prior 52 weeks is like-for-like: a market-week counts only if that market also "
+    "has data 364 days away. Share is dollar share.",
+    "[Assumption] Promo baseline = median of the 8 prior clean weeks: no promo, not in the 2 weeks after one, "
+    "and no competitor promo in the same segment and market. It has no seasonal adjustment.",
     f"[Assumption] Promo ROI uses a {config.ASSUMPTIONS['gross_margin_pct']:.0%} gross margin, "
     f"{config.ASSUMPTIONS['retailer_margin_pct']:.0%} retailer margin, a ${config.ASSUMPTIONS['promo_fixed_fee']:,.0f} "
-    "fixed fee per event, and assumes we fund the full discount.",
+    f"fixed fee per event per market, and {config.ASSUMPTIONS['trade_funded_pct']:.0%} of the discount funded by us. "
+    "ROI is driven by these settings, so the report also shows each event's break-even lift and break-even funding share.",
+    "[Assumption] The post-promo dip counts the 2 weeks after a promo. Cannibalization of our other items, "
+    "retailer category profit, and stale returns are not modelled.",
     "[Assumption] Elasticity comes from one price step per item; other events in the same weeks could bias it. "
-    "Read the confidence interval, not just the point estimate.",
+    "The interval uses Newey-West errors. Recovering the generator's true value is a sanity check, not proof.",
     "[Confirmed] Missing weeks are not imputed (see Data quality). Totals for those weeks are understated.",
     "[Unknown] Retailer-specific actions (shelf changes, out-of-stocks) are not in the data.",
 ]
@@ -243,10 +255,10 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
     if len(p):
         top = p.sort_values("roi").head(8)
         story += [Paragraph("Promotions, latest 13 weeks (8 lowest ROI)", h2),
-                  table(top, ["brand", "segment", "banner", "start", "depth_pct", "lift_pct", "roi"],
-                        [str, str, str, day, p0, p0, p0],
-                        [1.0 * inch, 1.2 * inch, 1.4 * inch, 0.9 * inch, 0.7 * inch, 0.7 * inch, 0.7 * inch],
-                        ["Brand", "Segment", "Retailer", "Start", "Discount", "Lift", "ROI"], num_from=4)]
+                  table(top, ["segment", "market", "start", "depth_pct", "lift_pct", "breakeven_lift", "roi"],
+                        [str, str, day, p0, p0, lambda x: "n/a" if x == float("inf") else f"{x * 100:.0f}%", p0],
+                        [1.2 * inch, 1.9 * inch, 0.9 * inch, 0.7 * inch, 0.6 * inch, 0.8 * inch, 0.6 * inch],
+                        ["Segment", "Market", "Start", "Discount", "Lift", "Break-even lift", "ROI"], num_from=3)]
     op = f["opportunities"]
     if len(op):
         story += [Paragraph("Top growth opportunities", h2),

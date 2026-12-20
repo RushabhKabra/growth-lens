@@ -19,6 +19,43 @@ Justification (5 lines):
 4. A CLI fits the pipeline and the scheduled report, so both are also exposed as `make` targets.
 5. So: a web app for people, and `make` commands for automation. That matches the brief's default.
 
+## 1a. Council 1: what to build (council/01-what-to-build.md)
+
+**Verdict:** keep the web app and the default stack; cut the 5-minute demo to one storyline (reconciliation → share → promotions → Monday report → a question with its SQL); keep the other features built for Q&A; host it with a recorded fallback.
+
+**Dissent:**
+- The Contrarian said the Next.js/TypeScript front end shows skills the posting didn't ask for, and that the Power BI export is the only feature that fits the team's real workflow.
+- The Expansionist wanted the opportunity finder as the closer. All five peer reviewers rejected that: a "$ upside" on invented data is the easiest number to attack.
+- The First Principles Thinker said the product is really just reconciliation; the rest is a weaker copy of tools the team already pays for.
+
+**What I chose and why:**
+- [Confirmed] Kept the web app and stack. Every advisor agreed, and it is already built and tested.
+- [Confirmed] Rebuilt the landing page as "This week's story": five numbered steps, numbers pulled live from the API, opening on the reconciliation flag. The nav now has a "Demo path" group and an "Also built" group, and every screen is named after the question it answers.
+- [Confirmed] Added "Show the SQL" panels on the reconciliation, share, promotions, sales and pricing screens, answering the blind spot that the candidate's own SQL and Python were never on screen.
+- [Confirmed] MVP split changed: J (plain-English SQL) moved into the MVP; E (pricing) moved to v2. See REQUIREMENTS.md.
+- [Assumption] Kept the opportunity finder out of the demo for the reviewers' reason. It stays built as a Q&A answer.
+- [Assumption] Answered the "you planted the problems" attack by saying so on the landing page and pointing to the list in growthlens/generate.py.
+- [Unknown] Hosting is the council's "one thing to do first", but deploying needs your go-ahead. `render.yaml` is ready; not deployed.
+- [Assumption] For the recorded fallback, Playwright records a video of the demo path (docs/demo/), since I can't screen-record your Mac.
+
+## 1b. Council 2: metrics, data model, baseline (council/02-metrics-review.md)
+
+**Verdict:** "0 of 254 promos pay back" came from the settings, not the data. Fix the ROI funding model first, then measure promos per market on a real calendar, make L52 vs P52 like-for-like, widen the dip window, keep competitor-promo weeks out of the baseline, take "who took our share" from the panel, and use autocorrelation-robust errors.
+
+**Dissent:** the Expansionist wanted to build a promo-depth simulator and a pricing recommendation on top of the existing numbers. All five peer reviewers called that its biggest blind spot (it builds on the broken ROI), so it went to "later".
+
+**What I chose and why** (all [Confirmed] in code, with tests; 35 → 43 pytest tests):
+1. `promo_roi` takes a funded share and returns break-even lift and break-even funding share. Default funding 50% [Assumption].
+2. Promos are measured per market (banner × region), with the full weekly calendar from `dim_week`.
+3. Missing weeks stay missing; "the week after" is the next calendar week.
+4. `v_sales_lfl` makes L52 vs P52 like-for-like; the overview, share and sales screens use it and say what was dropped.
+5. The dip covers 2 weeks, and both are kept out of the baseline.
+6. Weeks with a competitor promo in the same segment and market are kept out of the baseline.
+7. "Who took our share" now shows panel switching, not a proportional split.
+8. Elasticity uses Newey-West errors within each series. The CI barely moved on the demo data (logged as a property of the generator).
+- [Assumption] The promo fee went from $1,500 to $250 per event per market. Moving events to market level would otherwise have charged a banner-wide event 2–4 fees. METRICS.md shows a sensitivity table across funding and fee, so the choice is visible rather than tuned.
+- Explained rather than fixed (METRICS.md "Known limits"): no seasonality in the baseline, no cannibalization, manufacturer view only, no uncertainty on single-event lift, reconciliation against each stream's own median, judgment-call opportunity settings.
+
 ## 2. Stack
 
 Kept the default stack: DuckDB (SQL in /sql), Python (pandas, statsmodels), FastAPI, Next.js + TypeScript + Recharts, pytest + Playwright, `make dev`. No change needed.
@@ -56,7 +93,7 @@ Kept the default stack: DuckDB (SQL in /sql), Python (pandas, statsmodels), Fast
 
 ## 6. Skills (from ~/.agents/skills)
 
-All 14 SKILL.md files were read before building (humanizer-zh too, which applies to Chinese text only).
+All 17 SKILL.md files in ~/.agents/skills were read (humanizer-zh too, which applies to Chinese text only).
 
 | Skill | Used? | How |
 |---|---|---|
@@ -71,6 +108,9 @@ All 14 SKILL.md files were read before building (humanizer-zh too, which applies
 | humanizer | Yes | Its checklist (no staged contrasts, no inflated words, plain verbs, numbers checked against the source) applied to README.md and docs/CASE_STUDY.md. |
 | playwright-cli | Partly | E2E tests use @playwright/test (the same engine) so they live in the repo and run with `make e2e`. |
 | reverse-engineer-anything | No | Nothing to reverse engineer. |
+| llm-council | Yes | Three runs, as pre-approved: council/01, 02, 03. Sub-agents only, so no API key was needed. |
+| brag | No | It makes a 15–25 s launch video with Hyperframes, not resume bullets. docs/RESUME_BULLETS.md is written by hand instead. |
+| configure-ecc | Read only | It reconfigures ECC plugin scopes and hooks. Your global config was not touched. |
 | using-superpowers | Read | Process guidance; the brief's no-questions rule takes precedence. |
 | find-skills | Read | Suggestions below, not installed. |
 

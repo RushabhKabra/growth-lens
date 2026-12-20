@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Legend, PageHead, Select, Severity, Status } from "@/components/ui";
+import SqlPeek from "@/components/SqlPeek";
 import { postJSON, qs, useApi } from "@/lib/api";
 import { AXIS, C, num } from "@/lib/format";
 
@@ -25,7 +26,7 @@ export default function QualityPage() {
   };
   return (
     <>
-      <PageHead title="Data quality & reconciliation"
+      <PageHead title="Why don't the numbers agree?"
                 lede="Rule checks on every load (nulls, duplicates, gaps, UPC and SKU matching, outliers, units vs cases) and a weekly cross-check of POS, syndicated and shipments. Each run writes a methods note.">
         <button onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>
       </PageHead>
@@ -92,6 +93,7 @@ export default function QualityPage() {
         </Card>
         <Card title="Methods note (written automatically each run)" className="span2">
           <div className="methods" data-testid="methods-note">{data?.methods_note}</div>
+          <SqlPeek name="20_facts" note="Every cleaning rule, each leaving a flag column. The reconciliation itself is in growthlens/quality.py." />
         </Card>
       </div>
     </>

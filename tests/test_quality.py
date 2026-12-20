@@ -83,3 +83,16 @@ def test_upc_check_digit_sql_matches_python():
             assert sql == eleven + generate.upc_check_digit(eleven)
     finally:
         con.close()
+
+
+def test_like_for_like_drops_counterparts_of_missing_weeks():
+    con = db.connect(read_only=True)
+    try:
+        dropped = con.execute("SELECT DISTINCT market, week_ending FROM v_lfl_excluded ORDER BY 2").fetchall()
+        n_l52 = con.execute("""SELECT count(DISTINCT week_ending) FROM v_sales_lfl
+                               WHERE market = 'Cedar Market - Atlantic' AND l52_bucket = 'L52'""").fetchone()[0]
+    finally:
+        con.close()
+    # P52 is missing W/E 2025-08-09 and 08-16, so their L52 counterparts are left out too
+    assert [str(w) for _, w in dropped] == ["2026-08-08", "2026-08-15"]
+    assert n_l52 == 50

@@ -2,32 +2,28 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const GROUPS: { name: string; links: { href: string; label: string; tag?: string }[] }[] = [
-  { name: "Start", links: [{ href: "/", label: "Overview" }] },
+const GROUPS: { name: string; links: { href: string; label: string }[] }[] = [
   {
-    name: "Data",
+    // The 5-minute demo runs top to bottom through this group (Council 1).
+    name: "Demo path",
     links: [
-      { href: "/hub", label: "Data hub" },
-      { href: "/quality", label: "Quality & reconciliation" },
+      { href: "/", label: "This week's story" },
+      { href: "/quality", label: "1. Why don't the numbers agree?" },
+      { href: "/share", label: "2. Who is taking our share?" },
+      { href: "/promotions", label: "3. Which promotions pay back?" },
+      { href: "/reports", label: "4. Monday report" },
+      { href: "/ask", label: "5. Ask a question (SQL shown)" },
     ],
   },
   {
-    name: "Analysis",
+    name: "Also built",
     links: [
-      { href: "/sales", label: "Sales performance" },
-      { href: "/share", label: "Market share" },
-      { href: "/pricing", label: "Pricing" },
-      { href: "/promotions", label: "Promotions" },
-      { href: "/panel", label: "Consumer panel", tag: "v2" },
-      { href: "/opportunities", label: "Growth opportunities", tag: "v2" },
-    ],
-  },
-  {
-    name: "Output",
-    links: [
-      { href: "/reports", label: "Weekly report" },
-      { href: "/ask", label: "Ask in plain English", tag: "v2" },
-      { href: "/exports", label: "Power BI export", tag: "v2" },
+      { href: "/sales", label: "How are we selling?" },
+      { href: "/pricing", label: "Did the price increase hurt?" },
+      { href: "/panel", label: "Who buys, and who switched?" },
+      { href: "/opportunities", label: "Where can we grow?" },
+      { href: "/hub", label: "Load and map files" },
+      { href: "/exports", label: "Export to Power BI" },
     ],
   },
 ];
@@ -44,7 +40,6 @@ export default function Nav() {
           {g.links.map((l) => (
             <Link key={l.href} href={l.href} aria-current={path === l.href ? "page" : undefined}>
               {l.label}
-              {l.tag && <span className="tag">{l.tag}</span>}
             </Link>
           ))}
         </div>

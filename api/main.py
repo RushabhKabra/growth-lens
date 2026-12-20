@@ -63,8 +63,8 @@ def pricing(brand: str = "Maple Hearth", segment: str = "White Loaf"):
 
 
 @app.get("/api/promotions")
-def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", banner: str = "Northway Grocers"):
-    return analytics.promotions(brand, segment, banner)
+def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", market: str = "Northway Grocers - Ontario"):
+    return analytics.promotions(brand, segment, market)
 
 
 @app.get("/api/quality")
@@ -75,6 +75,16 @@ def quality():
 @app.get("/api/quality/stream")
 def quality_stream(banner: str, region: str):
     return analytics.recon_stream(banner, region)
+
+
+@app.get("/api/sql/{name}")
+def sql_source(name: str):
+    """The SQL behind a screen, so reviewers can read it. Only files in sql/ are served."""
+    candidates = [config.SQL_DIR / "analytics" / f"{name}.sql", config.SQL_DIR / f"{name}.sql"]
+    path = next((p for p in candidates if p.is_file() and p.resolve().is_relative_to(config.SQL_DIR.resolve())), None)
+    if path is None:
+        raise HTTPException(404, "No such SQL file")
+    return {"name": name, "path": str(path.relative_to(config.ROOT)), "sql": path.read_text()}
 
 
 @app.post("/api/pipeline/run")

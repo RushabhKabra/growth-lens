@@ -39,18 +39,32 @@ def velocity(dollars: float, acv: float, weeks: int = 1) -> float:
     return dollars / acv / weeks if acv else float("nan")
 
 
-def baseline(units, on_promo, window: int = 8) -> np.ndarray:
+def post_promo_mask(on_promo, weeks: int = 1) -> np.ndarray:
+    """True for the `weeks` weeks after each promo ends (stopping early if another promo starts)."""
+    p = np.asarray(on_promo, dtype=bool)
+    out = np.zeros_like(p)
+    for k in range(1, weeks + 1):
+        shifted = np.zeros_like(p)
+        shifted[k:] = p[:-k] if k < len(p) else False
+        out |= shifted
+    return out & ~p
+
+
+def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None) -> np.ndarray:
     """Rolling baseline: median of the last `window` clean weeks before each week.
 
-    A clean week is not on promo and not the week right after a promo (the post-promo
-    dip would drag the baseline down). The first weeks, with no history, borrow the
-    median of the first `window` clean weeks.
+    The series must be on a complete weekly calendar (missing weeks as NaN), so
+    "the week after" means the next calendar week, not the next row.
+    A clean week has data, is not on promo, is not in the `post_weeks` weeks after a
+    promo (the dip would drag the baseline down), and is not flagged in `exclude`
+    (for example a week when a competitor in the same segment and market was on promo).
+    The first weeks, with no history, borrow the median of the first `window` clean weeks.
     """
     u = np.asarray(units, dtype=float)
     p = np.asarray(on_promo, dtype=bool)
-    post = np.zeros_like(p)
-    post[1:] = p[:-1] & ~p[1:]
-    clean = ~p & ~post
+    clean = ~p & ~post_promo_mask(p, post_weeks) & ~np.isnan(u)
+    if exclude is not None:
+        clean &= ~np.asarray(exclude, dtype=bool)
     clean_idx = np.flatnonzero(clean)
     first = np.median(u[clean_idx[:window]]) if len(clean_idx) else np.nan
     out = np.empty_like(u)
@@ -71,21 +85,39 @@ def lift(incremental_units: float, baseline_units: float) -> float:
 
 
 def post_promo_dip(actual_after: float, baseline_after: float) -> float:
-    """Dip % in the week after a promo = actual / baseline - 1 (negative means a dip)."""
+    """Dip % after a promo = actual / baseline − 1 over the post-promo window (negative = dip)."""
     return actual_after / baseline_after - 1 if baseline_after else float("nan")
 
 
 def promo_roi(incremental_units: float, dip_units: float, promo_units: float,
-              discount_per_unit: float, unit_margin: float, fixed_fee: float) -> dict:
-    """Promo ROI = (incremental margin - margin lost in the dip - spend) / spend.
+              discount_per_unit: float, unit_margin: float, fixed_fee: float,
+              funded_pct: float = 1.0) -> dict:
+    """Promo ROI and the two break-even answers a finance director asks for.
 
-    spend = discount per unit x all units sold on promo (we fund the whole discount,
-    including on units that would have sold anyway) + the fixed fee.
+    spend  = funded_pct × discount per unit × all promo units + fixed fee
+             (we pay our share of the discount on every promo unit, including the
+             baseline units that would have sold anyway)
+    margin = (incremental units − dip units) × unit margin
+    ROI    = (margin − spend) / spend
+
+    breakeven_lift: the lift (incremental / baseline) at which ROI = 0, at this funding.
+                    inf if our share of the discount exceeds the unit margin.
+    breakeven_funded_pct: the largest share of the discount we could fund and still
+                    break even with the lift this event actually got (0 if even
+                    zero funding loses money after the fee).
     """
-    spend = discount_per_unit * promo_units + fixed_fee
-    gain = incremental_units * unit_margin - max(dip_units, 0) * unit_margin
-    return {"spend": spend, "incremental_margin": gain,
-            "roi": (gain - spend) / spend if spend else float("nan")}
+    f, d, m = funded_pct, discount_per_unit, unit_margin
+    base_units = promo_units - incremental_units
+    spend = f * d * promo_units + fixed_fee
+    gain = (incremental_units - max(dip_units, 0)) * m
+    roi = (gain - spend) / spend if spend else float("nan")
+    if base_units > 0 and m > f * d:
+        be_lift = (f * d * base_units + fixed_fee + m * max(dip_units, 0)) / (base_units * (m - f * d))
+    else:
+        be_lift = float("inf")
+    be_funded = (gain - fixed_fee) / (d * promo_units) if d * promo_units > 0 else float("nan")
+    return {"spend": spend, "incremental_margin": gain, "roi": roi,
+            "breakeven_lift": be_lift, "breakeven_funded_pct": float(np.clip(be_funded, 0, 1))}
 
 
 def log_log_elasticity(df: pd.DataFrame, fixed_effects: str | None = "series") -> dict:
@@ -95,7 +127,7 @@ def log_log_elasticity(df: pd.DataFrame, fixed_effects: str | None = "series") -
                  + c * on_promo + seasonality + trend + series fixed effects
 
     b_reg is the regular (shelf) price elasticity; b_promo is the response to temporary
-    discounts. Both come with 95 % confidence intervals (HC1 robust errors).
+    discounts. Both come with 95 % confidence intervals (Newey-West HAC errors, 4 lags, within series).
     Expects columns: units, price, base_price, on_promo, week_of_year, t, [series].
     """
     import statsmodels.formula.api as smf
@@ -112,7 +144,15 @@ def log_log_elasticity(df: pd.DataFrame, fixed_effects: str | None = "series") -
     rhs = "ln_base + ln_disc + promo + s1 + c1 + s2 + c2 + t"
     if fixed_effects and fixed_effects in d and d[fixed_effects].nunique() > 1:
         rhs += f" + C({fixed_effects})"
-    fit = smf.ols(f"ln_u ~ {rhs}", data=d).fit(cov_type="HC1")
+    d = d.sort_values([fixed_effects, "t"]) if fixed_effects in d else d.sort_values("t")
+    model = smf.ols(f"ln_u ~ {rhs}", data=d)
+    if fixed_effects in d:
+        # Newey-West (HAC) errors within each series: weekly sales are autocorrelated, and
+        # plain HC1 errors would make the interval look tighter than it is (Council 2).
+        groups = pd.factorize(d[fixed_effects])[0]
+        fit = model.fit(cov_type="hac-panel", cov_kwds={"groups": groups, "maxlags": 4})
+    else:
+        fit = model.fit(cov_type="HAC", cov_kwds={"maxlags": 4})
     ci = fit.conf_int()
     return {
         "elasticity": float(fit.params["ln_base"]),

@@ -12,7 +12,7 @@ export default function OpportunitiesPage() {
   const max = Math.max(1, ...rows.map((r) => r.upside_annual));
   return (
     <>
-      <PageHead title="Growth opportunities" lede="Our item × retailer-region gaps, ranked by estimated annual $ upside. Inputs: %ACV gap, velocity and price gap, latest 13 weeks." />
+      <PageHead title="Where can we grow?" lede="Our item × retailer-region gaps, ranked by estimated annual $ upside. Inputs: %ACV gap, velocity and price gap, latest 13 weeks." />
       <Status loading={loading} error={error} />
       <Card title={`Top ${rows.length} opportunities, about ${money(total)} a year combined`} note={data?.method}>
         <div className="table-wrap">
