@@ -2,6 +2,12 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.16.1: fixes from the first real promotion fit
+- The promotion loader finds column names under a title row, as in dunnhumby's workbook, and reads numbers stored as text.
+- An empty plan (no event leaves both sides ahead) keeps its columns, so the Power BI export still writes a readable plan table; the planner page says which multi-week assumption it used.
+- Tests pin the planner's assumptions, so they pass whether or not a fitted file is on the machine.
+- 132 pytest and 31 Playwright tests.
+
 ## 0.16.0: single sign-on
 - Sign in through Microsoft Entra ID, Google or another OpenID Connect provider ("Sign in with Microsoft" on the sign-in page), into the same accounts and roles. Set up in docs/SSO_SETUP.md; needs an app registered with your provider.
 - Authorization code flow with PKCE, state and nonce; the ID token's signature, issuer, audience and expiry are checked. Microsoft accounts match on the sign-in name, not the editable email; each account is tied to the provider's user ID at its first sign-in.

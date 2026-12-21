@@ -3,12 +3,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from growthlens import analytics, metrics, planner
+from growthlens import analytics, frat, metrics, planner
 
 
 @pytest.fixture(scope="module")
-def plan():
-    return planner.plan(2027)
+def plan(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as mp:                   # the assumptions, not a local fitted file
+        mp.setattr(frat, "OUT_JSON", tmp_path_factory.mktemp("p") / "none.json")
+        return planner.plan(2027)
 
 
 def test_response_curve_recovers_the_planted_one():

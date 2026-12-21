@@ -140,7 +140,9 @@ test("planner shows a both-sides plan and what each line needs", async ({ page }
   test.setTimeout(90_000);
   await page.goto("/planner");
   await expect(page.getByTestId("plan-this-year")).toContainText("lost value", { timeout: 60_000 });
-  await expect(page.getByTestId("plan-table")).toContainText("Sourdough");
+  // a plan, or (once real promotion data is fitted and lift fades) none that leaves both sides ahead
+  await expect(page.getByTestId("plan-table").or(page.getByTestId("plan-empty"))).toBeVisible();
+  if (await page.getByTestId("plan-table").isVisible()) await expect(page.getByTestId("plan-table")).toContainText("Sourdough");
   await expect(page.getByTestId("plan-levers")).toContainText("White Loaf");
 });
 

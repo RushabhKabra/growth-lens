@@ -12,7 +12,8 @@ type Plan = { year: number; slots: Slot[]; defaults: Money;
   summary: { slots: number; items_markets: number; our_margin: number; retailer_gain: number; joint_value: number;
     this_year: { events: number; our_net: number; retailer_gain: number; joint_value: number; events_destroying_value: number } };
   levers: { segment: string; break_even_fee: number; best_depth: number; best_weeks: number }[];
-  rules: { depths: number[]; lengths: number[]; max_weeks_per_year: number; min_gap_weeks: number }; assumptions: Money };
+  rules: { depths: number[]; lengths: number[]; max_weeks_per_year: number; min_gap_weeks: number }; assumptions: Money;
+  promo_priors?: { week_share: number[]; source: string } };
 
 export default function PlannerPage() {
   const [year, setYear] = useState("2027");
@@ -41,7 +42,7 @@ export default function PlannerPage() {
       {data && (
         <div className="grid g2">
           <Card title={`Recommended events, ${year}`} className="span2"
-                note={`Funding: the share of the discount we pay; the retailer pays the rest. Any share in the range leaves both sides ahead; the plan proposes the middle. At most ${data.rules.max_weeks_per_year} promo weeks per item and market, ${data.rules.min_gap_weeks}+ weeks apart. Assumes no competitor promotions and normal weather.`}>
+                note={`Funding: the share of the discount we pay; the retailer pays the rest. Any share in the range leaves both sides ahead; the plan proposes the middle. At most ${data.rules.max_weeks_per_year} promo weeks per item and market, ${data.rules.min_gap_weeks}+ weeks apart. Assumes no competitor promotions and normal weather.${data.promo_priors ? ` Weeks 2 and 3 of an event keep ${pct(data.promo_priors.week_share[1], 0, false)} and ${pct(data.promo_priors.week_share[2], 0, false)} of week 1's lift (${data.promo_priors.source}).` : ""}`}>
             {data.slots.length === 0 ? <p data-testid="plan-empty">No event creates value for both sides under these assumptions. The table below shows what each product line would need.</p> : (
               <div className="table-wrap">
                 <table data-testid="plan-table">

@@ -19,3 +19,11 @@ def model():
     generate.main()
     pipeline.run()
     yield
+
+
+@pytest.fixture(autouse=True)
+def no_fitted_promo_priors(monkeypatch, tmp_path):
+    """Tests see the planner's assumptions (lift holds, no traffic) whether or not a fitted
+    growthlens/priors/promo_priors.json is on this machine. Tests of the fitted path set their own."""
+    from growthlens import frat
+    monkeypatch.setattr(frat, "OUT_JSON", tmp_path / "no_promo_priors.json")

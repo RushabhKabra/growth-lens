@@ -168,7 +168,8 @@ def plan(year: int = 2027, overrides: dict | None = None) -> dict:
                 taken.append((start, end))
                 used += r.weeks
                 chosen.append(r._asdict())
-    pl = pd.DataFrame(chosen).drop(columns="Index", errors="ignore")
+    cols = [c for c in allc.columns] + [c for c in ("fair_funded_pct", "our_margin", "retailer_gain") if c not in allc]
+    pl = pd.DataFrame(chosen, columns=["Index", *cols]).drop(columns="Index")   # keeps its columns when empty
     if len(pl):
         pl = pl.sort_values(["week_ending", "joint_value"], ascending=[True, False])
     pf = analytics.promo_portfolio(52, overrides)

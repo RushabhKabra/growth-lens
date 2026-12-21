@@ -70,6 +70,24 @@ def _rename(df: pd.DataFrame) -> pd.DataFrame:
     return df.rename(columns=out)[list(dict.fromkeys(out.values()))]
 
 
+_KNOWN = {n for names in ALIASES.values() for n in names}
+
+
+def _header_fixed(t: pd.DataFrame) -> pd.DataFrame:
+    """Sheets often have a title row or two above the column names: use the first of the top ten
+    rows with at least two known names as the header."""
+    if sum(_norm(c) in _KNOWN for c in t.columns) >= 2:
+        return t
+    for i in range(min(10, len(t))):
+        row = [_norm(v) for v in t.iloc[i].tolist()]
+        if sum(v in _KNOWN for v in row) >= 2:
+            out = t.iloc[i + 1:].copy()
+            out.columns = [str(v) for v in t.iloc[i].tolist()]
+            out = out.loc[:, [c not in ("nan", "None") for c in out.columns]]
+            return out.infer_objects()
+    return t
+
+
 def load(path: str | Path) -> pd.DataFrame:
     """One row per store x product x week, with its category if a product table is there.
     Takes a folder of CSV or Excel files, or one Excel workbook with a sheet per table."""
@@ -84,7 +102,7 @@ def load(path: str | Path) -> pd.DataFrame:
     else:
         tables = list(pd.read_excel(path, sheet_name=None).values()) if path.suffix.lower() in (".xlsx", ".xls") \
             else [pd.read_csv(path)]
-    tables = [_rename(t) for t in tables]
+    tables = [_rename(_header_fixed(t)) for t in tables]
     tx = max((t for t in tables if {"units", "week"} <= set(t.columns)), key=len, default=None)
     if tx is None:
         raise ValueError("No table with weekly unit sales found (looked for columns like WEEK_END_DATE and UNITS)")
@@ -95,6 +113,9 @@ def load(path: str | Path) -> pd.DataFrame:
         prod = next((t for t in tables if {"upc", "category"} <= set(t.columns) and "units" not in t.columns), None)
         if prod is not None:
             tx = tx.merge(prod[["upc", "category"]].drop_duplicates("upc"), on="upc", how="left")
+    for c in ("units", "visits", "spend", "price", "base_price"):
+        if c in tx:
+            tx[c] = pd.to_numeric(tx[c], errors="coerce")
     tx["week"] = pd.to_datetime(tx["week"], errors="coerce")
     for c in ("feature", "display"):
         tx[c] = pd.to_numeric(tx[c], errors="coerce").fillna(0).astype(bool) if c in tx else False
@@ -116,7 +137,8 @@ def _panel(tx: pd.DataFrame) -> pd.DataFrame:
     for _, g in tx.sort_values("week").groupby(["store", "upc"]):
         g = g.set_index("week").asfreq("7D").reset_index()
         g[["store", "upc", "category"]] = g[["store", "upc", "category"]].ffill().bfill()
-        g["promo"] = g.promo.fillna(False).astype(bool)
+        for c in ("promo", "feature", "display"):
+            g[c] = g[c].astype("boolean").fillna(False).astype(bool)
         after = g.promo.shift(1, fill_value=False) & ~g.promo
         clean = ~g.promo & ~after & g.units.notna()
         g["baseline"] = g.units.where(clean).shift(1).rolling(BASE_WINDOW * 3, min_periods=4) \
@@ -226,6 +248,16 @@ def write(res: dict) -> None:
     lines += ["", "## Store traffic", ""]
     if tr.get("halo_per_extra_dollar") is None:
         lines.append(f"[Unknown] {tr.get('note', 'Not measured')}.")
+    elif tr["halo_per_extra_dollar"] <= 0 or tr["other_categories_range"][0] <= 0:
+        lo, hi = tr["other_categories_range"]
+        lines.append(f"[Confirmed] No traffic lift found. In a store-week when a category is on promotion, the other "
+                     f"categories sell {tr['other_categories_pct']:+.1%} (95% range {lo:+.1%} to {hi:+.1%}) against the same "
+                     f"store and week pattern, while the promoted category sells {tr['promoted_category_pct']:+.1%}. "
+                     "The retailer's P&L therefore counts no extra sales in other aisles, as before.")
+        lines.append("")
+        lines.append("[Assumption] A negative effect isn't carried over to bread: these categories aren't the whole store, "
+                     "and the cause isn't known (shoppers' budgets, or limited flyer space going to one category at a "
+                     "time, would both look like this).")
     else:
         lo, hi = tr["other_categories_range"]
         lines.append(f"[Confirmed] In a store-week when a category is on promotion, the other categories sell "

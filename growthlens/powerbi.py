@@ -72,8 +72,10 @@ def _results() -> dict[str, pd.DataFrame]:
         "RetailerGain": ev.retailer_gain, "RetailerBreakevenFundedPct": ev.retailer_breakeven_funded_pct,
         "WinWin": ev.win_win, "OwnSwitchRate": ev.own_switch_rate, "CompetitorSwitchRate": ev.comp_switch_rate})
     p = planner.plan(2027)
-    sl = pd.DataFrame(p["slots"])
-    plan = pd.DataFrame() if sl.empty else sl.merge(upc, on=["brand", "segment"], how="left").pipe(lambda d: pd.DataFrame({
+    sl = pd.DataFrame(p["slots"], columns=None if p["slots"] else [        # an empty plan keeps its columns
+        "brand", "segment", "market", "week_ending", "weeks", "holiday", "depth", "fair_funded_pct", "f_retailer",
+        "f_us", "net_incremental", "our_margin", "retailer_gain", "joint_value"])
+    plan = sl.merge(upc, on=["brand", "segment"], how="left").pipe(lambda d: pd.DataFrame({
         "PlanYear": p["year"], "UPC": d.upc, "Brand": d.brand, "Segment": d.segment, "Market": d.market,
         "StartWeek": pd.to_datetime(d.week_ending), "Weeks": d.weeks, "Holiday": d.holiday, "DiscountPct": d.depth,
         "FundingSharePct": d.fair_funded_pct, "FundingMinPct": d.f_retailer, "FundingMaxPct": d.f_us,

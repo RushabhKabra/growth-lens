@@ -112,8 +112,35 @@ def test_planner_uses_the_fitted_week_shares(monkeypatch):
             {"retailer_margin_pct": 0.3, "promo_fixed_fee": 0.0})
     monkeypatch.setattr(planner, "LENGTHS", [3])
     monkeypatch.setattr(planner, "DEPTHS", [0.25])
+    monkeypatch.setattr(frat, "priors", lambda: {"week_share": [1.0, 1.0, 1.0], "halo_per_extra_dollar": 0.0})
     held = planner._candidates(*args)[0]
     monkeypatch.setattr(frat, "priors", lambda: {"week_share": [1.0, 0.7, 0.5], "halo_per_extra_dollar": 0.0})
     faded = planner._candidates(*args)[0]
     assert faded["incremental"] == pytest.approx(held["incremental"] * (1 + 0.7 + 0.5) / 3)
     assert faded["units"] == pytest.approx(300 + faded["incremental"])
+
+
+def test_load_finds_column_names_under_a_title_row(tmp_path):
+    df = fake(stores=2, weeks=20)
+    with pd.ExcelWriter(tmp_path / "book.xlsx") as xw:
+        df.drop(columns="CATEGORY").to_excel(xw, sheet_name="Transactions", index=False, startrow=1)
+        df[["UPC", "CATEGORY"]].drop_duplicates().to_excel(xw, sheet_name="Products", index=False, startrow=1)
+    tx = frat.load(tmp_path / "book.xlsx")
+    assert {"week", "store", "upc", "units", "price", "base_price", "category"} <= set(tx.columns)
+    assert len(tx) == len(df) and tx.units.dtype.kind in "if" and set(tx.category) == {"CEREAL", "SNACKS", "PIZZA"}
+
+
+def test_an_empty_plan_stays_well_formed_and_exports(monkeypatch):
+    """With lift fading fast enough, no event may leave both sides ahead: the plan is empty but
+    keeps its columns, and the Power BI export still writes a readable plan table."""
+    from growthlens import planner, powerbi
+    monkeypatch.setattr(frat, "priors", lambda: {"week_share": [1.0, 0.0, 0.0], "halo_per_extra_dollar": 0.0,
+                                                  "source": "test"})
+    monkeypatch.setattr(planner, "LENGTHS", [2, 3])
+    planner._CACHE.clear()
+    p = planner.plan(2027, {"promo_fixed_fee": 5000.0})
+    assert p["summary"]["slots"] == 0 and p["slots"] == [] and p["promo_priors"]["source"] == "test"
+    assert all(lv["break_even_fee"] < 5000 for lv in p["levers"])
+    out = powerbi._results()["FactPromoPlan"]
+    assert len(out) == 0 and {"Brand", "JointValue"} <= set(out.columns)
+    planner._CACHE.clear()
