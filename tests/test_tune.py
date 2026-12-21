@@ -29,3 +29,10 @@ def test_tuned_settings_are_read_and_no_worse_on_truth():
     chk = t["demo_truth_check"]
     assert chk["chosen"]["lift_error_median_abs"] <= chk["default"]["lift_error_median_abs"] + 0.005
     assert pd.Timestamp(t["holdout"]["from"]) < pd.Timestamp(config.LAST_WEEK)
+
+
+def test_shared_baseline_bias_is_measured_on_held_out_weeks():
+    b = json.loads(config.TUNED_PATH.read_text())["baseline_bias"]
+    assert b["weeks"] == json.loads(config.TUNED_PATH.read_text())["holdout"]["weeks"]
+    assert b["band"] == pytest.approx(abs(b["mean"]) + 1.96 * b["se"])
+    assert config.BASELINE_BIAS["band"] == pytest.approx(b["band"])

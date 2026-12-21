@@ -1,3 +1,5 @@
+import numpy as np
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
@@ -39,6 +41,7 @@ def test_report_has_assumptions_section():
 
 def test_powerbi_export():
     import pandas as pd
+
     from growthlens import analytics
     r = powerbi.run()
     assert r["tables"]["FactMarketSales"] > 0
@@ -58,7 +61,7 @@ def test_powerbi_export():
     assert ev.UPC.notna().all()                       # every event links to DimProduct
     wx = pd.read_parquet(config.EXPORT_DIR / "powerbi" / "parquet" / "FactWeather.parquet")
     assert wx.WeekEnding.max() <= latest              # no made-up future weather
-    import duckdb                                     # one-file copy for DuckDB tools
+    import duckdb  # one-file copy for DuckDB tools
     with duckdb.connect(str(config.EXPORT_DIR / "powerbi" / "growthlens_bi.duckdb"), read_only=True) as bi:
         assert bi.execute("SELECT count(*) FROM FactPromoEvent").fetchone()[0] == len(ev)
 
@@ -74,8 +77,9 @@ def test_promotions_are_measured_per_market():
 def test_lift_close_to_generator_truth():
     """The generator's true promo multiplier is (1 - depth)^-2.6 x 1.12. Lift measured
     against the rolling baseline should land near it (a sanity check, not proof)."""
-    from growthlens import analytics
     import pandas as pd
+
+    from growthlens import analytics
     ev = pd.DataFrame(analytics.promotions("Maple Hearth", "White Loaf", "Northway Grocers - Ontario")["events"])
     ev = ev[ev.weeks == 1]
     true_lift = (1 - ev.depth_pct) ** -2.6 * 1.12 - 1
@@ -149,6 +153,25 @@ def test_portfolio_range_brackets_net():
     s = analytics.promo_portfolio()["summary"]
     assert s["net_after_spend_low"] <= s["net_after_spend"] <= s["net_after_spend_high"]
     assert s["events_paying_back"] <= s["events_could_pay_back"] <= s["events"]
+
+
+def test_shared_baseline_bias_adds_up_instead_of_cancelling(monkeypatch):
+    from growthlens import analytics, config
+    band = config.BASELINE_BIAS["band"]
+    assert 0 < band < 0.05                                   # measured by make tune on held-out weeks
+    ev = pd.DataFrame(analytics.promo_portfolio()["events"])
+    s = analytics.promo_portfolio()["summary"]
+    assert s["net_after_spend_shared_bias"] == pytest.approx(ev.our_net_shared.sum())
+    half = (s["net_after_spend_high"] - s["net_after_spend_low"]) / 2
+    assert half == pytest.approx(np.hypot(s["net_after_spend_noise_only"], s["net_after_spend_shared_bias"]))
+    # by hand for one event: slope per extra unit x baseline x band
+    e = ev.iloc[0]
+    slope = (e.our_net_high - e.our_net_low) / ((e.lift_high - e.lift_low) * e.baseline)
+    assert e.our_net_shared == pytest.approx(slope * e.baseline * band)
+    # with no shared bias the range is the noise alone
+    monkeypatch.setitem(config.BASELINE_BIAS, "band", 0.0)
+    s0 = analytics.promo_portfolio()["summary"]
+    assert (s0["net_after_spend_high"] - s0["net_after_spend_low"]) / 2 == pytest.approx(s0["net_after_spend_noise_only"])
 
 
 def test_talking_points_are_plain_sentences():

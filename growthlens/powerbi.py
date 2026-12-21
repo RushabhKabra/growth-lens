@@ -66,7 +66,7 @@ def _results() -> dict[str, pd.DataFrame]:
         "LiftLow95": ev.lift_low, "LiftHigh95": ev.lift_high,
         "Spend": ev.spend, "IncrementalMargin": ev.incremental_margin, "ROI": ev.roi,
         "ROILow95": ev.roi_low, "ROIHigh95": ev.roi_high, "OurNet": ev.our_net,
-        "OurNetLow95": ev.our_net_low, "OurNetHigh95": ev.our_net_high,
+        "OurNetLow95": ev.our_net_low, "OurNetHigh95": ev.our_net_high, "OurNetSharedBias95": ev.our_net_shared,
         "JointValue": ev.joint_value, "JointValueLow95": ev.joint_value_low, "JointValueHigh95": ev.joint_value_high,
         "BreakevenLiftPct": ev.breakeven_lift, "BreakevenFundedPct": ev.breakeven_funded_pct,
         "RetailerGain": ev.retailer_gain, "RetailerBreakevenFundedPct": ev.retailer_breakeven_funded_pct,
@@ -149,8 +149,11 @@ Events Paying Back = CALCULATE ( [Promo Events], FactPromoEvent[ROI] > 0 )
 Events Could Pay Back = CALCULATE ( [Promo Events], FactPromoEvent[ROIHigh95] > 0 )
 // Rough 95% range on Promo Net: event errors added in quadrature (assumes independent events)
 Promo Net SE = SQRT ( SUMX ( FactPromoEvent, ( ( FactPromoEvent[OurNetHigh95] - FactPromoEvent[OurNetLow95] ) / 3.92 ) ^ 2 ) )
-Promo Net Low 95 = [Promo Net] - 1.96 * [Promo Net SE]
-Promo Net High 95 = [Promo Net] + 1.96 * [Promo Net SE]
+// A baseline error shared by every series doesn't cancel across events, so its part adds up
+Promo Net Shared Bias 95 = SUM ( FactPromoEvent[OurNetSharedBias95] )
+Promo Net Half Range 95 = SQRT ( ( 1.96 * [Promo Net SE] ) ^ 2 + [Promo Net Shared Bias 95] ^ 2 )
+Promo Net Low 95 = [Promo Net] - [Promo Net Half Range 95]
+Promo Net High 95 = [Promo Net] + [Promo Net Half Range 95]
 Events Both Sides Gain = CALCULATE ( [Promo Events], FactPromoEvent[WinWin] = TRUE () )
 
 // The plan (FactPromoPlan)

@@ -83,7 +83,10 @@ def _index(s: dict, k: int, warm: float, cutoff) -> np.ndarray:
     return _IX[key]
 
 
-def _score(series: list[dict], window: int, trend: bool, k: int, warm: float, post: int, cutoff) -> dict:
+def _score(series: list[dict], window: int, trend: bool, k: int, warm: float, post: int, cutoff,
+           by_week: dict | None = None) -> dict:
+    """Out-of-sample error of the baseline on ordinary held-out weeks. With by_week, also adds each
+    week's (baseline - actual, actual) sums across every series into it."""
     err = tot = bias = 0.0
     n = 0
     for s in series:
@@ -99,7 +102,25 @@ def _score(series: list[dict], window: int, trend: bool, k: int, warm: float, po
         bias += float((b[score] - s["units"][score]).sum())
         tot += float(s["units"][score].sum())
         n += int(score.sum())
+        if by_week is not None:
+            for w, d, u in zip(s["weeks"][score], (b - s["units"])[score], s["units"][score]):
+                acc = by_week.setdefault(pd.Timestamp(w), [0.0, 0.0])
+                acc[0] += float(d)
+                acc[1] += float(u)
     return {"wape": err / tot, "bias": bias / tot, "weeks_scored": n}
+
+
+def baseline_bias(series: list[dict], chosen: dict, cutoff) -> dict:
+    """The part of the baseline's error that every series shares: for each held-out week, the
+    baseline's error summed over all series as a share of actual units. Its mean is the shared bias
+    and its spread across weeks gives a standard error (weeks, not series, are the independent units,
+    so a shock common to one week counts once). Used for the systematic part of the ROI ranges."""
+    wk: dict = {}
+    _score(series, chosen["baseline_window_weeks"], chosen["baseline_trend"], chosen["fourier_k"],
+           chosen["warm_normal_c"], chosen["post_promo_weeks"], cutoff, by_week=wk)
+    r = np.array([d / u for d, u in wk.values() if u > 0])
+    mean, se = float(r.mean()), float(r.std(ddof=1) / np.sqrt(len(r)))
+    return {"mean": mean, "se": se, "weeks": int(len(r)), "band": abs(mean) + 1.96 * se}
 
 
 def _truth_check(settings: dict) -> dict | None:
@@ -151,6 +172,7 @@ def run(write: bool = True) -> dict:
            "chosen": chosen, "chosen_score": {"wape": float(best.wape), "bias": float(best.bias)},
            "default_score": {"wape": float(d.wape.iloc[0]), "bias": float(d.bias.iloc[0])},
            "post_promo_test": post,
+           "baseline_bias": baseline_bias(series, chosen, cutoff),
            "candidates": cand.drop(columns="rank_key").sort_values("wape").to_dict("records"),
            "demo_truth_check": {"default": _truth_check(default), "chosen": _truth_check(chosen)}}
     if write:
@@ -160,6 +182,7 @@ def run(write: bool = True) -> dict:
 
 if __name__ == "__main__":
     r = run()
-    print(json.dumps({k: r[k] for k in ("holdout", "chosen", "chosen_score", "default_score", "demo_truth_check")},
+    print(json.dumps({k: r[k] for k in ("holdout", "chosen", "chosen_score", "default_score", "baseline_bias",
+                                        "demo_truth_check")},
                      indent=2, default=float))
     print("post-promo test:", json.dumps(r["post_promo_test"]["tests"], default=float))

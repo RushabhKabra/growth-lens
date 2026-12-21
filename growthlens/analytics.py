@@ -342,6 +342,11 @@ def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
             ev[f"{k}_low"], ev[f"{k}_high"] = np.fmin(a_, b_), np.fmax(a_, b_)
         jl, jh = ends["low"][0] + ends["low"][2], ends["high"][0] + ends["high"][2]
         ev["joint_value_low"], ev["joint_value_high"] = np.fmin(jl, jh), np.fmax(jl, jh)
+        # shared baseline error (see _ranges): money per extra unit x baseline x the band
+        span = ((ev.lift_high - ev.lift_low) * ev.baseline).replace(0, np.nan)
+        for k in ("our_net", "retailer_gain", "joint_value"):
+            ev[f"{k}_shared"] = ((ev[f"{k}_high"] - ev[f"{k}_low"]) / span * ev.baseline
+                                 * config.BASELINE_BIAS["band"]).fillna(0.0)
     # both sides come out ahead for any funding share between the retailer's floor and our ceiling
     ev["win_win"] = ev.retailer_breakeven_funded_pct <= ev.breakeven_funded_pct
     ev["fair_funded_pct"] = np.where(ev.win_win, (ev.retailer_breakeven_funded_pct + ev.breakeven_funded_pct) / 2, np.nan)
@@ -352,15 +357,28 @@ def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
 
 
 def _ranges(ev: pd.DataFrame) -> dict:
-    """Rough 95% ranges on the totals, and how many events could pay back at the top of
-    their lift range (so a loss isn't read as certain when the lift is noisy)."""
+    """Rough 95% ranges on the totals, and how many events could pay back at the top of their lift
+    range (so a loss isn't read as certain when the lift is noisy).
+
+    Two parts, added in quadrature. Noise: each event's own range, independent across events.
+    Shared: a baseline error common to every series (config.BASELINE_BIAS, measured by make tune on
+    held-out weeks) moves every event the same way, so it adds up across events instead of
+    cancelling. A baseline too high by a share e takes e x baseline units off each event's extra
+    units; each total moves by its slope per extra unit times that."""
     if "our_net_low" not in ev:
         return {}
     out = {"events_could_pay_back": int((ev.roi_high > 0).sum()),
-           "events_losing_even_at_high_lift": int((ev.roi_high <= 0).sum())}
+           "events_losing_even_at_high_lift": int((ev.roi_high <= 0).sum()),
+           "shared_baseline_band": float(config.BASELINE_BIAS["band"])}
     for k, col in (("net_after_spend", "our_net"), ("retailer_gain", "retailer_gain"), ("joint_value", "joint_value")):
         lo, hi = metrics.range_of_sum(ev[col], ev[f"{col}_low"], ev[f"{col}_high"])
-        out[f"{k}_low"], out[f"{k}_high"] = lo, hi
+        total = float(ev[col].sum())
+        noise = (hi - lo) / 2
+        shared = float(ev[f"{col}_shared"].sum())                        # adds up: same sign everywhere
+        half = float(np.hypot(noise, shared))
+        out[f"{k}_low"], out[f"{k}_high"] = total - half, total + half
+        out[f"{k}_noise_only"] = noise
+        out[f"{k}_shared_bias"] = shared
     out["joint_value"] = float(ev.joint_value.sum())
     return out
 

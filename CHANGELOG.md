@@ -2,6 +2,11 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.13.0: a shared baseline bias in the ranges
+- `make tune` measures the baseline error every series shares, week by week on the held-out weeks (0.95% of baseline on the demo data), and stores it in config/tuned.json.
+- Portfolio ranges add it across events, since it can't cancel, then combine it with each event's noise: our net is now −$299K to −$286K. Each event carries its share (`our_net_shared` and others; `OurNetSharedBias95` in the Power BI export, with DAX and Tableau measures).
+- 96 pytest and 31 Playwright tests.
+
 ## 0.12.0: real weather and ranges on ROI
 - Real weather: the demo now runs on Open-Meteo daily history since 2014 (fetched 2026-12-20). Retuned: 10-week baseline window, trend on, 3 Fourier pairs, 12 °C.
 - A weekly GitHub workflow fetches the weather, rebuilds and tests, and opens a pull request when it changed.

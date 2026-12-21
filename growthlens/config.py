@@ -59,9 +59,14 @@ SIBLING_GROUP = {"Hamburger Buns": "buns", "Hot Dog Buns": "buns",
 SEASONAL = {"fourier_k": 3, "warm_normal_c": 12.0}
 ASSUMPTIONS["baseline_trend"] = False
 TUNED_PATH = ROOT / "config" / "tuned.json"
+# The baseline error every series shares (share of units, + = baseline too high), from make tune's
+# held-out weeks. band = |mean| + 1.96 x its standard error; it widens portfolio ROI ranges.
+BASELINE_BIAS = {"mean": 0.0, "se": 0.0, "weeks": 0, "band": 0.0}
 if TUNED_PATH.exists():
     import json as _json
-    _t = _json.loads(TUNED_PATH.read_text())["chosen"]
+    _tj = _json.loads(TUNED_PATH.read_text())
+    BASELINE_BIAS.update(_tj.get("baseline_bias", {}))
+    _t = _tj["chosen"]
     for _k in ("baseline_window_weeks", "post_promo_weeks", "baseline_trend"):
         ASSUMPTIONS[_k] = _t[_k]
     SEASONAL.update({k: _t[k] for k in SEASONAL})
