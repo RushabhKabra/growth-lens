@@ -5,7 +5,8 @@ assumptions until real promotion data is fitted:
   1. Multi-week lift: does a 2- or 3-week promotion keep its first week's lift?
   2. Traffic: does a promotion bring extra sales in the store's other categories?
 This module measures both, plus how lift differs with a sale tag (feature) or an in-store
-display, and writes them to growthlens/priors/promo_priors.json. The planner and the
+display, and writes them to growthlens/priors/promo_priors.json (with a readable summary in
+promo_calibration.md beside it; both ignored by git). The planner and the
 retailer's P&L read that file; without it they keep the old assumptions (the lift holds each
 week, no traffic), so the demo numbers don't change until you fit it.
 
@@ -33,7 +34,9 @@ import statsmodels.formula.api as smf
 from . import config
 
 OUT_JSON = Path(__file__).with_name("priors") / "promo_priors.json"
-OUT_MD = config.ROOT / "docs" / "PROMO_CALIBRATION.md"
+OUT_MD = Path(__file__).with_name("priors") / "promo_calibration.md"
+# Both outputs are kept out of git (.gitignore): dunnhumby's terms don't say whether derived numbers
+# may be published, so they stay on this machine unless you choose to commit them.
 
 # our name -> names the source may use (compared upper-case, spaces and dashes as underscores)
 ALIASES = {

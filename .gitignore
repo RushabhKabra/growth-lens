@@ -27,3 +27,7 @@ data/external/
 .env
 .DS_Store
 council/_work/
+
+# Fitted on dunnhumby's data (make frat): kept on this machine, not published
+growthlens/priors/promo_priors.json
+growthlens/priors/promo_calibration.md

@@ -2,6 +2,9 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.16.2: fitted promotion results stay private
+- `make frat` writes its summary beside the fitted file (growthlens/priors/promo_calibration.md) instead of over docs/PROMO_CALIBRATION.md, and both are in .gitignore: dunnhumby's terms don't say whether derived numbers may be published.
+
 ## 0.16.1: fixes from the first real promotion fit
 - The promotion loader finds column names under a title row, as in dunnhumby's workbook, and reads numbers stored as text.
 - An empty plan (no event leaves both sides ahead) keeps its columns, so the Power BI export still writes a readable plan table; the planner page says which multi-week assumption it used.

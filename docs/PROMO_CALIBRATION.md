@@ -1,8 +1,8 @@
 # Promotion calibration
 
-_Labels: [Confirmed] measured, [Assumption], [Unknown]. This page is replaced by `make frat` once real promotion data is fitted._
+_Labels: [Confirmed] measured, [Assumption], [Unknown]._
 
-[Unknown] **Not fitted yet.** The demo data has only single-week promotions and no store traffic, so two things are assumptions until real promotion data is fitted:
+[Unknown] **Not fitted in this repo.** The demo data has only single-week promotions and no store traffic, so two things are assumptions here. [Confirmed] The fit has been run on a machine with the data; its results are kept there and not published, because dunnhumby's terms don't say whether derived numbers may be (see below). Without them, the repo uses:
 
 1. **Multi-week lift.** The planner's best events are three weeks long. [Assumption] each week keeps the first week's lift.
 2. **Store traffic.** [Assumption] a promotion brings no extra sales in the store's other categories, so the retailer's P&L counts none.
@@ -11,7 +11,9 @@ _Labels: [Confirmed] measured, [Assumption], [Unknown]. This page is replaced by
 
 1. Download "Breakfast at the Frat" from dunnhumby's Source Files page (https://www.dunnhumby.com/source-files/). It's free, but you accept their terms to download it, so it isn't in this repo.
 2. Run `make frat FRAT=/path/to/the/folder-or-workbook`. It takes a folder of CSV or Excel files, or one workbook with a sheet per table.
-3. It writes `growthlens/priors/promo_priors.json` (derived numbers only) and replaces this page. The planner and the retailer's P&L read the file from then on; delete it to go back to the assumptions.
+3. It writes `growthlens/priors/promo_priors.json` (derived numbers only) and a summary, `growthlens/priors/promo_calibration.md`. Both are in `.gitignore`. The planner and the retailer's P&L read the file from then on, and the planner page names it; delete it to go back to the assumptions.
+
+[Assumption] dunnhumby's site terms allow research, personal or non-commercial use and don't mention publishing results, so fitted numbers stay on the machine that fitted them. To publish them, take the two lines out of `.gitignore` and commit.
 
 What it measures (`growthlens/frat.py`):
 - **Multi-week lift:** for runs of 2-3 promo weeks at a steady discount, each week's lift as a share of the first week's, against the baseline from before the run (median of the last 8 clean weeks). Median over runs, with a bootstrap 95% range.

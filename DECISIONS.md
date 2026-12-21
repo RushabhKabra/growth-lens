@@ -134,7 +134,8 @@ Power BI Desktop runs only on Windows, and Rushabh works on a Mac, so the Power 
 
 1. **Build and test the fit before the data arrives.** Breakfast at the Frat needs your download, so `growthlens/frat.py` is tested on data in the same layout with known answers planted; when the real files come, it's one command. [Unknown] the exact column names, so the loader matches common names and says what's missing.
 2. **Measure, then default to the old assumption.** Without a fitted file the planner keeps "the lift holds each week" and the retailer's P&L counts no traffic, so no number changes silently. With it, both use the fitted values and the plan says which source it used.
-3. **Traffic as spend, with the other categories' promotions controlled.** Per store-week and category, the other categories' spend on this category's promotion, with store × category and week effects; without the control for the other categories' own promotions, weeks when several categories are on promotion together would look like traffic.
+3. **Fitted results stay off GitHub** (0.16.2). dunnhumby's site terms allow research, personal or non-commercial use and don't mention publishing results, and the repo is public, so the fitted file and its summary are in `.gitignore`. Rushabh chose this on 2026-12-20. The repo keeps the assumptions; the machine with the data uses the fit.
+4. **Traffic as spend, with the other categories' promotions controlled.** Per store-week and category, the other categories' spend on this category's promotion, with store × category and week effects; without the control for the other categories' own promotions, weeks when several categories are on promotion together would look like traffic.
 
 ## 2. Stack
 
