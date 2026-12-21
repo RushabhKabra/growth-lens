@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
 const GROUPS: { name: string; links: { href: string; label: string }[] }[] = [
   {
@@ -33,12 +34,42 @@ const GROUPS: { name: string; links: { href: string; label: string }[] }[] = [
   },
 ];
 
+type Me = { mode: string; user: string | null; role: string | null };
+
+/** Who is signed in, with a sign-out button. Shows nothing when accounts are off (local use). */
+function Account({ path }: { path: string }) {
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => {
+    fetch("/api/auth/me", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then(setMe).catch(() => setMe(null));
+  }, [path]);
+  if (!me?.user) return null;
+  async function signOut() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.assign("/login");
+  }
+  return (
+    <div className="account" data-testid="account">
+      <div>{me.user} <span className="muted">({me.role})</span></div>
+      <button type="button" onClick={signOut}>Sign out</button>
+    </div>
+  );
+}
+
 export default function Nav() {
   const path = usePathname();
+  if (path === "/login") {
+    return (
+      <nav className="nav" aria-label="Main">
+        <div className="brand">Growth Lens</div>
+        <div className="sub">Maple Hearth Bakeries (fictional)</div>
+      </nav>
+    );
+  }
   return (
     <nav className="nav" aria-label="Main">
       <div className="brand">Growth Lens</div>
       <div className="sub">Maple Hearth Bakeries (fictional)</div>
+      <Account path={path} />
       {GROUPS.map((g) => (
         <div key={g.name}>
           <div className="group">{g.name}</div>

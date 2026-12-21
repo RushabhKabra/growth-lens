@@ -122,6 +122,14 @@ Power BI Desktop runs only on Windows, and Rushabh works on a Mac, so the Power 
 5. **A shared baseline bias is added on top, not ignored** (0.13). A baseline error common to every series moves all events the same way, so it can't cancel. It is measured from data, not assumed: `make tune` sums the held-out baseline error over all series each week, and weeks (not series) are the independent units, so a shock common to one week counts once. The band (|mean| + 1.96 × standard error, 0.95% of baseline on the demo data) times each event's money per extra unit adds up across events, and joins the noise in quadrature. [Confirmed] On the demo data it matches the truth check (about 1.1% of baseline). [Assumption] promo weeks share the clean weeks' bias.
 4. **Mid-week holidays go to the week before.** A holiday from Sunday to Wednesday is shopped for the Saturday before (Christmas on a Wednesday in 2030, Halloween on a Tuesday in 2028); Thursday to Saturday stays in its own week. Before, a Tuesday or Wednesday holiday landed in the week after, when the shopping was over. [Tested] `test_shopping_week_rules`
 
+## 1i. Per-person sign-in (0.14)
+
+1. **Accounts in the API, not a hosted identity service.** Council 3's engineer wanted per-person accounts; a hosted provider (Auth0, Clerk) costs money past its free tier and needs your sign-up, so it isn't used. The API owns the accounts, so every call is checked where the data is, whichever way it arrives. [Assumption] One small team on one server.
+2. **Three roles.** Viewer, analyst, admin, each including the one before. Asking a question stays open to viewers because the SQL is read-only and sandboxed. The audit log is admin-only, since it shows what everyone did.
+3. **Standard building blocks from Python's library.** scrypt with a per-password salt, HMAC-SHA256-signed cookies (HttpOnly, SameSite=Lax, Secure over https), constant-time comparisons, the same answer and timing for an unknown name and a wrong password. The role is read from the accounts file on each call, not from the cookie, so changes take effect at once.
+4. **Single sign-on is the next step, not built.** An OpenID Connect provider your organisation already has (Microsoft Entra ID or Google Workspace) would replace the password check; it needs an app registration on their side. [Unknown] which provider a real team would use.
+5. **The older options stay.** `GL_API_KEY` between the web server and the API, and `GL_BASIC_AUTH` for one shared login, still work; accounts are off by default so local use needs nothing.
+
 ## 2. Stack
 
 Kept the default stack: DuckDB (SQL in /sql), Python (pandas, statsmodels), FastAPI, Next.js + TypeScript + Recharts, pytest + Playwright, `make dev`. No change needed.

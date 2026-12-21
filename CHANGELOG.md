@@ -2,6 +2,14 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.14.0: per-person sign-in
+- `GL_AUTH=accounts`: each person signs in with their own account, as viewer, analyst or admin. Viewers read and ask questions; analysts also load files, run the pipeline, build reports and exports; admins also read the audit log. The API checks the role on every call.
+- Passwords are stored as salted scrypt hashes in `data/users.json` (ignored by git); sessions are signed HttpOnly cookies that last 12 hours. A role change or removed account applies at once, and a new password signs that person out everywhere. Five wrong passwords lock a name for 15 minutes.
+- `python -m growthlens.auth add|passwd|role|remove|list` manages accounts. A sign-in page, and the signed-in name with Sign out in the menu.
+- The audit log records actions under the signed-in name, plus sign-ins and failed attempts (never passwords).
+- The Docker image now includes the real weather file (it was building on the synthetic stand-in), and docker compose keeps accounts in a volume.
+- 108 pytest and 31 Playwright tests.
+
 ## 0.13.0: a shared baseline bias in the ranges
 - `make tune` measures the baseline error every series shares, week by week on the held-out weeks (0.95% of baseline on the demo data), and stores it in config/tuned.json.
 - Portfolio ranges add it across events, since it can't cancel, then combine it with each event's noise: our net is now −$299K to −$286K. Each event carries its share (`our_net_shared` and others; `OurNetSharedBias95` in the Power BI export, with DAX and Tableau measures).

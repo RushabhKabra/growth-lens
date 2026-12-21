@@ -3,11 +3,25 @@ import { NextResponse, type NextRequest } from "next/server";
 /**
  * Optional protection for a shared deploy (Council 3, engineer). Off when the env vars are empty,
  * which is the local `make dev` case.
- *  - GL_BASIC_AUTH="user:password"  asks the browser to sign in before any page or /api call.
+ *  - GL_AUTH=accounts               per-person accounts and roles; pages need a session cookie.
+ *  - GL_BASIC_AUTH="user:password"  one shared browser sign-in for the whole site (simpler, older).
  *  - GL_API_KEY                     added here to /api/* requests on their way to FastAPI, so the
  *                                   key stays on the server and never reaches the page.
  */
+const OPEN = new Set(["/login", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/health"]);
+
 export function middleware(req: NextRequest) {
+  // GL_AUTH=accounts: per-person sign-in (growthlens/auth.py). The API checks the session cookie
+  // and the role on every call; here we only send a browser with no session to the sign-in page.
+  if (process.env.GL_AUTH === "accounts" && !OPEN.has(req.nextUrl.pathname) && !req.cookies.get("gl_session")) {
+    if (req.nextUrl.pathname.startsWith("/api/")) {
+      return NextResponse.json({ detail: "Sign in required" }, { status: 401 });
+    }
+    const url = req.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = `?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`;
+    return NextResponse.redirect(url);
+  }
   const basic = process.env.GL_BASIC_AUTH ?? "";
   let user = "";
   if (basic) {

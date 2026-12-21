@@ -1,0 +1,267 @@
+"""Per-person sign-in for a shared deploy: accounts, roles and signed session cookies.
+
+Off by default (local use). Turn it on with GL_AUTH=accounts and a GL_SESSION_SECRET of at least
+32 characters; add people with the command line below. Nothing here talks to an outside service.
+
+Roles, each including the one before:
+    viewer   reads every page and asks questions (the SQL is read-only)
+    analyst  also loads files, runs the pipeline, builds reports and exports, acknowledges issues
+    admin    also reads the audit log
+
+Accounts live in data/users.json (ignored by git): user name, role, and a scrypt hash of the
+password with its own salt. Passwords are never stored or logged. A session is a cookie holding
+the user name, an expiry and the account's session number, signed with HMAC-SHA256. The role is
+read from the accounts file on every request, so a role change or a removed account takes effect
+at once; changing a password bumps the session number, which signs out that person everywhere.
+
+    python -m growthlens.auth add NAME --role analyst     asks for the password twice
+    python -m growthlens.auth passwd NAME                 new password, signs them out everywhere
+    python -m growthlens.auth role NAME viewer
+    python -m growthlens.auth remove NAME
+    python -m growthlens.auth list
+(--password-stdin reads the password from standard input instead, for scripts.)
+
+[Assumption] One small team on one server: the accounts file and the failed-login counter are local
+to the API process. Single sign-on (an OpenID Connect provider such as Microsoft Entra or Google)
+would replace check_password() and the accounts file; it isn't built.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import config
+
+ROLES = ("viewer", "analyst", "admin")
+COOKIE = "gl_session"
+SESSION_HOURS = 12
+MIN_PASSWORD = 12
+MAX_FAILS, FAIL_WINDOW_S = 5, 15 * 60            # per user name and per client address
+USERS_PATH = Path(os.getenv("GL_USERS_FILE") or config.DATA_DIR / "users.json")      # an empty value means the default
+_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,39}$")
+_SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
+_LOCK = threading.Lock()
+_FAILS: dict[str, list[float]] = {}
+
+
+def mode() -> str:
+    return os.getenv("GL_AUTH", "off").strip().lower()
+
+
+def enabled() -> bool:
+    return mode() == "accounts"
+
+
+def secret() -> bytes:
+    s = os.getenv("GL_SESSION_SECRET", "")
+    if len(s) < 32:
+        raise RuntimeError("GL_AUTH=accounts needs GL_SESSION_SECRET of at least 32 characters "
+                           "(for example: python -c 'import secrets; print(secrets.token_urlsafe(48))')")
+    return s.encode()
+
+
+# ------------------------------------------------------------------ passwords
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(password.encode(), salt=salt, dklen=32, **_SCRYPT)
+    return f"scrypt${_SCRYPT['n']}${_SCRYPT['r']}${_SCRYPT['p']}${salt.hex()}${h.hex()}"
+
+
+def _verify(password: str, stored: str) -> bool:
+    try:
+        _, n, r, p, salt, want = stored.split("$")
+        got = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), dklen=32)
+    except ValueError:
+        return False
+    return hmac.compare_digest(got.hex(), want)
+
+
+_DUMMY = hash_password(secrets.token_urlsafe(16))     # same work for unknown names, so timing says nothing
+
+
+# ------------------------------------------------------------------ accounts file
+def load_users() -> dict:
+    if not USERS_PATH.exists():
+        return {}
+    return json.loads(USERS_PATH.read_text())
+
+
+def _save(users: dict) -> None:
+    USERS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = USERS_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(users, indent=2, sort_keys=True))
+    os.chmod(tmp, 0o600)
+    tmp.replace(USERS_PATH)
+
+
+def _check_new(name: str, password: str | None, role: str | None) -> None:
+    if not _NAME.match(name):
+        raise ValueError("user name: 2-40 characters, lower-case letters, digits, '.', '_' or '-'")
+    if password is not None and len(password) < MIN_PASSWORD:
+        raise ValueError(f"password: at least {MIN_PASSWORD} characters")
+    if role is not None and role not in ROLES:
+        raise ValueError(f"role: one of {', '.join(ROLES)}")
+
+
+def add_user(name: str, password: str, role: str = "viewer") -> None:
+    _check_new(name, password, role)
+    with _LOCK:
+        users = load_users()
+        if name in users:
+            raise ValueError(f"{name} already exists")
+        users[name] = {"role": role, "hash": hash_password(password), "session": 1,
+                       "created": time.strftime("%Y-%m-%d")}
+        _save(users)
+
+
+def set_password(name: str, password: str) -> None:
+    _check_new(name, password, None)
+    with _LOCK:
+        users = load_users()
+        u = users[name]
+        u["hash"], u["session"] = hash_password(password), u.get("session", 1) + 1
+        _save(users)
+
+
+def set_role(name: str, role: str) -> None:
+    _check_new(name, None, role)
+    with _LOCK:
+        users = load_users()
+        users[name]["role"] = role
+        _save(users)
+
+
+def remove_user(name: str) -> None:
+    with _LOCK:
+        users = load_users()
+        users.pop(name)
+        _save(users)
+
+
+# ------------------------------------------------------------------ sign-in
+def _too_many(*keys: str) -> bool:
+    now = time.time()
+    with _LOCK:
+        for k in keys:
+            _FAILS[k] = [t for t in _FAILS.get(k, []) if now - t < FAIL_WINDOW_S]
+        return any(len(_FAILS[k]) >= MAX_FAILS for k in keys)
+
+
+def _failed(*keys: str) -> None:
+    with _LOCK:
+        for k in keys:
+            _FAILS.setdefault(k, []).append(time.time())
+
+
+def check_password(name: str, password: str, client: str = "") -> dict:
+    """{"ok": True, "user", "role"} or {"ok": False, "reason": "wrong" | "locked"}. Same answer for an
+    unknown name and a wrong password."""
+    name = (name or "").strip().lower()
+    keys = (f"user:{name}", f"addr:{client}")
+    if _too_many(*keys):
+        return {"ok": False, "reason": "locked"}
+    u = load_users().get(name)
+    good = _verify(password or "", u["hash"] if u else _DUMMY) and u is not None
+    if not good:
+        _failed(*keys)
+        return {"ok": False, "reason": "wrong"}
+    with _LOCK:
+        _FAILS.pop(f"user:{name}", None)
+    return {"ok": True, "user": name, "role": u["role"]}
+
+
+# ------------------------------------------------------------------ sessions
+def _b64(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def make_session(name: str, now: float | None = None) -> str:
+    u = load_users()[name]
+    body = json.dumps({"u": name, "exp": int((now or time.time()) + SESSION_HOURS * 3600),
+                       "s": u.get("session", 1)}, separators=(",", ":")).encode()
+    sig = hmac.new(secret(), body, hashlib.sha256).digest()
+    return f"{_b64(body)}.{_b64(sig)}"
+
+
+def read_session(token: str | None, now: float | None = None) -> dict | None:
+    """{"user", "role"} for a valid, unexpired session of an account that still exists, else None."""
+    if not token or "." not in token:
+        return None
+    try:
+        b, s = token.split(".", 1)
+        body = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4))
+        sig = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+    except (ValueError, TypeError):
+        return None
+    if not hmac.compare_digest(sig, hmac.new(secret(), body, hashlib.sha256).digest()):
+        return None
+    d = json.loads(body)
+    if d.get("exp", 0) < (now or time.time()):
+        return None
+    u = load_users().get(d.get("u"))
+    if not u or u.get("session", 1) != d.get("s"):
+        return None
+    return {"user": d["u"], "role": u["role"]}
+
+
+def allows(role: str | None, needed: str) -> bool:
+    return role in ROLES and ROLES.index(role) >= ROLES.index(needed)
+
+
+# ------------------------------------------------------------------ command line
+def _read_password(from_stdin: bool) -> str:
+    if from_stdin:
+        return sys.stdin.readline().rstrip("\n")
+    a, b = getpass.getpass("Password: "), getpass.getpass("Again: ")
+    if a != b:
+        raise SystemExit("The two passwords differ.")
+    return a
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="python -m growthlens.auth", description="Growth Lens accounts")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add")
+    a.add_argument("name")
+    a.add_argument("--role", default="viewer", choices=ROLES)
+    a.add_argument("--password-stdin", action="store_true")
+    p = sub.add_parser("passwd")
+    p.add_argument("name")
+    p.add_argument("--password-stdin", action="store_true")
+    r = sub.add_parser("role")
+    r.add_argument("name")
+    r.add_argument("role", choices=ROLES)
+    sub.add_parser("remove").add_argument("name")
+    sub.add_parser("list")
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "add":
+            add_user(args.name, _read_password(args.password_stdin), args.role)
+        elif args.cmd == "passwd":
+            set_password(args.name, _read_password(args.password_stdin))
+        elif args.cmd == "role":
+            set_role(args.name, args.role)
+        elif args.cmd == "remove":
+            remove_user(args.name)
+        else:
+            for n, u in sorted(load_users().items()):
+                print(f"{n}\t{u['role']}\tcreated {u.get('created', '?')}")
+            return
+    except (ValueError, KeyError) as e:
+        raise SystemExit(f"Not done: {e}") from None
+    print(f"Done. Accounts file: {USERS_PATH}")
+
+
+if __name__ == "__main__":
+    main()

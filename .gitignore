@@ -16,6 +16,8 @@ data/pending/
 data/mappings/
 data/runs/
 data/audit.jsonl
+data/users.json
+data/users.tmp
 data/issue_register.json
 data/*.duckdb
 data/*.wal

@@ -34,6 +34,7 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | | Planning calendar of holiday weeks for any year to 2035 by region, what each holiday and each °C is worth per segment, and weather against normal with a live forecast | `/calendar`, `make weather` |
 | | Talking points per retailer in plain sentences, also sent as a sales edition PDF with the Monday report | `/talking-points` |
 | | Monday routine: an inbox folder, feed freshness per source, and an issue register that remembers new, recurring, acknowledged and resolved issues | `/quality`, `make weekly` |
+| | Per-person sign-in for a shared deploy: accounts with viewer, analyst and admin roles, checked on every API call, with the audit log under each person's name (off for local use) | `/login`, `python -m growthlens.auth` |
 
 ## The 5-minute demo
 
@@ -77,7 +78,7 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (96 tests)
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (108 tests)
 make e2e      # Playwright: all 17 screens and the key flows (31 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
@@ -89,7 +90,7 @@ make report   # this week's PDF, Excel and sales edition into reports/<week>/
 make powerbi  # star schema + measures.dax into exports/powerbi/
 ```
 
-To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header) and `GL_BASIC_AUTH=user:password` (the web app asks for a login and passes the key on server-side). Both are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
+To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header, which the web server adds) and turn on per-person sign-in: `GL_AUTH=accounts` with a `GL_SESSION_SECRET` of 32+ characters, then `python -m growthlens.auth add NAME --role viewer|analyst|admin` for each person. Viewers read and ask questions; analysts also load files, run the pipeline and build reports; admins also read the audit log, which records each action under the person's name. Passwords are stored as salted scrypt hashes in `data/users.json` (never committed); five wrong passwords lock a name for 15 minutes. The older `GL_BASIC_AUTH=user:password` (one shared login) still works. All of these are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
 
 To schedule the report, see `ops/crontab.example` or `ops/com.growthlens.weeklyreport.plist` (launchd).
 

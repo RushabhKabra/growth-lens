@@ -1,11 +1,17 @@
 # docker compose up --build   ->  http://localhost:3000
-# Set GL_API_KEY and GL_BASIC_AUTH in a .env file (see .env.example) before sharing it.
+# Before sharing it, set GL_API_KEY and either GL_AUTH=accounts (per-person sign-in) or GL_BASIC_AUTH
+# in a .env file (see .env.example). Add people with:
+#   docker compose exec api python -m growthlens.auth add NAME --role analyst
 services:
   api:
     build: { context: ., dockerfile: Dockerfile.api }
     environment:
       GL_API_KEY: ${GL_API_KEY:-}
       GL_MAX_UPLOAD_MB: ${GL_MAX_UPLOAD_MB:-25}
+      GL_AUTH: ${GL_AUTH:-off}
+      GL_SESSION_SECRET: ${GL_SESSION_SECRET:-}
+      GL_USERS_FILE: /app/accounts/users.json
+    volumes: ["accounts:/app/accounts"]       # accounts survive a rebuild
     restart: unless-stopped
   web:
     build: { context: ., dockerfile: Dockerfile.web }
@@ -14,5 +20,8 @@ services:
       API_URL: http://api:8000
       GL_API_KEY: ${GL_API_KEY:-}
       GL_BASIC_AUTH: ${GL_BASIC_AUTH:-}
+      GL_AUTH: ${GL_AUTH:-off}
     ports: ["3000:3000"]
     restart: unless-stopped
+volumes:
+  accounts:

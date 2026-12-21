@@ -62,6 +62,11 @@ code, pre, .mono { font-family: var(--font-mono); font-size: 13px; }
 .nav a:hover { background: rgba(255, 255, 255, 0.07); }
 .nav a[aria-current="page"] { background: rgba(255, 255, 255, 0.12); font-weight: 600; }
 .nav .tag { font-size: 11px; color: var(--c-nav-muted); margin-left: 6px; }
+.nav .account { font-size: 13px; padding: 0 10px 12px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.nav .account .muted { color: var(--c-nav-muted); }
+.nav .account button { font-size: 12px; padding: 3px 8px; background: transparent; border-color: var(--c-nav-muted); color: var(--c-nav-ink); }
+form.card label { display: block; font-size: 13px; margin-bottom: 4px; }
+form.card input { width: 100%; }
 
 .main { min-width: 0; }
 .synthetic { background: var(--c-warn-bg); color: var(--c-warn-ink); font-size: 13px; padding: 7px 24px; border-bottom: 1px solid #efdfb8; }
@@ -93,7 +98,7 @@ code, pre, .mono { font-family: var(--font-mono); font-size: 13px; }
 
 .toolbar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 label.field { display: grid; gap: 3px; font-size: 13px; color: var(--c-ink-2); }
-select, input[type="text"], textarea {
+select, input[type="text"], input[type="password"], textarea {
   font: inherit; font-size: 14px; color: var(--c-ink); background: var(--c-surface);
   border: 1px solid var(--c-line-strong); border-radius: var(--radius); padding: 6px 9px; min-height: 36px;
 }

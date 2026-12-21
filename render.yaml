@@ -14,6 +14,13 @@ services:
       # Required before sharing: the API refuses calls without this key (set the same value on the web service).
       - key: GL_API_KEY
         sync: false
+      # Per-person sign-in: set GL_AUTH=accounts on both services and a long GL_SESSION_SECRET here.
+      # [Assumption] the free plan has no persistent disk, so accounts added in its shell are lost on
+      # redeploy; a paid disk (GL_USERS_FILE on it) keeps them.
+      - key: GL_AUTH
+        value: "off"
+      - key: GL_SESSION_SECRET
+        generateValue: true
   - type: web
     name: growth-lens-web
     runtime: node
@@ -28,6 +35,8 @@ services:
         sync: false
       - key: GL_API_KEY
         sync: false
-      # Browser sign-in for the whole site, as user:password
+      # Browser sign-in for the whole site, as user:password (older, one shared login)
       - key: GL_BASIC_AUTH
         sync: false
+      - key: GL_AUTH
+        value: "off"

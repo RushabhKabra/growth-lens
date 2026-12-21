@@ -17,10 +17,24 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from growthlens import analytics, audit, config, mapping, nlq, pipeline, planner, powerbi, report
+from growthlens import (
+    analytics,
+    audit,
+    auth,
+    config,
+    mapping,
+    nlq,
+    pipeline,
+    planner,
+    powerbi,
+    report,
+)
+
 
 @asynccontextmanager
 async def lifespan(_app):
+    if auth.enabled():
+        auth.secret()                 # fail at start, not at the first sign-in, if the secret is missing
     if not config.DB_PATH.exists():   # first start: build the model from the raw files
         pipeline.run()
     if os.getenv("GL_WARM", "1") == "1":  # fill the model caches in the background (planner: ~15 s cold)
@@ -50,9 +64,85 @@ async def require_api_key(request: Request, call_next):
     return await call_next(request)
 
 
+# With GL_AUTH=accounts: which role each route needs. Every other /api route needs "viewer".
+OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me"}
+ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/pipeline/run": "analyst", "/api/report": "analyst",
+               "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/commit": "analyst",
+               "/api/audit": "admin"}
+
+
+@app.middleware("http")
+async def require_session(request: Request, call_next):
+    """With GL_AUTH=accounts, every /api route but the open ones needs a valid session cookie and a
+    role high enough for the route (growthlens/auth.py). Off by default."""
+    request.state.user = request.state.role = None
+    path = request.url.path
+    if auth.enabled() and path.startswith("/api") and path not in OPEN_PATHS:
+        who = auth.read_session(request.cookies.get(auth.COOKIE))
+        if not who:
+            return JSONResponse({"detail": "Sign in required"}, status_code=401)
+        if not auth.allows(who["role"], ROLE_NEEDED.get(path, "viewer")):
+            return JSONResponse({"detail": f"Your role ({who['role']}) can't do this; ask an admin"}, status_code=403)
+        request.state.user, request.state.role = who["user"], who["role"]
+    return await call_next(request)
+
+
 def actor(request: Request) -> str:
-    """Who did it: the user the web server signed in (X-GL-User), else the client address."""
+    """Who did it: the signed-in account; without accounts, the user the web server signed in
+    (X-GL-User, from basic auth), else the client address."""
+    if auth.enabled():
+        return getattr(request.state, "user", None) or "unknown"
     return request.headers.get("x-gl-user") or (request.client.host if request.client else "unknown")
+
+
+class Login(BaseModel):
+    username: str
+    password: str
+
+
+def _secure_cookie(request: Request) -> bool:
+    flag = os.getenv("GL_COOKIE_SECURE", "auto").lower()
+    if flag in ("1", "true", "yes"):
+        return True
+    if flag in ("0", "false", "no"):
+        return False
+    return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+
+
+@app.post("/api/auth/login")
+def login(body: Login, request: Request):
+    if not auth.enabled():
+        raise HTTPException(404, "Sign-in is off (GL_AUTH is not 'accounts')")
+    client = request.client.host if request.client else ""
+    r = auth.check_password(body.username, body.password, client)
+    if not r["ok"]:
+        audit.log("sign_in_failed", (body.username or "")[:40].lower(), reason=r["reason"])
+        if r["reason"] == "locked":
+            raise HTTPException(429, "Too many failed sign-ins; try again in 15 minutes")
+        raise HTTPException(401, "Wrong user name or password")
+    audit.log("signed_in", r["user"])
+    resp = JSONResponse({"user": r["user"], "role": r["role"]})
+    resp.set_cookie(auth.COOKIE, auth.make_session(r["user"]), max_age=auth.SESSION_HOURS * 3600,
+                    httponly=True, samesite="lax", secure=_secure_cookie(request), path="/")
+    return resp
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request):
+    who = auth.read_session(request.cookies.get(auth.COOKIE)) if auth.enabled() else None
+    if who:
+        audit.log("signed_out", who["user"])
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(auth.COOKIE, path="/")
+    return resp
+
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    if not auth.enabled():
+        return {"mode": auth.mode(), "user": None, "role": None}
+    who = auth.read_session(request.cookies.get(auth.COOKIE))
+    return {"mode": "accounts", "user": who and who["user"], "role": who and who["role"]}
 
 
 @app.get("/api/health")
