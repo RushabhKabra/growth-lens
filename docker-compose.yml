@@ -11,6 +11,12 @@ services:
       GL_AUTH: ${GL_AUTH:-off}
       GL_SESSION_SECRET: ${GL_SESSION_SECRET:-}
       GL_USERS_FILE: /app/accounts/users.json
+      GL_OIDC_ISSUER: ${GL_OIDC_ISSUER:-}
+      GL_OIDC_CLIENT_ID: ${GL_OIDC_CLIENT_ID:-}
+      GL_OIDC_CLIENT_SECRET: ${GL_OIDC_CLIENT_SECRET:-}
+      GL_OIDC_NAME: ${GL_OIDC_NAME:-}
+      GL_OIDC_DOMAINS: ${GL_OIDC_DOMAINS:-}
+      GL_PUBLIC_URL: ${GL_PUBLIC_URL:-http://localhost:3000}
     volumes: ["accounts:/app/accounts"]       # accounts survive a rebuild
     restart: unless-stopped
   web:

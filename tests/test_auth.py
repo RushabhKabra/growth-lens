@@ -30,7 +30,7 @@ def test_off_by_default_keeps_local_use_open(monkeypatch):
     monkeypatch.delenv("GL_AUTH", raising=False)
     c = TestClient(main.app)
     assert c.get("/api/overview").status_code == 200
-    assert c.get("/api/auth/me").json() == {"mode": "off", "user": None, "role": None}
+    assert c.get("/api/auth/me").json() == {"mode": "off", "user": None, "role": None, "sso": None}
     assert c.post("/api/auth/login", json={"username": "a", "password": "b"}).status_code == 404
 
 

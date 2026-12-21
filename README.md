@@ -78,7 +78,7 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (116 tests)
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (130 tests)
 make e2e      # Playwright: all 17 screens and the key flows (31 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
@@ -91,7 +91,7 @@ make report   # this week's PDF, Excel and sales edition into reports/<week>/
 make powerbi  # star schema + measures.dax into exports/powerbi/
 ```
 
-To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header, which the web server adds) and turn on per-person sign-in: `GL_AUTH=accounts` with a `GL_SESSION_SECRET` of 32+ characters, then `python -m growthlens.auth add NAME --role viewer|analyst|admin` for each person. Viewers read and ask questions; analysts also load files, run the pipeline and build reports; admins also read the audit log, which records each action under the person's name. Passwords are stored as salted scrypt hashes in `data/users.json` (never committed); five wrong passwords lock a name for 15 minutes. The older `GL_BASIC_AUTH=user:password` (one shared login) still works. All of these are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
+To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header, which the web server adds) and turn on per-person sign-in: `GL_AUTH=accounts` with a `GL_SESSION_SECRET` of 32+ characters, then `python -m growthlens.auth add NAME --role viewer|analyst|admin` for each person. Viewers read and ask questions; analysts also load files, run the pipeline and build reports; admins also read the audit log, which records each action under the person's name. Passwords are stored as salted scrypt hashes in `data/users.json` (never committed); five wrong passwords lock a name for 15 minutes. People can also sign in through Microsoft Entra ID or Google (single sign-on, docs/SSO_SETUP.md). The older `GL_BASIC_AUTH=user:password` (one shared login) still works. All of these are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
 
 To schedule the report, see `ops/crontab.example` or `ops/com.growthlens.weeklyreport.plist` (launchd).
 

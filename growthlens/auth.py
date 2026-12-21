@@ -22,8 +22,8 @@ at once; changing a password bumps the session number, which signs out that pers
 (--password-stdin reads the password from standard input instead, for scripts.)
 
 [Assumption] One small team on one server: the accounts file and the failed-login counter are local
-to the API process. Single sign-on (an OpenID Connect provider such as Microsoft Entra or Google)
-would replace check_password() and the accounts file; it isn't built.
+to the API process. Single sign-on through Microsoft Entra ID, Google or another OpenID Connect
+provider is in growthlens/sso.py; it signs people in to these same accounts.
 """
 from __future__ import annotations
 
@@ -105,6 +105,11 @@ def _save(users: dict) -> None:
     tmp.replace(USERS_PATH)
 
 
+def _check_email(email: str | None) -> None:
+    if email is not None and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise ValueError("email: one address, like name@example.com")
+
+
 def _check_new(name: str, password: str | None, role: str | None) -> None:
     if not _NAME.match(name):
         raise ValueError("user name: 2-40 characters, lower-case letters, digits, '.', '_' or '-'")
@@ -114,14 +119,26 @@ def _check_new(name: str, password: str | None, role: str | None) -> None:
         raise ValueError(f"role: one of {', '.join(ROLES)}")
 
 
-def add_user(name: str, password: str, role: str = "viewer") -> None:
+def add_user(name: str, password: str | None, role: str = "viewer", email: str | None = None) -> None:
+    """password None: the account signs in only through single sign-on (growthlens/sso.py)."""
     _check_new(name, password, role)
+    _check_email(email)
     with _LOCK:
         users = load_users()
         if name in users:
             raise ValueError(f"{name} already exists")
-        users[name] = {"role": role, "hash": hash_password(password), "session": 1,
-                       "created": time.strftime("%Y-%m-%d")}
+        if email and any(u.get("email", "").lower() == email.lower() for u in users.values()):
+            raise ValueError(f"another account already has {email}")
+        users[name] = {"role": role, "hash": hash_password(password) if password else "", "session": 1,
+                       "created": time.strftime("%Y-%m-%d"), **({"email": email.lower()} if email else {})}
+        _save(users)
+
+
+def bind_sso(name: str, subject: str) -> None:
+    """Tie an account to the provider's user ID at its first single sign-on."""
+    with _LOCK:
+        users = load_users()
+        users[name]["sso_sub"] = subject
         _save(users)
 
 
@@ -172,7 +189,8 @@ def check_password(name: str, password: str, client: str = "") -> dict:
     if _too_many(*keys):
         return {"ok": False, "reason": "locked"}
     u = load_users().get(name)
-    good = _verify(password or "", u["hash"] if u else _DUMMY) and u is not None
+    stored = u["hash"] if u and u.get("hash") else _DUMMY            # same work for single-sign-on-only accounts
+    good = _verify(password or "", stored) and u is not None and bool(u.get("hash"))
     if not good:
         _failed(*keys)
         return {"ok": False, "reason": "wrong"}
@@ -236,6 +254,8 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("name")
     a.add_argument("--role", default="viewer", choices=ROLES)
     a.add_argument("--password-stdin", action="store_true")
+    a.add_argument("--email", help="for single sign-on: the address the provider signs them in with")
+    a.add_argument("--sso-only", action="store_true", help="no password; sign in through the provider only")
     p = sub.add_parser("passwd")
     p.add_argument("name")
     p.add_argument("--password-stdin", action="store_true")
@@ -247,7 +267,8 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     try:
         if args.cmd == "add":
-            add_user(args.name, _read_password(args.password_stdin), args.role)
+            pw = None if args.sso_only else _read_password(args.password_stdin)
+            add_user(args.name, pw, args.role, email=args.email)
         elif args.cmd == "passwd":
             set_password(args.name, _read_password(args.password_stdin))
         elif args.cmd == "role":
@@ -256,7 +277,8 @@ def main(argv: list[str] | None = None) -> None:
             remove_user(args.name)
         else:
             for n, u in sorted(load_users().items()):
-                print(f"{n}\t{u['role']}\tcreated {u.get('created', '?')}")
+                how = "password" if u.get("hash") else "single sign-on only"
+                print(f"{n}\t{u['role']}\t{u.get('email', '-')}\t{how}\tcreated {u.get('created', '?')}")
             return
     except (ValueError, KeyError) as e:
         raise SystemExit(f"Not done: {e}") from None

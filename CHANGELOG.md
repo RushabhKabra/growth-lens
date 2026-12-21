@@ -2,6 +2,12 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.16.0: single sign-on
+- Sign in through Microsoft Entra ID, Google or another OpenID Connect provider ("Sign in with Microsoft" on the sign-in page), into the same accounts and roles. Set up in docs/SSO_SETUP.md; needs an app registered with your provider.
+- Authorization code flow with PKCE, state and nonce; the ID token's signature, issuer, audience and expiry are checked. Microsoft accounts match on the sign-in name, not the editable email; each account is tied to the provider's user ID at its first sign-in.
+- Named people (`auth add NAME --email ... --sso-only`) or everyone in allowed domains as viewers.
+- 130 pytest and 31 Playwright tests.
+
 ## 0.15.0: ready for real promotion data
 - `make frat FRAT=path` fits multi-week lift, lift by kind of support (price cut, sale tag, display) and store traffic on dunnhumby's "Breakfast at the Frat", once you download it, and writes growthlens/priors/promo_priors.json and docs/PROMO_CALIBRATION.md.
 - The planner uses the fitted share of week 1's lift for weeks 2 and 3, and the retailer's P&L counts its margin on extra sales in other categories. Until the data is fitted both keep the old assumptions, so the numbers don't change.

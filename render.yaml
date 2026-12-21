@@ -21,6 +21,15 @@ services:
         value: "off"
       - key: GL_SESSION_SECRET
         generateValue: true
+      # Single sign-on (optional; docs/SSO_SETUP.md). GL_PUBLIC_URL is the web service's address.
+      - key: GL_OIDC_ISSUER
+        sync: false
+      - key: GL_OIDC_CLIENT_ID
+        sync: false
+      - key: GL_OIDC_CLIENT_SECRET
+        sync: false
+      - key: GL_PUBLIC_URL
+        sync: false
   - type: web
     name: growth-lens-web
     runtime: node

@@ -9,12 +9,13 @@ import json
 import os
 import shutil
 import time
+import urllib.parse
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from growthlens import (
@@ -28,6 +29,7 @@ from growthlens import (
     planner,
     powerbi,
     report,
+    sso,
 )
 
 
@@ -65,7 +67,8 @@ async def require_api_key(request: Request, call_next):
 
 
 # With GL_AUTH=accounts: which role each route needs. Every other /api route needs "viewer".
-OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me"}
+OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
+              "/api/auth/sso/start", "/api/auth/sso/callback"}
 ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/pipeline/run": "analyst", "/api/report": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/commit": "analyst",
                "/api/audit": "admin"}
@@ -140,9 +143,43 @@ def logout(request: Request):
 @app.get("/api/auth/me")
 def me(request: Request):
     if not auth.enabled():
-        return {"mode": auth.mode(), "user": None, "role": None}
+        return {"mode": auth.mode(), "user": None, "role": None, "sso": None}
     who = auth.read_session(request.cookies.get(auth.COOKIE))
-    return {"mode": "accounts", "user": who and who["user"], "role": who and who["role"]}
+    return {"mode": "accounts", "user": who and who["user"], "role": who and who["role"],
+            "sso": {"label": sso.label()} if sso.enabled() else None}
+
+
+@app.get("/api/auth/sso/start")
+def sso_start(request: Request, next: str = "/"):
+    """Send the browser to the organisation's sign-in page (growthlens/sso.py)."""
+    if not sso.enabled():
+        raise HTTPException(404, "Single sign-on isn't set up")
+    url, state = sso.start(next)
+    resp = RedirectResponse(url, status_code=302)
+    resp.set_cookie(sso.STATE_COOKIE, state, max_age=sso.STATE_MINUTES * 60, httponly=True, samesite="lax",
+                    secure=_secure_cookie(request), path="/api/auth/sso")
+    return resp
+
+
+@app.get("/api/auth/sso/callback")
+def sso_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    if not sso.enabled():
+        raise HTTPException(404, "Single sign-on isn't set up")
+    base = os.getenv("GL_PUBLIC_URL", "").rstrip("/")
+    try:
+        if error:
+            raise PermissionError(f"The provider said: {error[:80]}")
+        who = sso.finish(code, state, request.cookies.get(sso.STATE_COOKIE))
+    except PermissionError as e:
+        audit.log("sign_in_failed", "single sign-on", reason=str(e)[:200])
+        resp = RedirectResponse(f"{base}/login?error={urllib.parse.quote(str(e))}", status_code=302)
+    else:
+        audit.log("signed_in", who["user"], via="single sign-on", **({"account_created": True} if who.get("created") else {}))
+        resp = RedirectResponse(f"{base}{who['next']}", status_code=302)
+        resp.set_cookie(auth.COOKIE, auth.make_session(who["user"]), max_age=auth.SESSION_HOURS * 3600,
+                        httponly=True, samesite="lax", secure=_secure_cookie(request), path="/")
+    resp.delete_cookie(sso.STATE_COOKIE, path="/api/auth/sso")
+    return resp
 
 
 @app.get("/api/health")

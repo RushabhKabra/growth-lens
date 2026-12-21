@@ -8,7 +8,8 @@ import { NextResponse, type NextRequest } from "next/server";
  *  - GL_API_KEY                     added here to /api/* requests on their way to FastAPI, so the
  *                                   key stays on the server and never reaches the page.
  */
-const OPEN = new Set(["/login", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/health"]);
+const OPEN = new Set(["/login", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/health",
+  "/api/auth/sso/start", "/api/auth/sso/callback"]);
 
 export function middleware(req: NextRequest) {
   // GL_AUTH=accounts: per-person sign-in (growthlens/auth.py). The API checks the session cookie
