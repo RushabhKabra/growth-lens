@@ -130,6 +130,12 @@ Power BI Desktop runs only on Windows, and Rushabh works on a Mac, so the Power 
 4. **Single sign-on is the next step, not built.** An OpenID Connect provider your organisation already has (Microsoft Entra ID or Google Workspace) would replace the password check; it needs an app registration on their side. [Unknown] which provider a real team would use.
 5. **The older options stay.** `GL_API_KEY` between the web server and the API, and `GL_BASIC_AUTH` for one shared login, still work; accounts are off by default so local use needs nothing.
 
+## 1j. Ready for real promotion data (0.15)
+
+1. **Build and test the fit before the data arrives.** Breakfast at the Frat needs your download, so `growthlens/frat.py` is tested on data in the same layout with known answers planted; when the real files come, it's one command. [Unknown] the exact column names, so the loader matches common names and says what's missing.
+2. **Measure, then default to the old assumption.** Without a fitted file the planner keeps "the lift holds each week" and the retailer's P&L counts no traffic, so no number changes silently. With it, both use the fitted values and the plan says which source it used.
+3. **Traffic as spend, with the other categories' promotions controlled.** Per store-week and category, the other categories' spend on this category's promotion, with store × category and week effects; without the control for the other categories' own promotions, weeks when several categories are on promotion together would look like traffic.
+
 ## 2. Stack
 
 Kept the default stack: DuckDB (SQL in /sql), Python (pandas, statsmodels), FastAPI, Next.js + TypeScript + Recharts, pytest + Playwright, `make dev`. No change needed.

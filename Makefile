@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data model dev api web test e2e report powerbi weekly weather calibrate tune plan bi bi-dev
+.PHONY: help setup data model dev api web test e2e report powerbi weekly weather calibrate frat tune plan bi bi-dev
 
 help:
 	@echo "make setup   install Python and Node dependencies (once)"
@@ -19,6 +19,7 @@ help:
 	@echo "make bi      build the Evidence dashboards (bi/evidence) from the export: open bi/evidence/build/index.html"
 	@echo "make bi-dev  the same, with a live dev server on http://localhost:3000"
 	@echo "make calibrate  re-run the M5 calibration (downloads the public M5 data from GitHub, ~50 MB)"
+	@echo "make frat FRAT=path  fit multi-week lift and store traffic on dunnhumby Breakfast at the Frat (you download it)"
 
 .venv:
 	python3 -m venv .venv
@@ -75,6 +76,10 @@ calibrate:
 	mkdir -p $(M5_DIR)
 	test -f $(M5_DIR)/calendar.csv || (curl -sSL -o $(M5_DIR)/m5.zip https://github.com/Nixtla/m5-forecasts/raw/main/datasets/m5.zip && unzip -q -o $(M5_DIR)/m5.zip -d $(M5_DIR) && rm $(M5_DIR)/m5.zip)
 	$(PY) research/m5_calibration.py $(M5_DIR)
+
+frat:
+	@test -n "$(FRAT)" || (echo "Usage: make frat FRAT=/path/to/breakfast-at-the-frat (folder or .xlsx)"; exit 2)
+	$(PY) -m growthlens.frat $(FRAT)
 
 tune: model
 	$(PY) -m growthlens.tune

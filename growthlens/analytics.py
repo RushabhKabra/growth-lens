@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import calendar, config, metrics, seasonal, switching, weather
+from . import calendar, config, frat, metrics, seasonal, switching, weather
 from .db import connect, promo_series, q
 
 A = config.ASSUMPTIONS
@@ -307,6 +307,7 @@ def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
             ev[col] = ev.list_price
         ev[col] = ev[col].fillna(ev.list_price)
     unit_margin = ev.list_price * (1 - a["retailer_margin_pct"]) * a["gross_margin_pct"]
+    halo = frat.priors()["halo_per_extra_dollar"]          # store traffic; 0 until promo data is fitted
 
     def price(inc):
         """Our and the retailer's money for each event if its extra units were `inc`."""
@@ -316,7 +317,7 @@ def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
         theirs = [metrics.retailer_gain(i, r.dip_units, r.units, r.discount_per_unit, r.list_price,
                                         a["retailer_margin_pct"], a["trade_funded_pct"],
                                         [(i * r.own_switch_rate, r.own_switch_price),
-                                         (i * r.comp_switch_rate, r.comp_switch_price)])
+                                         (i * r.comp_switch_rate, r.comp_switch_price)], halo)
                   for i, r in zip(inc, ev.itertuples())]
         return ours, theirs
 

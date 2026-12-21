@@ -185,19 +185,22 @@ def promo_roi(incremental_units: float, dip_units: float, promo_units: float,
 
 def retailer_gain(incremental_units: float, dip_units: float, promo_units: float, discount_per_unit: float,
                   shelf_price: float, retailer_margin: float, funded_pct: float,
-                  switched: list[tuple[float, float]] = ()) -> dict:
+                  switched: list[tuple[float, float]] = (), halo_per_extra_dollar: float = 0.0) -> dict:
     """The retailer's side of one promo: what their whole category gained in margin, less the
     part of the discount they paid.
 
-    gain = (I − D)·p·r − Σ S_j·p_j·r − U·(1 − f)·d
+    gain = (I − D)·p·r − Σ S_j·p_j·r + h·I·(p − d)·r − U·(1 − f)·d
       I, D, U  our incremental, dip and promo units; p our shelf price; r retailer margin
       S_j, p_j units that switched from other items in the category, at their shelf prices
       f        the share of the discount WE fund; the retailer funds the rest
+      h        extra spend in the store's other categories per extra dollar of promoted sales
+               (store traffic; 0 until real promotion data is fitted, growthlens/frat.py)
     breakeven_funded_pct: the smallest share we must fund for the retailer to break even
     (above 1 = no funding share makes it worth it for them).
     """
     category = (incremental_units - max(dip_units, 0)) * shelf_price * retailer_margin \
-        - sum(s * pj * retailer_margin for s, pj in switched)
+        - sum(s * pj * retailer_margin for s, pj in switched) \
+        + halo_per_extra_dollar * incremental_units * (shelf_price - discount_per_unit) * retailer_margin
     cost = promo_units * (1 - funded_pct) * discount_per_unit
     be = 1 - category / (promo_units * discount_per_unit) if promo_units * discount_per_unit > 0 else float("nan")
     return {"retailer_category_margin": category, "retailer_discount_cost": cost,

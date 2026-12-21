@@ -2,6 +2,12 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.15.0: ready for real promotion data
+- `make frat FRAT=path` fits multi-week lift, lift by kind of support (price cut, sale tag, display) and store traffic on dunnhumby's "Breakfast at the Frat", once you download it, and writes growthlens/priors/promo_priors.json and docs/PROMO_CALIBRATION.md.
+- The planner uses the fitted share of week 1's lift for weeks 2 and 3, and the retailer's P&L counts its margin on extra sales in other categories. Until the data is fitted both keep the old assumptions, so the numbers don't change.
+- Tested on data in the same layout with known answers planted: it recovers them.
+- 116 pytest and 31 Playwright tests.
+
 ## 0.14.0: per-person sign-in
 - `GL_AUTH=accounts`: each person signs in with their own account, as viewer, analyst or admin. Viewers read and ask questions; analysts also load files, run the pipeline, build reports and exports; admins also read the audit log. The API checks the role on every call.
 - Passwords are stored as salted scrypt hashes in `data/users.json` (ignored by git); sessions are signed HttpOnly cookies that last 12 hours. A role change or removed account applies at once, and a new password signs that person out everywhere. Five wrong passwords lock a name for 15 minutes.

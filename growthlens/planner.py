@@ -7,6 +7,8 @@ For each of our items in each market and each week of the plan year, at discount
                      weather taken out) x that week's season and holiday index, normal weather
   lift at discount d from a response curve fitted on our own past events, per segment:
                      log(1 + lift) = a + b x log(1 - d)
+  weeks 2 and 3      keep a share of week 1's lift: fitted on real promotion data by growthlens/frat.py
+                     when you have run it, else [Assumption] the lift holds each week
   dip                the measured post-promo shortfall for the segment, on the next week
   switching          the measured own and competitor rates (growthlens/switching.py)
 
@@ -23,15 +25,17 @@ together, and per segment the fee per event at which its best slot would break e
 """
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from . import analytics, calendar, config, metrics, seasonal, switching
+from . import analytics, calendar, config, frat, metrics, seasonal, switching
 from .db import connect, promo_series
 
 DEPTHS = [0.15, 0.20, 0.25, 0.30, 0.35]
-LENGTHS = [1, 2, 3]            # weeks per event; one fee per event. [Assumption] lift holds each week
+LENGTHS = [1, 2, 3]            # weeks per event; one fee per event. Week k keeps WEEK_SHARE[k] of the lift
 MAX_PER_YEAR = 6
 MIN_GAP = 4
 _CACHE: dict = {}
@@ -60,19 +64,24 @@ def _candidates(base, curve, price, m_unit, own, comp, p_own, p_comp, a) -> list
     metrics.promo_roi and metrics.retailer_gain at zero funding, on arrays."""
     base = np.asarray(base, float)
     n, r, fee = len(base), a["retailer_margin_pct"], a["promo_fixed_fee"]
+    pr = frat.priors()
+    share, halo = np.asarray(pr["week_share"], float), pr["halo_per_extra_dollar"]
     best = [None] * n
     for length in LENGTHS:
         k = n - length + 1
         if k <= 0:
             continue
         B = np.convolve(base, np.ones(length), "valid")[:k]
+        Bw = np.convolve(base, share[:length][::-1], "valid")[:k]          # baseline weighted by each week's share
         nxt = np.r_[base[length:], base[-1]][:k]
         dip = curve["dip_pct"] * nxt
         for d in DEPTHS:
             L = _lift(curve, d)
-            inc, U, disc = B * L, B * (1 + L), d * price
+            inc, disc = Bw * L, d * price
+            U = B + inc
             ours = (inc * (1 - own) - dip) * m_unit                         # our margin on net extra units
-            cat = (inc - dip) * price * r - inc * own * p_own * r - inc * comp * p_comp * r
+            cat = (inc - dip) * price * r - inc * own * p_own * r - inc * comp * p_comp * r \
+                + halo * inc * (price - disc) * r                           # other aisles (store traffic)
             before_fee = ours + cat - U * disc
             joint = before_fee - fee
             f_us = np.clip((ours - fee) / (disc * U), 0, 1)
@@ -89,7 +98,7 @@ def _candidates(base, curve, price, m_unit, own, comp, p_own, p_comp, a) -> list
 
 def plan(year: int = 2027, overrides: dict | None = None) -> dict:
     a = analytics.assumptions(overrides)
-    key = (year, tuple(sorted(a.items())), config.DB_PATH.stat().st_mtime)
+    key = (year, tuple(sorted(a.items())), config.DB_PATH.stat().st_mtime, json.dumps(frat.priors()))
     if key in _CACHE:
         return _CACHE[key]
     curves = response_curves()
@@ -138,7 +147,8 @@ def plan(year: int = 2027, overrides: dict | None = None) -> dict:
                 ours = metrics.promo_roi(c["incremental"], c["dip_units"], c["units"], c["discount_per_unit"],
                                          m_unit, a["promo_fixed_fee"], f, own)
                 ret = metrics.retailer_gain(c["incremental"], c["dip_units"], c["units"], c["discount_per_unit"],
-                                            price, a["retailer_margin_pct"], f, switched(c["incremental"]))
+                                            price, a["retailer_margin_pct"], f, switched(c["incremental"]),
+                                            frat.priors()["halo_per_extra_dollar"])
                 row.update(fair_funded_pct=f, our_margin=ours["incremental_margin"] - ours["spend"],
                            retailer_gain=ret["retailer_gain"])
             slots.append(row)
@@ -190,6 +200,7 @@ def plan(year: int = 2027, overrides: dict | None = None) -> dict:
            "levers": levers,
            "curves": curves,
            "rules": {"depths": DEPTHS, "lengths": LENGTHS, "max_weeks_per_year": MAX_PER_YEAR, "min_gap_weeks": MIN_GAP},
+           "promo_priors": frat.priors(),
            "assumptions": analytics._money(a), "defaults": analytics._money(analytics.A)}
     _CACHE.clear()
     _CACHE[key] = out
