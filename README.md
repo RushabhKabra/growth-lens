@@ -77,7 +77,7 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (93 tests)
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (94 tests)
 make e2e      # Playwright: all 17 screens and the key flows (31 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)

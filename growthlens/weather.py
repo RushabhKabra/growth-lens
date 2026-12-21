@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date
@@ -44,10 +45,28 @@ CITIES = {
 _CLIMATE = {"Ontario": (8.5, 14.0), "Quebec": (6.5, 16.0), "West": (7.0, 10.5), "Atlantic": (7.0, 11.0)}
 
 
-def _get(url: str, params: dict, timeout: float = 30.0) -> dict:
+RETRY_WAITS = (10, 30, 90)          # seconds before the 2nd, 3rd and 4th try
+
+
+def _get(url: str, params: dict, timeout: float = 30.0, waits: tuple = RETRY_WAITS) -> dict:
+    """GET JSON, trying again after network errors, timeouts, 429 and 5xx (a free API on shared
+    runners has bad minutes). Other HTTP errors, such as 400, fail at once."""
     q = url + "?" + urllib.parse.urlencode(params)
-    with urllib.request.urlopen(q, timeout=timeout) as r:          # noqa: S310 (fixed https hosts)
-        return json.loads(r.read().decode())
+    for attempt in range(len(waits) + 1):
+        try:
+            with urllib.request.urlopen(q, timeout=timeout) as r:  # noqa: S310 (fixed https hosts)
+                return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500 or attempt == len(waits):
+                raise
+            reason = f"HTTP {e.code}"
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            if attempt == len(waits):
+                raise
+            reason = str(getattr(e, "reason", e))
+        print(f"open-meteo: {reason}; trying again in {waits[attempt]} s")
+        time.sleep(waits[attempt])
+    raise RuntimeError("unreachable")
 
 
 def fetch_history(start: str = "2014-01-01", end: str | None = None) -> pd.DataFrame:

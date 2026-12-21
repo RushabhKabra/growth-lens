@@ -80,3 +80,34 @@ def test_seasonal_baseline_measures_summer_bun_lift_closer_to_truth():
         true = (1 - ev.depth_pct) ** -2.6 * 1.12 - 1
         err[on] = (ev.lift_pct - true).abs().median()
     assert err[True] < 0.2 and err[True] < err[False] / 2
+
+
+def test_weather_fetch_retries_network_errors_then_gives_up(monkeypatch):
+    import urllib.error
+    from growthlens import weather
+    calls = {"n": 0}
+
+    class Ok:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"ok": 1}'
+
+    def flaky(q, timeout):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise urllib.error.URLError("The handshake operation timed out")
+        return Ok()
+
+    monkeypatch.setattr(weather.time, "sleep", lambda s: None)
+    monkeypatch.setattr(weather.urllib.request, "urlopen", flaky)
+    assert weather._get("https://x.test", {}) == {"ok": 1} and calls["n"] == 3
+
+    def bad_request(q, timeout):
+        calls["n"] += 1
+        raise urllib.error.HTTPError(q, 400, "bad", {}, None)
+
+    calls["n"] = 0
+    monkeypatch.setattr(weather.urllib.request, "urlopen", bad_request)
+    with pytest.raises(urllib.error.HTTPError):
+        weather._get("https://x.test", {})
+    assert calls["n"] == 1                      # a 400 is not retried
