@@ -1,0 +1,64 @@
+# Fetches real weather history from Open-Meteo (free, no key, CC BY 4.0) once a week and
+# opens a pull request with data/reference/weather_daily.csv when it changed.
+# Free on GitHub for public repositories. Nothing is merged without a person approving the PR.
+#
+# One-time setting, needed for the pull request step:
+#   repo Settings > Actions > General > Workflow permissions >
+#   tick "Allow GitHub Actions to create and approve pull requests".
+# Without it the fetch still runs and the file is kept as a workflow artifact for 7 days.
+name: weather
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"        # Mondays 09:17 UTC (about 4 am Toronto), off the busy top of the hour
+  workflow_dispatch:            # or run it by hand from the Actions tab
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: weather
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Fetch daily history (Open-Meteo archive)
+        run: python -m growthlens.weather
+      - name: Check the file looks real
+        run: |
+          python - <<'EOF'
+          import pandas as pd
+          d = pd.read_csv("data/reference/weather_daily.csv", parse_dates=["date"])
+          print(len(d), "rows,", d.date.min().date(), "to", d.date.max().date())
+          assert len(d) > 10000, "too few rows"
+          assert d.date.max() > pd.Timestamp.today() - pd.Timedelta(days=21), "history is stale"
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weather_daily
+          path: data/reference/weather_daily.csv
+          retention-days: 7
+      - name: Rebuild the demo and run the tests on the new weather
+        run: |
+          python -m growthlens.generate
+          python -m growthlens.pipeline
+          python -m pytest -q
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: weather/weekly
+          add-paths: data/reference/weather_daily.csv
+          commit-message: Update weather history from Open-Meteo
+          title: Update weather history from Open-Meteo
+          body: |
+            Weekly fetch of daily weather history (Open-Meteo, CC BY 4.0) for the four regions.
+            Tests passed on the rebuilt demo data. After merging, run `make weather tune` locally
+            so the tuned settings and doc numbers follow the new weather.
+          delete-branch: true

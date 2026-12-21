@@ -50,6 +50,9 @@ On FactPromoEvent:
 Promo Net          SUM([Incremental Margin]) - SUM([Spend])
 Both Sides         [Promo Net] + SUM([Retailer Gain])
 Events Both Gain   SUM(IF [Win Win] THEN 1 ELSE 0 END)
+Promo Net SE       SQRT(SUM((([Our Net High95] - [Our Net Low95]) / 3.92) ^ 2))
+Promo Net Low 95   [Promo Net] - 1.96 * [Promo Net SE]
+Promo Net High 95  [Promo Net] + 1.96 * [Promo Net SE]
 ```
 
 [Assumption] These raw sums don't drop the weeks that one year is missing, so the YoY here can differ by a few tenths of a point from the app's like-for-like figure. For the headline numbers, use `KpiOverview.csv`: it holds the app's own figures.

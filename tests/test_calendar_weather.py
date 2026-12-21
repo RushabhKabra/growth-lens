@@ -13,6 +13,9 @@ def test_shopping_week_rules():
     assert calendar.shopping_week(date(2027, 5, 9)) == date(2027, 5, 8)      # Sunday event -> Saturday before
     assert calendar.shopping_week(date(2027, 3, 26)) == date(2027, 3, 27)    # Good Friday -> that week
     assert calendar.shopping_week(date(2027, 7, 1)) == date(2027, 7, 3)      # Thursday -> that week
+    assert calendar.shopping_week(date(2028, 10, 31)) == date(2028, 10, 28)  # Tuesday Halloween -> Saturday before
+    assert calendar.shopping_week(date(2030, 12, 25)) == date(2030, 12, 21)  # Wednesday Christmas -> Saturday before
+    assert calendar.shopping_week(date(2027, 12, 25)) == date(2027, 12, 25)  # Saturday -> that day
 
 
 def test_calendar_covers_2027_and_later_by_province():

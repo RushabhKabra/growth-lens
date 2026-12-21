@@ -35,7 +35,7 @@ group by 1 order by 1
 ## Promotions in one line
 
 ```sql promo_line
-select promo_events, trade_spend, promo_net, retailer_gain, promo_net + retailer_gain as joint, median_lift, median_net_lift,
+select promo_events, trade_spend, promo_net, promo_net_low, promo_net_high, events_could_pay_back, retailer_gain, promo_net + retailer_gain as joint, median_lift, median_net_lift,
        plan_events, plan_our_margin, plan_retailer_gain
 from growthlens.kpi
 ```
@@ -46,4 +46,4 @@ from growthlens.kpi
 <BigValue data={promo_line} value=joint title="Both sides together" fmt=usd0k/>
 <BigValue data={promo_line} value=plan_events title="2027 plan: events where both gain" fmt=num0/>
 
-Median lift <Value data={promo_line} column=median_lift fmt=pct0/>, or <Value data={promo_line} column=median_net_lift fmt=pct0/> net of sales taken from our own other items. See [Promotions](/promotions) and [the 2027 plan](/plan).
+Median lift <Value data={promo_line} column=median_lift fmt=pct0/>, or <Value data={promo_line} column=median_net_lift fmt=pct0/> net of sales taken from our own other items. Our net has a rough 95% range of <Value data={promo_line} column=promo_net_low fmt=usd0k/> to <Value data={promo_line} column=promo_net_high fmt=usd0k/> from lift noise alone (event errors mostly cancel; a bias shared by every baseline would not). <Value data={promo_line} column=events_could_pay_back fmt=num0/> events could pay back at the top of their lift range. See [Promotions](/promotions) and [the 2027 plan](/plan).

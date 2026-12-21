@@ -52,13 +52,13 @@ These are the planted patterns, recovered by the tool (week ending 2026-12-12, l
 
 - Our sales fell 5.5% while the category was flat (−0.5%). Our dollar share dropped 1.9 points to 35.7%.
 - Private label gained 2.8 points to 16.5%. In the panel, 47% of Maple Hearth's lost volume went to it.
-- Maple Hearth white loaf loses about 1.2% of units for each 1% on the shelf price (elasticity −1.16, 95% CI −1.57 to −0.75). The March increase cost 12% of regular-week units but still raised our margin about 5%, under the stated cost assumptions.
+- Maple Hearth white loaf loses about 1.2% of units for each 1% on the shelf price (elasticity −1.18, 95% CI −1.58 to −0.77). The March increase cost 12% of regular-week units but still raised our margin about 5%, under the stated cost assumptions.
 - Premium lines grew: Hearthstone ancient grains +12% and sourdough +11% like-for-like.
-- Promotions lift units by about 140%, but about a fifth of that comes out of our own other items and a twentieth from competitors' items in the same aisle. Net of our own items, the median lift is about 115%.
-- None of the 640 promotions in the latest 52 weeks paid back for us at 50% funding: trade spend of $656K bought $349K of extra margin (net −$306K). The retailer lost too, $158K in category margin after its share of the discount. Together, 639 of 640 events lost value for both sides: about $465K.
-- The planner's answer for 2027: 24 three-week events on Hearthstone sourdough and ancient grains (plus two on bagels) are the only ones that leave both sides ahead; everything else runs at regular price. Mainstream lines would need the per-event fee to fall from $250 to $140 (buns) or less; loaves don't work at any fee.
+- Promotions lift units by about 140%, but about a fifth of that comes out of our own other items and a twentieth from competitors' items in the same aisle. Net of our own items, the median lift is about 118%.
+- None of the 640 promotions in the latest 52 weeks paid back for us at 50% funding: trade spend of $657K bought $365K of extra margin (net −$292K; rough 95% range −$298K to −$286K). The retailer lost too, $146K in category margin after its share of the discount. Together, all 640 events lost value for both sides: about $439K. Allowing for noise in each lift, 11 events could have paid back for us.
+- The planner's answer for 2027: 30 three-week events, mostly Hearthstone sourdough and ancient grains, plus bagels and one on hamburger buns, are the only ones that leave both sides ahead; everything else runs at regular price. Other mainstream lines would need the per-event fee to fall from $250 to about $144 (hot dog buns) or $107 (English muffins, whole wheat); white loaf doesn't work at any fee.
 - The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $44K a year in retail sales, or about $10K of year-1 net margin to us after the retailer's margin and a $2,000 listing fee. The top 25 gaps add up to about $50K of year-1 net margin; 20 of them are positive.
-- Holidays and weather: buns sell about 25–30% more on summer long weekends and 2.6% more per °C above normal; loaves dip about 10% at Christmas and New Year. The promo baseline expects those weeks, which cut the error on summer bun lifts from about 41 points to 11.
+- Holidays and weather: buns sell about 19–29% more on summer long weekends and 2.6% more per °C above normal (real Open-Meteo weather since 0.12); loaves dip about 11% at Christmas and New Year. The promo baseline expects those weeks, which cut the error on summer bun lifts from about 45 points to 13.
 - Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, 5 weeks of POS missing 6 stores, and a POS feed that has never sent three of its stores (11% low in every week, so only a check against the other feeds can see it).
 
 The full story is in [docs/CASE_STUDY.md](docs/CASE_STUDY.md).
@@ -77,7 +77,7 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (91 tests)
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (93 tests)
 make e2e      # Playwright: all 17 screens and the key flows (31 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
@@ -127,7 +127,7 @@ Three llm-council runs (5 independent advisors, anonymous peer review, a chairma
 
 - [Assumption] Synthetic data is cleaner than real data in ways that matter: one calendar, one product master, known truth.
 - [Assumption] Promo ROI and opportunity $ depend on margin, funding, fee and target assumptions in `growthlens/config.py`. They're printed wherever they're used, can be changed on the promotions and trade-spend pages, and METRICS.md has a sensitivity table for ROI.
-- [Confirmed] Two public sources sit beside the synthetic data, labelled where used: M5 Walmart sales (CC BY 4.0, derived numbers only, see docs/M5_CALIBRATION.md) and Open-Meteo weather (CC BY 4.0). Until `make weather` runs, weather is a labelled synthetic stand-in.
+- [Confirmed] Two public sources sit beside the synthetic data, labelled where used: M5 Walmart sales (CC BY 4.0, derived numbers only, see docs/M5_CALIBRATION.md) and Open-Meteo weather (CC BY 4.0). Weather history is real (fetched 2026-12-20); a weekly GitHub workflow can refresh it.
 - [Unknown] The Indeed posting could not be fetched; the requirements come from its summary.
 - Not deployed. `render.yaml` is ready for Render's free plan.
 

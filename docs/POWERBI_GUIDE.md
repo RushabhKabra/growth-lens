@@ -44,7 +44,7 @@ All are many-to-one, single direction, from the fact to the dimension:
 
 Leave these unjoined: FactPromoPlan[StartWeek] and DimHoliday run past the last week in DimWeek (the plan year and holidays to 2035); FactWeather and DimHoliday are by region, not market; SwitchRates is one row per rate. Slice them on their own pages, or add a DimRegion if you want them alongside the sales.
 
-[Confirmed] FactPromoEvent gives the same totals as the app: for the latest 52 weeks, its event count, trade spend and retailer gain match the promotions pages exactly (tested). Its rows hold each event's gross and net lift, our spend and margin, the retailer's gain and the funding range where both sides gain. FactWeather stops at the latest sales week; its Source column says whether it is real Open-Meteo history or the synthetic stand-in.
+[Confirmed] FactPromoEvent gives the same totals as the app: for the latest 52 weeks, its event count, trade spend and retailer gain match the promotions pages exactly (tested). Its rows hold each event's gross and net lift, our spend and margin, the retailer's gain and the funding range where both sides gain, plus rough 95% ranges (`*Low95`, `*High95`) on lift, ROI, our net and the joint value. The `Promo Net Low 95` and `Promo Net High 95` measures add those ranges up, assuming events are independent. FactWeather stops at the latest sales week; its Source column says whether it is real Open-Meteo history or the synthetic stand-in.
 
 FactPanel sits at brand × region × 4-week period and doesn't join to the weekly facts. Use it on its own page, or add a small DimBrand if you want to slice it with the others.
 

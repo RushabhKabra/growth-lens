@@ -12,7 +12,7 @@ _2026-12-20. Synthetic demo data only. Labels: **[Confirmed]** = run and checked
 | C. Sales performance (like-for-like) | [Confirmed] |
 | D. Market share, gainers and losers, where lost volume went (panel switching) | [Confirmed] |
 | E. Pricing: price trend, price index, elasticity with Newey-West CI, price change in margin dollars | [Confirmed] |
-| F. Promotions per market: baseline (competitor promos excluded), lift, 2-week dip, ROI, break-even lift, break-even funding share, portfolio summary, calendar | [Confirmed] |
+| F. Promotions per market: seasonal baseline (competitor and sibling promos excluded), lift and ROI with rough ranges, tuned post-promo dip, ROI, break-even lift, break-even funding share, portfolio summary, calendar | [Confirmed] |
 | G. Consumer panel | [Confirmed] |
 | H. Opportunity finder, ranked by year-1 net margin after retailer margin and a listing fee | [Confirmed] |
 | I. Weekly report, PDF + Excel, Assumptions & limitations | [Confirmed] |
@@ -28,7 +28,7 @@ _2026-12-20. Synthetic demo data only. Labels: **[Confirmed]** = run and checked
 
 ## What works (tested)
 
-- [Confirmed] `pytest`: 91 passed. Metrics against hand calculations, including the break-even formulas; every planted data problem; like-for-like L52; promos per market; the SQL sandbox and the quoted-path exploit; the one-promo-story check between report and API; the price-margin check; the API key, login, upload cap and audit log; the weekly run end to end; what-if assumptions, the trade-spend P&L adding up, opportunity net margin, the lift range, talking points and the sales edition PDF; the holiday calendar rules for 2027 and later, weekly weather against normal, recovery of the planted holiday and weather effects, and the seasonal baseline beating the plain one on summer buns; own and competitor switching recovered against what the generator planted; the retailer's P&L and net ROI by hand; tuning that never sees its test weeks and finds the planted one-week dip; and a plan that respects its caps and leaves both sides ahead; a feed that has always been off, with its missing stores; and Power BI promo totals that match the app.
+- [Confirmed] `pytest`: 93 passed. Metrics against hand calculations, including the break-even formulas; every planted data problem; like-for-like L52; promos per market; the SQL sandbox and the quoted-path exploit; the one-promo-story check between report and API; the price-margin check; the API key, login, upload cap and audit log; the weekly run end to end; what-if assumptions, the trade-spend P&L adding up, opportunity net margin, the lift range, talking points and the sales edition PDF; the holiday calendar rules for 2027 and later, weekly weather against normal, recovery of the planted holiday and weather effects, and the seasonal baseline beating the plain one on summer buns; own and competitor switching recovered against what the generator planted; the retailer's P&L and net ROI by hand; tuning that never sees its test weeks and finds the planted one-week dip; and a plan that respects its caps and leaves both sides ahead; a feed that has always been off, with its missing stores; Power BI promo totals that match the app; and ROI and portfolio ranges that bracket their point values.
 - [Confirmed] Playwright: 31 passed. All 17 screens load with the synthetic-data banner and no browser errors, plus the key flows, including a what-if that turns the trade-spend net positive and back, the planning calendar for 2031 and Quebec, the seasonal-baseline switch, the promo planner, and the switching and retailer tiles. Screenshots in `docs/screenshots/`.
 - [Confirmed] `next build` and `tsc --noEmit` pass.
 
@@ -42,13 +42,12 @@ Full transcripts in `council/`; what I accepted and rejected is in DECISIONS.md 
 
 ## Known gaps
 
-Council 3's ranked items 1–5 are built (DECISIONS.md §1d), so are the seasonal baseline with holidays and weather (§1e), and cannibalization, the retailer's view, self-tuning and the promo planner (§1f). What's left, ranked:
+Council 3's ranked items 1–5 are built (DECISIONS.md §1d), so are the seasonal baseline with holidays and weather (§1e), and cannibalization, the retailer's view, self-tuning and the promo planner (§1f), and real weather with ranges on ROI (§1h). What's left, ranked:
 
 1. **Multi-week lift and real promo data.** The planner's best events are three weeks long, but our history only has single-week promos, so it assumes the lift holds each week. Switching is measured on the demo data, where it was planted. Both need real promotions: dunnhumby's Breakfast at the Frat has feature, display and price-reduction flags. Download it yourself from dunnhumby's Source Files page (check their terms first) and I can fit it.
-2. **Real weather history.** The weather code, the joins and the model are built and tested, and the workspace can now reach Open-Meteo, but its free daily limit was used up when first tried (2026-12-20). A retry is scheduled; until it succeeds the demo runs on a labelled synthetic stand-in.
-3. **Traffic and cross-category effects.** The retailer's side counts switching inside our three groups; it can't see shoppers a promotion brings into the store or pulls from other aisles.
-4. **A range on ROI.** Each event's lift has a rough 95% range now; ROI doesn't, and the lift range ignores baseline error.
-5. **Real sign-in.** The login is one shared user and password from an environment variable; a real team would want SSO and per-person accounts.
+2. **Traffic and cross-category effects.** The retailer's side counts switching inside our three groups; it can't see shoppers a promotion brings into the store or pulls from other aisles.
+3. **A shared baseline bias in the ranges.** Each event's lift and ROI now have a rough 95% range, including the baseline's own error, but a bias common to every baseline (about +3 points of lift on the demo data) isn't in the totals' range.
+4. **Real sign-in.** The login is one shared user and password from an environment variable; a real team would want SSO and per-person accounts.
 - [Unknown] The Indeed posting still couldn't be fetched; requirements come from the brief's summary.
 - [Assumption] last30days wasn't run (it needs API keys on your Mac); dated web searches were used instead.
 

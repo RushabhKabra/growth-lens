@@ -145,14 +145,17 @@ LIMITATIONS = [
     "retailer POS and shipment formats; none of it is real.",
     "[Assumption] Latest 52 weeks vs prior 52 weeks is like-for-like: a market-week counts only if that market also "
     "has data 364 days away. Share is dollar share.",
-    "[Assumption] Promo baseline = median of the 8 prior clean weeks: no promo, not in the 2 weeks after one, "
-    "and no competitor promo in the same segment and market. It has no seasonal adjustment.",
+    f"[Assumption] Promo baseline = median of the {config.ASSUMPTIONS['baseline_window_weeks']} prior clean weeks "
+    f"(no promo, not in the {config.ASSUMPTIONS['post_promo_weeks']} week(s) after one, no competitor or sibling promo) "
+    "after taking out season, holidays, weather, regular price and distribution, then put back for the promo week. "
+    "The settings are chosen by make tune on held-out weeks. Each lift and ROI carries a rough 95% range.",
     f"[Assumption] Promo ROI uses a {config.ASSUMPTIONS['gross_margin_pct']:.0%} gross margin, "
     f"{config.ASSUMPTIONS['retailer_margin_pct']:.0%} retailer margin, a ${config.ASSUMPTIONS['promo_fixed_fee']:,.0f} "
     f"fixed fee per event per market, and {config.ASSUMPTIONS['trade_funded_pct']:.0%} of the discount funded by us. "
     "ROI is driven by these settings, so the report also shows each event's break-even lift and break-even funding share.",
-    "[Assumption] The post-promo dip counts the 2 weeks after a promo. Cannibalization of our other items, "
-    "retailer category profit, and stale returns are not modelled.",
+    f"[Assumption] The post-promo dip counts the {config.ASSUMPTIONS['post_promo_weeks']} week(s) after a promo. "
+    "Units taken from our other items and from competitors are measured as pooled switching rates; the retailer's "
+    "side is its category margin less its share of the discount. Stale returns and store traffic are not modelled.",
     "[Assumption] Elasticity comes from one price step per item; other events in the same weeks could bias it. "
     "The interval uses Newey-West errors. Recovering the generator's true value is a sanity check, not proof.",
     "[Assumption] The price-increase margin check compares regular weeks 26 weeks before and after, with unit cost "

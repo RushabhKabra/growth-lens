@@ -115,3 +115,12 @@ def test_lift_interval():
     assert hi == pytest.approx(250 / (100 * np.exp(-0.196)) - 1)
     lo2, hi2 = m.lift_interval(250, 100, 0.10, weeks=4)          # more weeks, narrower range
     assert hi2 - lo2 < hi - lo
+    # baseline error doesn't average away: same as before for one week, wider for four
+    assert m.lift_interval(250, 100, 0.10, 1, baseline_weeks=8) == pytest.approx((lo, hi))
+    lo3, hi3 = m.lift_interval(250, 100, 0.10, 4, baseline_weeks=8)
+    assert hi2 - lo2 < hi3 - lo3 < hi - lo
+
+
+def test_range_of_sum_adds_in_quadrature():
+    lo, hi = m.range_of_sum([10, 20], [10 - 1.96 * 3, 20 - 1.96 * 4], [10 + 1.96 * 3, 20 + 1.96 * 4])
+    assert (lo, hi) == pytest.approx((30 - 1.96 * 5, 30 + 1.96 * 5))

@@ -6,7 +6,7 @@ import { money, num, pct, tone } from "@/lib/format";
 
 type Row = { events: number; paying_back: number; spend: number; incremental_margin: number; net: number; saving_at_breakeven: number; retailer_gain: number; win_win: number; segment?: string; market?: string };
 type Data = {
-  summary: { scope: string; events: number; events_paying_back: number; total_spend: number; total_incremental_margin: number; net_after_spend: number; saving_at_breakeven: number; median_breakeven_funded_pct: number; funded_pct: number; retailer_gain: number; win_win_events: number; own_units_lost: number; median_net_lift_pct: number };
+  summary: { scope: string; events: number; events_paying_back: number; total_spend: number; total_incremental_margin: number; net_after_spend: number; saving_at_breakeven: number; median_breakeven_funded_pct: number; funded_pct: number; retailer_gain: number; win_win_events: number; own_units_lost: number; median_net_lift_pct: number; net_after_spend_low?: number; net_after_spend_high?: number; events_could_pay_back?: number };
   pnl: { by_segment: Row[]; by_market: Row[] }; assumptions: Money; defaults: Money;
 };
 
@@ -39,7 +39,7 @@ export default function TradeSpendPage() {
         <div className="grid g5" style={{ margin: "16px 0" }}>
           <Kpi testId="ts-spend" label="Trade spend (our share of discounts + fees)" value={money(s.total_spend)} delta={`${num(s.events)} events, ${num(s.events_paying_back)} paid back`} />
           <Kpi label="Extra margin it bought" value={money(s.total_incremental_margin)} delta="incremental units × our unit margin, less the dip" />
-          <Kpi testId="ts-net" label="Net" value={money(s.net_after_spend)} deltaValue={s.net_after_spend} delta={s.net_after_spend < 0 ? "spend exceeded the margin it bought" : "margin exceeded spend"} />
+          <Kpi testId="ts-net" label="Net" value={money(s.net_after_spend)} deltaValue={s.net_after_spend} delta={`${s.net_after_spend < 0 ? "spend exceeded the margin it bought" : "margin exceeded spend"}${s.net_after_spend_low != null && s.net_after_spend_high != null ? `; range ${money(s.net_after_spend_low)} to ${money(s.net_after_spend_high)}, ${num(s.events_could_pay_back ?? 0)} events could pay back at the top of their lift range` : ""}`} />
           <Kpi testId="ts-retailer" label="The retailer's side" value={money(s.retailer_gain)} deltaValue={s.retailer_gain}
                delta={`${num(s.win_win_events)} of ${num(s.events)} events had a funding share where both gain; ${num(s.own_units_lost)} units came from our other items`} />
           <Kpi label="Saving if each event were funded at break-even" value={money(s.saving_at_breakeven)}

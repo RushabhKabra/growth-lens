@@ -63,7 +63,11 @@ def _results() -> dict[str, pd.DataFrame]:
         "BaselineUnits": ev.baseline, "PromoUnits": ev.units, "IncrementalUnits": ev.incremental,
         "NetIncrementalUnits": ev.net_incremental, "CategoryIncrementalUnits": ev.category_incremental,
         "LiftPct": ev.lift_pct, "NetLiftPct": ev.net_lift_pct, "DipUnits": ev.dip_units,
+        "LiftLow95": ev.lift_low, "LiftHigh95": ev.lift_high,
         "Spend": ev.spend, "IncrementalMargin": ev.incremental_margin, "ROI": ev.roi,
+        "ROILow95": ev.roi_low, "ROIHigh95": ev.roi_high, "OurNet": ev.our_net,
+        "OurNetLow95": ev.our_net_low, "OurNetHigh95": ev.our_net_high,
+        "JointValue": ev.joint_value, "JointValueLow95": ev.joint_value_low, "JointValueHigh95": ev.joint_value_high,
         "BreakevenLiftPct": ev.breakeven_lift, "BreakevenFundedPct": ev.breakeven_funded_pct,
         "RetailerGain": ev.retailer_gain, "RetailerBreakevenFundedPct": ev.retailer_breakeven_funded_pct,
         "WinWin": ev.win_win, "OwnSwitchRate": ev.own_switch_rate, "CompetitorSwitchRate": ev.comp_switch_rate})
@@ -87,6 +91,8 @@ def _results() -> dict[str, pd.DataFrame]:
         "CategoryYoY": o["cat_yoy"], "OurShare": o["our_share_l52"], "OurShareChgPts": o["our_share_chg_pts"],
         "PrivateLabelShare": o["pl_share_l52"], "PrivateLabelShareChgPts": o["pl_share_chg_pts"],
         "PromoEventsL52": pf["events"], "TradeSpendL52": pf["total_spend"], "PromoNetL52": pf["net_after_spend"],
+        "PromoNetL52Low95": pf["net_after_spend_low"], "PromoNetL52High95": pf["net_after_spend_high"],
+        "PromoEventsCouldPayBack": pf["events_could_pay_back"],
         "RetailerGainL52": pf["retailer_gain"], "MedianLift": pf["median_lift_pct"],
         "MedianNetLift": pf["median_net_lift_pct"], "Plan2027Events": len(plan),
         "Plan2027OurMargin": float(plan.OurMargin.sum()) if len(plan) else 0.0,
@@ -140,6 +146,11 @@ Promo Joint Value = [Promo Net] + [Retailer Gain]
 Lift % (median) = MEDIAN ( FactPromoEvent[LiftPct] )
 Net Lift % (median) = MEDIAN ( FactPromoEvent[NetLiftPct] )
 Events Paying Back = CALCULATE ( [Promo Events], FactPromoEvent[ROI] > 0 )
+Events Could Pay Back = CALCULATE ( [Promo Events], FactPromoEvent[ROIHigh95] > 0 )
+// Rough 95% range on Promo Net: event errors added in quadrature (assumes independent events)
+Promo Net SE = SQRT ( SUMX ( FactPromoEvent, ( ( FactPromoEvent[OurNetHigh95] - FactPromoEvent[OurNetLow95] ) / 3.92 ) ^ 2 ) )
+Promo Net Low 95 = [Promo Net] - 1.96 * [Promo Net SE]
+Promo Net High 95 = [Promo Net] + 1.96 * [Promo Net SE]
 Events Both Sides Gain = CALCULATE ( [Promo Events], FactPromoEvent[WinWin] = TRUE () )
 
 // The plan (FactPromoPlan)

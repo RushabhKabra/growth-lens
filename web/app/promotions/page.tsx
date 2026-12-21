@@ -7,7 +7,7 @@ import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, money, num, pct, tone } from "@/lib/format";
 
-type Ev = { event: number; start: string; weeks: number; depth_pct: number; units: number; baseline: number; incremental: number; lift_pct: number; post_dip_pct: number | null; spend: number; roi: number; breakeven_lift: number | null; breakeven_funded_pct: number; competitor_promo_weeks: number; lift_low: number | null; lift_high: number | null; holiday?: string | null; net_lift_pct: number; retailer_gain: number; retailer_breakeven_funded_pct: number; win_win: boolean; fair_funded_pct: number | null };
+type Ev = { event: number; start: string; weeks: number; depth_pct: number; units: number; baseline: number; incremental: number; lift_pct: number; post_dip_pct: number | null; spend: number; roi: number; breakeven_lift: number | null; breakeven_funded_pct: number; competitor_promo_weeks: number; lift_low: number | null; lift_high: number | null; holiday?: string | null; net_lift_pct: number; retailer_gain: number; retailer_breakeven_funded_pct: number; win_win: boolean; fair_funded_pct: number | null; roi_low?: number | null; roi_high?: number | null };
 type Data = {
   series: { week_ending: string; units: number; baseline: number; on_promo: boolean }[];
   events: Ev[];
@@ -82,7 +82,7 @@ export default function PromotionsPage() {
           </div>
         </Card>
         <Card title="Promo events" className="span2"
-              note={a ? `ROI = (incremental margin − margin lost in the ${a.post_promo_weeks}-week dip − spend) / spend. Spend = our ${(a.trade_funded_pct * 100).toFixed(0)}% share of the discount on every promo unit + a $${a.promo_fixed_fee.toLocaleString("en-CA")} fee per event. Margin: ${(a.gross_margin_pct * 100).toFixed(0)}% of net price after a ${(a.retailer_margin_pct * 100).toFixed(0)}% retailer margin. These are assumptions (growthlens/config.py); the break-even columns show how sensitive each event is to them. Net of our items = lift after the units our other items lost (measured across all events, growthlens/switching.py). Retailer gain = their margin on the category's extra units, less the part of the discount they pay. Both gain if we fund = the range of funding shares where neither side loses.` : undefined}>
+              note={a ? `ROI = (incremental margin − margin lost in the ${a.post_promo_weeks}-week dip − spend) / spend. Spend = our ${(a.trade_funded_pct * 100).toFixed(0)}% share of the discount on every promo unit + a $${a.promo_fixed_fee.toLocaleString("en-CA")} fee per event. Margin: ${(a.gross_margin_pct * 100).toFixed(0)}% of net price after a ${(a.retailer_margin_pct * 100).toFixed(0)}% retailer margin. These are assumptions (growthlens/config.py); the break-even columns show how sensitive each event is to them. Net of our items = lift after the units our other items lost (measured across all events, growthlens/switching.py). Retailer gain = their margin on the category's extra units, less the part of the discount they pay. Both gain if we fund = the range of funding shares where neither side loses. Small grey ranges under lift and ROI are rough 95% ranges from how noisy this series is around its baseline, including the baseline's own error.` : undefined}>
           <div className="table-wrap">
             <table data-testid="promo-table">
               <thead><tr><th>Start</th><th className="n">Weeks</th><th className="n">Discount</th><th className="n">Units</th><th className="n">Baseline</th><th className="n">Incremental</th><th className="n">Lift</th><th className="n">Net of our items</th><th className="n">Break-even lift</th><th className="n">Post dip</th><th className="n">Spend</th><th className="n">ROI</th><th className="n">Break-even funding</th><th className="n">Retailer gain</th><th className="n">Both gain if we fund</th></tr></thead>
@@ -94,7 +94,7 @@ export default function PromotionsPage() {
                     <td className="n">{pct(e.net_lift_pct, 0)}</td>
                     <td className="n">{e.breakeven_lift === null ? "n/a" : pct(e.breakeven_lift, 0)}</td>
                     <td className={`n ${tone(e.post_dip_pct)}`}>{pct(e.post_dip_pct, 0)}</td><td className="n">{money(e.spend)}</td>
-                    <td className={`n ${tone(e.roi)}`}>{pct(e.roi, 0)}</td><td className="n">{pct(e.breakeven_funded_pct, 0, false)}</td>
+                    <td className={`n ${tone(e.roi)}`}>{pct(e.roi, 0)}{e.roi_low != null && e.roi_high != null && <div className="small muted">{(e.roi_low * 100).toFixed(0)} to {(e.roi_high * 100).toFixed(0)}%</div>}</td><td className="n">{pct(e.breakeven_funded_pct, 0, false)}</td>
                     <td className={`n ${tone(e.retailer_gain)}`}>{money(e.retailer_gain)}</td>
                     <td className="n">{e.win_win ? `${pct(e.retailer_breakeven_funded_pct, 0, false)}–${pct(e.breakeven_funded_pct, 0, false)}` : <span className="muted">none</span>}</td>
                   </tr>

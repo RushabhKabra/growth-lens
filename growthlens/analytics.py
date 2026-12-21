@@ -259,7 +259,7 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None,
             dip = metrics.post_promo_dip(win.units.sum(), win.baseline.sum())
             dip_units = float((win.baseline - win.units).clip(lower=0).sum())
         base, units = float(rows.baseline.sum()), float(rows.units.sum())
-        lo, hi = metrics.lift_interval(units, base, sigma, len(rows))
+        lo, hi = metrics.lift_interval(units, base, sigma, len(rows), baseline_weeks=A["baseline_window_weeks"])
         out.append({
             "event": e["event"], "start": e["start"], "weeks": len(rows),
             "depth_pct": float(1 - rows.price.mean() / rows.base_price.mean()),
@@ -307,21 +307,41 @@ def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
             ev[col] = ev.list_price
         ev[col] = ev[col].fillna(ev.list_price)
     unit_margin = ev.list_price * (1 - a["retailer_margin_pct"]) * a["gross_margin_pct"]
-    rois = [metrics.promo_roi(r.incremental, r.dip_units, r.units, r.discount_per_unit, m,
-                              a["promo_fixed_fee"], a["trade_funded_pct"], r.own_switch_rate)
-            for r, m in zip(ev.itertuples(), unit_margin)]
+
+    def price(inc):
+        """Our and the retailer's money for each event if its extra units were `inc`."""
+        ours = [metrics.promo_roi(i, r.dip_units, r.units, r.discount_per_unit, m,
+                                  a["promo_fixed_fee"], a["trade_funded_pct"], r.own_switch_rate)
+                for i, r, m in zip(inc, ev.itertuples(), unit_margin)]
+        theirs = [metrics.retailer_gain(i, r.dip_units, r.units, r.discount_per_unit, r.list_price,
+                                        a["retailer_margin_pct"], a["trade_funded_pct"],
+                                        [(i * r.own_switch_rate, r.own_switch_price),
+                                         (i * r.comp_switch_rate, r.comp_switch_price)])
+                  for i, r in zip(inc, ev.itertuples())]
+        return ours, theirs
+
+    rois, ret = price(ev.incremental)
     for k in ("spend", "incremental_margin", "roi", "breakeven_lift", "breakeven_funded_pct"):
         ev[k] = [r[k] for r in rois]
     ev["net_incremental"] = ev.incremental * (1 - ev.own_switch_rate)
     ev["net_lift_pct"] = ev.net_incremental / ev.baseline
     ev["category_incremental"] = ev.incremental * (1 - ev.own_switch_rate - ev.comp_switch_rate)
-    ret = [metrics.retailer_gain(r.incremental, r.dip_units, r.units, r.discount_per_unit, r.list_price,
-                                 a["retailer_margin_pct"], a["trade_funded_pct"],
-                                 [(r.incremental * r.own_switch_rate, r.own_switch_price),
-                                  (r.incremental * r.comp_switch_rate, r.comp_switch_price)])
-           for r in ev.itertuples()]
     for k in ("retailer_gain", "retailer_breakeven_funded_pct"):
         ev[k] = [r[k] for r in ret]
+    ev["our_net"] = ev.incremental_margin - ev.spend
+    ev["joint_value"] = ev.our_net + ev.retailer_gain
+    # ranges: the same money at the low and high end of each event's lift range
+    if {"lift_low", "lift_high"} <= set(ev.columns):
+        ends = {}
+        for end in ("low", "high"):
+            o, t = price((ev[f"lift_{end}"] * ev.baseline).to_numpy())
+            ends[end] = (np.array([r["incremental_margin"] - r["spend"] for r in o]),
+                         np.array([r["roi"] for r in o]), np.array([r["retailer_gain"] for r in t]))
+        for j, k in enumerate(("our_net", "roi", "retailer_gain")):
+            a_, b_ = ends["low"][j], ends["high"][j]
+            ev[f"{k}_low"], ev[f"{k}_high"] = np.fmin(a_, b_), np.fmax(a_, b_)
+        jl, jh = ends["low"][0] + ends["low"][2], ends["high"][0] + ends["high"][2]
+        ev["joint_value_low"], ev["joint_value_high"] = np.fmin(jl, jh), np.fmax(jl, jh)
     # both sides come out ahead for any funding share between the retailer's floor and our ceiling
     ev["win_win"] = ev.retailer_breakeven_funded_pct <= ev.breakeven_funded_pct
     ev["fair_funded_pct"] = np.where(ev.win_win, (ev.retailer_breakeven_funded_pct + ev.breakeven_funded_pct) / 2, np.nan)
@@ -329,6 +349,20 @@ def add_roi(ev: pd.DataFrame, a: dict | None = None) -> pd.DataFrame:
     ev["spend_saving_at_breakeven"] = (np.clip(a["trade_funded_pct"] - ev.breakeven_funded_pct, 0, None)
                                        * ev.discount_per_unit * ev.units)
     return ev
+
+
+def _ranges(ev: pd.DataFrame) -> dict:
+    """Rough 95% ranges on the totals, and how many events could pay back at the top of
+    their lift range (so a loss isn't read as certain when the lift is noisy)."""
+    if "our_net_low" not in ev:
+        return {}
+    out = {"events_could_pay_back": int((ev.roi_high > 0).sum()),
+           "events_losing_even_at_high_lift": int((ev.roi_high <= 0).sum())}
+    for k, col in (("net_after_spend", "our_net"), ("retailer_gain", "retailer_gain"), ("joint_value", "joint_value")):
+        lo, hi = metrics.range_of_sum(ev[col], ev[f"{col}_low"], ev[f"{col}_high"])
+        out[f"{k}_low"], out[f"{k}_high"] = lo, hi
+    out["joint_value"] = float(ev.joint_value.sum())
+    return out
 
 
 def _money(a: dict) -> dict:
@@ -369,12 +403,13 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
                    "own_switch_rate": float(ev.own_switch_rate.iloc[0]),
                    "comp_switch_rate": float(ev.comp_switch_rate.iloc[0]),
                    "retailer_gain": float(ev.retailer_gain.sum()),
-                   "win_win_events": int(ev.win_win.sum())}
+                   "win_win_events": int(ev.win_win.sum()),
+                   **_ranges(ev)}
     summary["scope"] = f"{brand} {segment}, {market}, all events in 2 years"
-    summary["baseline_method"] = ("seasonal: median of the last 8 clean weeks after taking out season, holidays, "
+    summary["baseline_method"] = (f"seasonal: median of the last {A['baseline_window_weeks']} clean weeks after taking out season, holidays, "
                                   "weather, regular price and distribution, then put back for the promo week"
                                   if seasonal_on else
-                                  "plain: median of the last 8 clean weeks")
+                                  f"plain: median of the last {A['baseline_window_weeks']} clean weeks")
     return {"series": _records(s), "events": _records(ev), "summary": summary,
             "calendar": _records(cal), "market": market,
             "assumptions": {**_money(a), "baseline_window_weeks": A["baseline_window_weeks"],
@@ -455,7 +490,8 @@ def promo_portfolio(weeks: int = 52, overrides: dict | None = None) -> dict:
                    "retailer_gain": float(ev.retailer_gain.sum()),
                    "retailer_events_gaining": int((ev.retailer_gain > 0).sum()),
                    "win_win_events": int(ev.win_win.sum()),
-                   "funded_pct": a["trade_funded_pct"]}
+                   "funded_pct": a["trade_funded_pct"],
+                   **_ranges(ev)}
         pnl = {"by_segment": _pnl(ev, "segment"), "by_market": _pnl(ev, "market")}
     return {"summary": summary, "pnl": pnl, "events": _records(ev),
             "assumptions": _money(a), "defaults": _money(A)}
@@ -679,8 +715,9 @@ def drivers(segment: str = "Hamburger Buns") -> dict:
             "holidays": hol, "weather_per_degree": m["weather_per_degree"],
             "price_elasticity": m["price_elasticity"], "other_promo_effect": m["other_promo_effect"],
             "n_weeks": m["n_weeks"], "r2_within": m["r2_within"],
-            "method": ("Fitted on every brand's clean weeks (no promo, not the 2 weeks after one) in all markets: "
-                       "log units on a level and trend per item and market, a yearly season (3 Fourier pairs), "
+            "method": (f"Fitted on every brand's clean weeks (no promo, not the {A['post_promo_weeks']} week(s) after one) "
+                       "in all markets: log units on a level and trend per item and market, "
+                       f"a yearly season ({config.SEASONAL['fourier_k']} Fourier pairs), "
                        "holiday-week dummies, temperature vs normal in warm weeks, log regular price, log %ACV and "
                        "the number of other brands on promo. Errors clustered by week. "
                        "M5 prior = the US counterpart's effect on Walmart food (docs/M5_CALIBRATION.md).")}

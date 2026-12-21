@@ -113,15 +113,37 @@ def lift(incremental_units: float, baseline_units: float) -> float:
 
 
 def lift_interval(units: float, baseline_units: float, sigma: float, weeks: int = 1,
-                  z: float = 1.96) -> tuple[float, float]:
+                  z: float = 1.96, baseline_weeks: int | None = None) -> tuple[float, float]:
     """Rough 95% range for one event's lift, from how much this series normally wanders
     around its baseline (sigma = std of log(actual / baseline) in clean weeks).
-    Over `weeks` promo weeks the noise averages down by sqrt(weeks). Treats the baseline's
-    own error as part of sigma; a range, not a formal confidence interval."""
+
+    sigma mixes two errors: week-to-week noise, which averages down over a `weeks`-long
+    promo, and the baseline's own error, which doesn't (every promo week shares one
+    baseline). With a baseline from `baseline_weeks` clean weeks the baseline's share of
+    sigma² is about 1 / (n + 1), so the range uses
+        s² = sigma² × (n / ((n + 1)·weeks) + 1 / (n + 1)).
+    For a one-week promo that is just sigma². Without baseline_weeks the baseline error is
+    treated as noise (the older, narrower range). A range, not a formal confidence interval."""
     if not baseline_units or not np.isfinite(sigma):
         return float("nan"), float("nan")
-    s = sigma / np.sqrt(max(weeks, 1))
+    w = max(weeks, 1)
+    if baseline_weeks:
+        n = float(baseline_weeks)
+        s = sigma * np.sqrt(n / ((n + 1) * w) + 1 / (n + 1))
+    else:
+        s = sigma / np.sqrt(w)
     return float(units / (baseline_units * np.exp(z * s)) - 1), float(units / (baseline_units * np.exp(-z * s)) - 1)
+
+
+def range_of_sum(values, lows, highs, z: float = 1.96) -> tuple[float, float]:
+    """Range on a total of independent estimates, each given as value and 95% low/high:
+    treats (high − low) / 2z as each one's standard error and adds them in quadrature.
+    Errors in different events are assumed independent (different weeks, items, markets)."""
+    v, lo, hi = (np.asarray(x, float) for x in (values, lows, highs))
+    ok = np.isfinite(lo) & np.isfinite(hi)
+    se = np.sqrt((((hi[ok] - lo[ok]) / (2 * z)) ** 2).sum())
+    total = float(np.nansum(v))
+    return total - z * se, total + z * se
 
 
 def post_promo_dip(actual_after: float, baseline_after: float) -> float:

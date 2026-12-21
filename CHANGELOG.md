@@ -2,6 +2,15 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.12.0: real weather and ranges on ROI
+- Real weather: the demo now runs on Open-Meteo daily history since 2014 (fetched 2026-12-20). Retuned: 10-week baseline window, trend on, 3 Fourier pairs, 12 °C.
+- A weekly GitHub workflow fetches the weather, rebuilds and tests, and opens a pull request when it changed.
+- Every promotion's ROI, our net, the retailer's gain and the joint value carry a rough 95% range; the lift range now includes the baseline's own error. The trade-spend page, the Power BI export (with DAX), and the Evidence overview show the portfolio range and how many events could pay back at the top of their range (11 of 640).
+- Holidays from Sunday to Wednesday are placed in the week before (Christmas on a Wednesday, Halloween on a Tuesday).
+- 93 pytest and 31 Playwright tests.
+- The weekly report's methods notes describe the current baseline, dip and switching (they still described the 0.7 baseline).
+- Evidence pages fixed after a full build (plan tile, holiday table, feed-level date).
+
 ## 0.11.0: dashboards outside the app
 - `bi/evidence`: five dashboard pages in open-source Evidence (SQL + Markdown on DuckDB), built with `make bi` from the same export, each labelled as synthetic data.
 - docs/TABLEAU_GUIDE.md: building the main views in Tableau Public on a Mac from the CSV export, with the DAX measures written as Tableau calculations.

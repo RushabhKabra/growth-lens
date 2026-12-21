@@ -74,11 +74,15 @@ def retail_events(year: int) -> list[tuple[date, str, str]]:
 
 
 def shopping_week(d: date) -> date:
-    """Saturday that ends the Sunday-Saturday week in which people shop for day d."""
-    shop = d - timedelta(days=1)
-    if shop.weekday() == 6:                        # a Monday holiday: shopping ends Saturday
-        shop -= timedelta(days=1)
-    return shop + timedelta(days=(5 - shop.weekday()) % 7)
+    """Saturday that ends the Sunday-Saturday week in which people shop for day d.
+
+    Sunday to Wednesday: the week before (a Monday long weekend, or Christmas on a
+    Tuesday, is shopped for the Saturday before). Thursday to Saturday: that week.
+    """
+    days_after_saturday = (d.weekday() - 5) % 7     # Sat 0, Sun 1 ... Fri 6
+    if days_after_saturday <= 4:                    # Sat..Wed
+        return d - timedelta(days=days_after_saturday)
+    return d + timedelta(days=7 - days_after_saturday)
 
 
 @lru_cache(maxsize=1)

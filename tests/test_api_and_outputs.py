@@ -140,6 +140,15 @@ def test_lift_interval_contains_lift():
     from growthlens import analytics
     ev = analytics.promotions()["events"]
     assert all(e["lift_low"] <= e["lift_pct"] <= e["lift_high"] for e in ev if e["lift_low"] is not None)
+    assert all(e["roi_low"] <= e["roi"] <= e["roi_high"] for e in ev if e["roi_low"] is not None)
+    assert all(e["joint_value_low"] <= e["joint_value"] <= e["joint_value_high"] for e in ev if e["roi_low"] is not None)
+
+
+def test_portfolio_range_brackets_net():
+    from growthlens import analytics
+    s = analytics.promo_portfolio()["summary"]
+    assert s["net_after_spend_low"] <= s["net_after_spend"] <= s["net_after_spend_high"]
+    assert s["events_paying_back"] <= s["events_could_pay_back"] <= s["events"]
 
 
 def test_talking_points_are_plain_sentences():
