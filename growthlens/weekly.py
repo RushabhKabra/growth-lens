@@ -50,7 +50,8 @@ def run() -> dict:
     inbox = sort_inbox()
     checks = pipeline.run()
     rep = report.run()
-    return {"inbox": inbox, "checks": checks, "report": {k: rep[k] for k in ("week", "pdf", "xlsx", "since_last")}}
+    return {"inbox": inbox, "checks": checks,
+            "report": {k: rep[k] for k in ("week", "pdf", "xlsx", "since_last", "alerts")}}
 
 
 if __name__ == "__main__":

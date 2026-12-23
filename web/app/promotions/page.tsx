@@ -17,6 +17,45 @@ type Data = {
   defaults: Money;
 };
 
+type Portfolio = {
+  scope?: string; events?: number; events_paying_back?: number; events_could_pay_back?: number; median_lift_pct?: number; median_breakeven_lift?: number;
+  median_breakeven_funded_pct?: number; total_spend?: number; total_incremental_margin?: number; saving_at_breakeven?: number;
+  net_after_spend?: number; net_after_spend_low?: number; net_after_spend_high?: number;
+  retailer_gain?: number; retailer_events_gaining?: number; joint_value?: number; win_win_events?: number;
+};
+type View = "ours" | "retailer" | "joint";
+
+/** All our items and markets, latest 52 weeks: the headline the product-level detail below sits under. */
+function PortfolioStrip() {
+  const { data: p } = useApi<Portfolio>("/api/promotions/portfolio");
+  const [view, setView] = useState<View>("ours");
+  if (!p?.events) return null;
+  const head = view === "ours"
+    ? { label: "Our net after trade spend", value: p.net_after_spend, note: `between ${money(p.net_after_spend_low)} and ${money(p.net_after_spend_high)}` }
+    : view === "retailer"
+      ? { label: "Retailer gain from our events", value: p.retailer_gain, note: `${num(p.retailer_events_gaining)} of ${num(p.events)} events gained the retailer money` }
+      : { label: "Joint value, us and the retailer", value: p.joint_value, note: `${num(p.win_win_events)} events won for both sides` };
+  return (
+    <section className="stack" style={{ marginBottom: 16 }} data-testid="promo-portfolio">
+      <div className="card-head" style={{ marginBottom: 0 }}>
+        <h2>All our items and markets, latest 52 weeks</h2>
+        <div className="seg" role="group" aria-label="Whose result">
+          {([["ours", "Our view"], ["retailer", "Retailer view"], ["joint", "Joint"]] as [View, string][]).map(([v, l]) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <div className="kpis">
+        <Kpi testId="kpi-portfolio-net" label={head.label} value={money(head.value)} delta={head.note} deltaValue={head.value} />
+        <Kpi label="Events" value={num(p.events)} delta={`${num(p.events_paying_back)} paid back · ${num(p.events_could_pay_back)} could, with better terms`} />
+        <Kpi label="Median unit lift" value={pct(p.median_lift_pct, 0)} delta={`needed ${pct(p.median_breakeven_lift, 0)} to break even`} />
+        <Kpi label="Trade spend" value={money(p.total_spend)} delta={`bought ${money(p.total_incremental_margin)} of extra margin`} />
+        <Kpi label="Saving at break-even terms" value={money(p.saving_at_breakeven)} delta={`median break-even funding ${pct(p.median_breakeven_funded_pct, 0, false)}`} />
+      </div>
+    </section>
+  );
+}
+
 export default function PromotionsPage() {
   const f = useApi<{ our_segments: string[]; markets: string[] }>("/api/filters");
   const [pick, setPick] = useState("Maple Hearth|Hamburger Buns");
@@ -37,14 +76,17 @@ export default function PromotionsPage() {
   const a = data?.assumptions;
   return (
     <>
-      <PageHead title="Which promotions pay back?" lede="Baseline vs incremental sales, lift, post-promo dip and ROI for one product line in one market, with the lift each event needed to pay back.">
+      <PageHead title="Promotion performance" lede="Lift against a seasonal baseline that takes out holidays, weather, regular price and distribution, with what each event needed to pay back and what the retailer made." />
+      <PortfolioStrip />
+      <h2 style={{ margin: "8px 0 10px" }}>One product line in one market</h2>
+      <div className="toolbar" style={{ marginBottom: 12 }}>
         <Select label="Our product line" value={pick} options={f.data?.our_segments ?? [pick]} onChange={setPick} />
         <Select label="Market (retailer and region)" value={market} options={f.data?.markets ?? [market]} onChange={setMarket} />
         <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <input type="checkbox" checked={seasonalOn} data-testid="seasonal-toggle" onChange={(e) => setSeasonalOn(e.target.checked)} />
           Baseline adjusts for season, holidays and weather
         </label>
-      </PageHead>
+      </div>
       <Card title="Assumptions" className="small"><AssumptionsPanel defaults={data?.defaults} values={asm.values} setValues={asm.setValues} /></Card>
       <div style={{ height: 12 }} />
       <Status loading={loading} error={error} />

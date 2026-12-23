@@ -8,7 +8,7 @@ export default function TalkingPointsPage() {
   const { data, loading, error } = useApi<{ banners: Banner[]; note: string }>("/api/talking-points");
   return (
     <>
-      <PageHead title="What do I say to each retailer?"
+      <PageHead title="Retailer talking points"
                 lede="Plain sentences for a sales account manager, one card per retailer. No SQL, no statistics. Built from the same numbers as every other page." />
       <Status loading={loading} error={error} />
       <div className="grid g2" data-testid="talking-points">

@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Kpi, Legend, PageHead, Status } from "@/components/ui";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Kpi, Legend, PageHead, Severity, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
-import { AXIS, C, colourFor, money, pct, pts } from "@/lib/format";
+import { AXIS, C, colourFor, money, pct, pts, tone } from "@/lib/format";
 
 type Overview = {
   latest_week: string; our_dollars_l52: number; our_yoy: number; our_units_yoy: number; cat_yoy: number;
@@ -12,113 +12,186 @@ type Overview = {
 };
 type Trend = { week_ending: string; dollars: number; dollars_ya: number | null };
 type ShareRow = { brand: string; share_chg_pts: number; share_l52: number; is_ours: boolean };
-type Issue = { check_name: string; entity: string; detail: string; rows_affected: number };
-type Portfolio = { scope?: string; events?: number; events_paying_back?: number; median_lift_pct?: number; median_breakeven_lift?: number; median_breakeven_funded_pct?: number; total_spend?: number; total_incremental_margin?: number; funded_pct?: number; median_net_lift_pct?: number; retailer_gain?: number; win_win_events?: number };
+type ByRow = { name: string; dollars_l52: number; yoy_pct: number };
+type Score = { scope: string; sales_yoy: number | null; cat_yoy: number | null; share_chg_pts: number | null };
+type Alert = { alert_key: string; severity: string; status: string; message: string };
+type Portfolio = { events?: number; events_paying_back?: number; median_lift_pct?: number; median_breakeven_lift?: number; total_spend?: number; total_incremental_margin?: number; net_after_spend?: number };
+type Gap = { description: string; market: string; acv: number; year1_net_margin: number };
 
-export default function OverviewPage() {
+const short = (d: string) => d.replace(/^Maple Hearth |^Hearthstone /, "");
+
+export default function HomePage() {
   const o = useApi<Overview>("/api/overview");
   const s = useApi<{ trend: Trend[] }>("/api/sales?scope=ours");
   const sh = useApi<{ change: ShareRow[] }>("/api/share");
-  const rep = useApi<{ headlines?: string[]; week?: string; commentary?: string }>("/api/report/latest");
-  const q = useApi<{ issues: Issue[] }>("/api/quality");
+  const by = useApi<{ by: ByRow[] }>("/api/sales?dim=banner&scope=ours");
+  const sc = useApi<{ rows: Score[] }>("/api/scorecard?by=banner&weeks=4");
+  const tot = useApi<{ rows: Score[] }>("/api/scorecard?by=total&weeks=4");
+  const al = useApi<{ alerts: Alert[] }>("/api/alerts");
   const pr = useApi<Portfolio>("/api/promotions/portfolio");
-  const pm = useApi<{ segments: { segment: string; yoy: number; l52: number }[] }>("/api/premium");
-  const op = useApi<{ rows: { year1_net_margin: number; upside_annual: number }[] }>("/api/opportunities?limit=25");
-  const grow = pm.data?.segments.filter((x) => x.yoy > 0.03).sort((a, b) => b.yoy - a.yoy) ?? [];
-  const opNet = op.data?.rows.reduce((a, r) => a + r.year1_net_margin, 0);
+  const op = useApi<{ rows: Gap[] }>("/api/opportunities?limit=25");
+  const pm = useApi<{ segments: { segment: string; yoy: number }[] }>("/api/premium");
+
   const d = o.data;
-  const gap = q.data?.issues.find((i) => i.check_name === "pos_vs_shipments");
-  const gapPct = gap?.detail.match(/by ([+-]?\d+%)/)?.[1];
-  const level = q.data?.issues.find((i) => i.check_name === "feed_level");
-  const levelPct = level?.detail.match(/run ([+-]?\d+%)/)?.[1];
-  const pl = sh.data?.change.find((c) => c.brand === "Pantry Select");
+  const alerts = al.data?.alerts ?? [];
+  const high = alerts.filter((a) => a.severity === "high").length;
+  const gaps = op.data?.rows ?? [];
+  const gapNet = op.data ? gaps.reduce((a, r) => a + r.year1_net_margin, 0) : undefined;
+  const score = new Map((sc.data?.rows ?? []).map((r) => [r.scope, r]));
+  const total4 = tot.data?.rows[0];
+  const shares = [...(sh.data?.change ?? [])].sort((a, b) => b.share_chg_pts - a.share_chg_pts);
+  const maxMove = Math.max(0.01, ...shares.map((r) => Math.abs(r.share_chg_pts)));
+  const banners = by.data?.by ?? [];
+  const totalL52 = banners.reduce((a, r) => a + r.dollars_l52, 0);
+  const grow = (pm.data?.segments ?? []).filter((x) => x.yoy > 0.03).sort((a, b) => b.yoy - a.yoy);
+  const net = pr.data?.net_after_spend ?? (pr.data?.total_incremental_margin !== undefined && pr.data?.total_spend !== undefined ? pr.data.total_incremental_margin - pr.data.total_spend : undefined);
+
   return (
     <>
-      <PageHead
-        title="This week's story"
-        lede={d ? `Latest 52 weeks to week ending ${d.latest_week}, all tracked banners. Our brands: Maple Hearth and Hearthstone.` : undefined}
-      />
+      <PageHead title="Home"
+                lede={d ? `All tracked banners · latest 52 weeks against the prior 52, like-for-like · our brands Maple Hearth and Hearthstone` : undefined}>
+        <Link className="btn" href="/reports">Build weekly report</Link>
+      </PageHead>
       <Status loading={o.loading} error={o.error} />
-      <section className="card story" style={{ marginBottom: 16 }} data-testid="demo-path">
-        <h2>The 5-minute story: start here</h2>
-        <p className="small muted">Fictional bakery, synthetic NielsenIQ-style, Numerator-style, POS and shipment files generated for this demo. Every problem below was planted on purpose and is listed in growthlens/generate.py.</p>
-        <ol>
-          <li><Link href="/quality">Why don&apos;t the numbers agree?</Link>{" "}
-            {gap ? <>POS for {gap.entity} is {gapPct ?? "well"} off its normal ratio to shipments for {gap.rows_affected} weeks. Before anyone calls that a sales drop, the drill-down shows stores missing from the feed.{level && <> And {level.entity} POS has run {levelPct} against the other feeds for its whole history, which a week-by-week check never sees.</>}</> : "Loading the reconciliation flag…"}</li>
-          <li><Link href="/share">Who is taking our share?</Link>{" "}
-            {d && pl ? <>Our dollar share is down {Math.abs(d.our_share_chg_pts).toFixed(1)} pts in a flat category; private label (Pantry Select) is up {pl.share_chg_pts.toFixed(1)} pts.</> : null}</li>
-          <li><Link href="/promotions">Which promotions pay back?</Link>{" "}
-            {pr.data?.events ? <>Across all our items and markets in the latest 52 weeks ({pr.data.events} events), promos lifted units {pct(pr.data.median_lift_pct, 0)} ({pct(pr.data.median_net_lift_pct, 0)} net of sales taken from our own other items) but needed {pct(pr.data.median_breakeven_lift, 0)} to pay back, so {pr.data.events_paying_back} did. The retailer came out {money(pr.data.retailer_gain)}, and {pr.data.win_win_events} events had a funding share that would have left both sides ahead. <Link href="/planner">The 2027 plan</Link> keeps only events where both win.</> : "Loading the promo summary…"}</li>
-          <li><Link href="/premium">Where do we grow?</Link>{" "}
-            {grow.length ? <>Premium is the bright spot: Hearthstone {grow.map((g) => `${g.segment} ${pct(g.yoy, 0)}`).join(", ")} like-for-like. </> : null}
-            {opNet !== undefined ? <>Closing the top 25 distribution gaps is worth about <strong>{money(opNet)}</strong> of year-1 net margin to us (<Link href="/opportunities">ranked list</Link>).</> : null}</li>
-          <li><Link href="/reports">Monday report</Link> One click builds the PDF and the Excel file, with Assumptions &amp; limitations always included.</li>
-          <li><Link href="/ask">Ask a question, see the SQL</Link> A plain-English question becomes one read-only SELECT, shown before its result.</li>
-        </ol>
-      </section>
+
       {d && (
-        <div className="grid g5" style={{ marginBottom: 16 }}>
-          <Kpi testId="kpi-sales" label="Our sales, latest 52 weeks" value={money(d.our_dollars_l52)}
-               delta={`${pct(d.our_yoy)} vs prior 52 weeks (category ${pct(d.cat_yoy)})`} deltaValue={d.our_yoy} />
-          <Kpi label="Our dollar share (Maple Hearth + Hearthstone)" value={`${(d.our_share_l52 * 100).toFixed(1)}%`}
-               delta={pts(d.our_share_chg_pts)} deltaValue={d.our_share_chg_pts} />
-          <Kpi label="Private label share" value={`${(d.pl_share_l52 * 100).toFixed(1)}%`}
-               delta={`${pts(d.pl_share_chg_pts)}: the share is moving here`} deltaValue={-d.pl_share_chg_pts} />
+        <div className="kpis" style={{ marginBottom: 16 }}>
+          <Kpi testId="kpi-sales" label="Our sales, 52 weeks" value={money(d.our_dollars_l52)}
+               delta={`${pct(d.our_yoy)} · category ${pct(d.cat_yoy)}`} deltaValue={d.our_yoy} />
+          <Kpi label="Our dollar share" value={`${(d.our_share_l52 * 100).toFixed(1)}%`}
+               delta={`${pts(d.our_share_chg_pts)} vs prior 52 weeks`} deltaValue={d.our_share_chg_pts} />
+          <Kpi testId="kpi-pl" label="Private label share" value={`${(d.pl_share_l52 * 100).toFixed(1)}%`}
+               delta={`${pts(d.pl_share_chg_pts)}, taking share`} deltaValue={-d.pl_share_chg_pts} />
           <Kpi label="Latest week, our sales" value={money(d.latest_week_dollars)}
                delta={`${pct(d.latest_week_yoy)} vs same week last year`} deltaValue={d.latest_week_yoy} />
-          <Kpi testId="kpi-listing" label="Listing upside, year-1 net margin" value={opNet !== undefined ? money(opNet) : "…"}
-               delta="top 25 distribution gaps, after retailer margin and listing fees" />
+          <Kpi testId="kpi-listing" label="Listing upside" value={gapNet !== undefined ? money(gapNet) : "…"}
+               delta="year-1 net margin, top 25 distribution gaps" />
         </div>
       )}
-      <div className="grid g3">
-        <Card title="Our weekly sales vs a year ago" className="span2"
-              note="Year-ago line = the same week 52 weeks earlier. Dips after spikes are post-promo weeks.">
-          <Legend items={[{ name: "Latest 52 weeks", colour: C.ours }, { name: "Year ago", colour: C.comp2 }]} />
+
+      <div className="row" style={{ marginBottom: 16 }}>
+        <section className="card wide">
+          <div className="card-head">
+            <h2>Weekly sales against a year ago</h2>
+            <Legend items={[{ name: "Latest 52 weeks", colour: C.ours }, { name: "Year ago", colour: C.comp2 }]} />
+          </div>
           <div style={{ height: 260 }}>
             <ResponsiveContainer>
               <LineChart data={s.data?.trend ?? []} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
                 <CartesianGrid stroke={C.line} vertical={false} />
                 <XAxis dataKey="week_ending" tick={AXIS} minTickGap={40} />
-                <YAxis tick={AXIS} tickFormatter={(v) => money(v)} width={60} />
+                <YAxis tick={AXIS} tickFormatter={(v) => money(v)} width={60} domain={["auto", "auto"]} />
                 <Tooltip formatter={(v: number) => money(v)} />
                 <Line dataKey="dollars_ya" name="Year ago" stroke={C.comp2} dot={false} strokeWidth={1.5} isAnimationActive={false} />
-                <Line dataKey="dollars" name="Latest 52 weeks" stroke={C.ours} dot={false} strokeWidth={2} isAnimationActive={false} />
+                <Line dataKey="dollars" name="Latest 52 weeks" stroke={C.ours} dot={false} strokeWidth={2.5} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
-        </Card>
-        <Card title="Share change, pts" note={<Link href="/share">Who took our share →</Link>}>
-          <div style={{ height: 260 }}>
-            <ResponsiveContainer>
-              <BarChart data={sh.data?.change ?? []} layout="vertical" margin={{ left: 10, right: 16 }}>
-                <XAxis type="number" tick={AXIS} />
-                <YAxis type="category" dataKey="brand" tick={AXIS} width={96} />
-                <Tooltip formatter={(v: number) => pts(v)} />
-                <Bar dataKey="share_chg_pts" name="Share change" isAnimationActive={false}>
-                  {(sh.data?.change ?? []).map((r) => <Cell key={r.brand} fill={colourFor(r.brand)} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+          <p className="note small muted" style={{ marginTop: 8 }}>Dips after spikes are the weeks after promotions.</p>
+        </section>
+
+        <section className="card side stack" data-testid="alerts-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="card-head" style={{ marginBottom: 0 }}>
+            <h2>Alerts</h2>
+            {al.data && <span className="small muted">{alerts.length} firing · <strong className="neg">{high} high</strong></span>}
           </div>
-        </Card>
-        <Card title="This week's headlines" className="span2"
-              note={rep.data?.week ? `From the weekly report for ${rep.data.week}. ${rep.data.commentary ?? ""}` : "Run the weekly report to fill this in."}>
-          {rep.data?.headlines ? (
-            <ul className="list-clean">{rep.data.headlines.map((h) => <li key={h}>{h}</li>)}</ul>
-          ) : (
-            <Link className="btn secondary" href="/reports">Open the weekly report</Link>
-          )}
-        </Card>
-        <Card title="Data quality">
+          {al.error ? <p className="error small">Could not check the alerts: {al.error}</p>
+            : !al.data ? <p className="muted small">Checking the alert rules…</p>
+            : alerts.length === 0 ? <p className="small">Nothing is firing this week.</p>
+            : alerts.slice(0, 5).map((a) => (
+                <Link key={a.alert_key} href="/alerts" className={`alert-item ${a.severity}`} style={{ marginTop: 0 }}>
+                  <Severity level={a.severity} /> {a.message}
+                </Link>
+              ))}
+          <Link className="link-more" href="/alerts" style={{ marginTop: "auto" }}>Open all alerts →</Link>
+        </section>
+      </div>
+
+      <div className="row" style={{ marginBottom: 16 }}>
+        <section className="card wide">
+          <div className="card-head"><h2>Retailers</h2><Link className="link-more" href="/sales">Sales detail →</Link></div>
+          <div className="table-wrap">
+            <table data-testid="retailer-table">
+              <thead><tr><th>Retailer</th><th className="n">Our sales, 52 wks</th><th className="n">vs prior 52</th><th className="n">Last 4 wks vs LY</th><th className="n">Share change, 4 wks</th></tr></thead>
+              <tbody>
+                {banners.map((b) => {
+                  const r = score.get(b.name);
+                  return (
+                    <tr key={b.name}>
+                      <td>{b.name}</td>
+                      <td className="n">{money(b.dollars_l52, 2)}</td>
+                      <td className={`n ${tone(b.yoy_pct)}`}>{pct(b.yoy_pct)}</td>
+                      <td className={`n ${tone(r?.sales_yoy)}`}>{pct(r?.sales_yoy)}</td>
+                      <td className={`n ${tone(r?.share_chg_pts)}`}>{pts(r?.share_chg_pts)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              {banners.length > 0 && d && (
+                <tfoot><tr><th>All banners</th><td className="n"><strong>{money(totalL52, 2)}</strong></td>
+                  <td className={`n ${tone(d.our_yoy)}`}><strong>{pct(d.our_yoy)}</strong></td>
+                  <td className={`n ${tone(total4?.sales_yoy)}`}><strong>{pct(total4?.sales_yoy)}</strong></td>
+                  <td className={`n ${tone(total4?.share_chg_pts)}`}><strong>{pts(total4?.share_chg_pts)}</strong></td></tr></tfoot>
+              )}
+            </table>
+          </div>
+        </section>
+
+        <section className="card side">
+          <div className="card-head"><h2>Who is moving share</h2><Link className="link-more" href="/share">Detail →</Link></div>
+          <p className="small muted" style={{ marginTop: -6 }}>Dollar share change, latest 52 weeks</p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, fontSize: 14 }}>
+            {shares.map((r) => (
+              <div key={r.brand}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span>{r.brand}{r.is_ours ? " (ours)" : r.brand === "Pantry Select" ? " (private label)" : ""}</span>
+                  <strong className={tone(r.share_chg_pts)}>{pts(r.share_chg_pts)}</strong>
+                </div>
+                <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(2, (Math.abs(r.share_chg_pts) / maxMove) * 100)}%`, background: colourFor(r.brand) }} /></div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <div className="row">
+        <Link href="/promotions" className="card side" style={{ textDecoration: "none", display: "block" }} data-testid="promo-card">
+          <h2>Promotions, 52 weeks</h2>
+          {pr.data?.events ? (
+            <>
+              <div className={`kpi`}><div className={`value ${tone(net)}`}>{money(net)}</div></div>
+              <p className="small muted" style={{ marginTop: 4 }}>
+                {pr.data.events} events lifted units {pct(pr.data.median_lift_pct, 0)} but needed {pct(pr.data.median_breakeven_lift, 0)} to pay back; {pr.data.events_paying_back} did.
+                {" "}{money(pr.data.total_spend)} of trade spend bought {money(pr.data.total_incremental_margin)} of margin.
+              </p>
+            </>
+          ) : <p className="muted small">Loading…</p>}
+          <span className="link-more">See every event →</span>
+        </Link>
+
+        <section className="card side">
+          <div className="card-head"><h2>Where to grow</h2><Link className="link-more" href="/opportunities">All gaps →</Link></div>
+          <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 10, fontSize: 14 }}>
+            {gaps.slice(0, 3).map((g) => (
+              <li key={g.description + g.market} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
+                <span>{short(g.description)} · {g.market}<br /><span className="small muted">{g.acv.toFixed(0)}% ACV today</span></span>
+                <strong>{money(g.year1_net_margin)}</strong>
+              </li>
+            ))}
+          </ol>
+          {grow.length > 0 && <p className="small" style={{ marginTop: 12 }} data-testid="premium-line">Premium is growing: Hearthstone {grow.map((g) => `${g.segment} ${pct(g.yoy, 0)}`).join(", ")} like-for-like. <Link href="/premium">Premium →</Link></p>}
+        </section>
+
+        <section className="card side">
+          <div className="card-head"><h2>Data health</h2><Link className="link-more" href="/quality">Review →</Link></div>
           {d && (
             <>
-              <p><strong>{d.dq_total}</strong> issues logged in the last load, <strong className="neg">{d.dq_high}</strong> high severity.</p>
+              <div className="kpi"><div className="value">{d.dq_total} issues <span className="small neg" style={{ fontWeight: 600 }}>{d.dq_high} high</span></div></div>
               <p className="small" style={{ marginTop: 8 }}><strong>Don&apos;t quote these this week:</strong></p>
               <ul className="list-clean small" data-testid="do-not-quote">{d.do_not_quote.map((x) => <li key={x}>{x}</li>)}</ul>
-              <Link className="btn secondary" href="/quality">Review the discrepancy log</Link>
             </>
           )}
-        </Card>
+        </section>
       </div>
     </>
   );

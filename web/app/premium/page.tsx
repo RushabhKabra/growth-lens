@@ -9,7 +9,7 @@ export default function PremiumPage() {
   const { data, loading, error } = useApi<Data>("/api/premium");
   return (
     <>
-      <PageHead title="Where do we grow?"
+      <PageHead title="Premium"
                 lede="Premium first: Hearthstone, our premium brand, by segment: like-for-like sales growth over the latest 52 weeks, and how widely each segment is stocked by region (%ACV, latest 13 weeks)." />
       <Status loading={loading} error={error} />
       {data && (

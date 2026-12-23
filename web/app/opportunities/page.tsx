@@ -13,7 +13,7 @@ export default function OpportunitiesPage() {
   const max = Math.max(1, ...rows.map((r) => r.year1_net_margin));
   return (
     <>
-      <PageHead title="Where can we grow?" lede="Our item × retailer-region distribution gaps, ranked by what closing them would earn us in year 1 after the retailer's margin and a listing fee. Inputs: %ACV gap, velocity and price gap, latest 13 weeks." />
+      <PageHead title="Distribution gaps" lede="Our item × retailer-region distribution gaps, ranked by what closing them would earn us in year 1 after the retailer's margin and a listing fee. Inputs: %ACV gap, velocity and price gap, latest 13 weeks." />
       <Status loading={loading} error={error} />
       <Card title={`Top ${rows.length} opportunities: ${money(total)} a year in retail sales, about ${money(totalNet)} of year-1 net margin to us`} note={<>{data?.method} Use it to rank gaps, not as a forecast.</>}>
         <div className="table-wrap">

@@ -14,6 +14,8 @@ const EXAMPLES = [
   "promo weeks by brand last 26 weeks",
 ];
 
+const FOLLOW_UPS = [" for our brands", " last 13 weeks", " in Ontario", " in Quebec"];
+
 const fmt = (v: unknown) => (typeof v === "number" ? v.toLocaleString("en-CA", { maximumFractionDigits: 2 }) : String(v ?? ""));
 
 export default function AskPage() {
@@ -31,35 +33,41 @@ export default function AskPage() {
   };
   return (
     <>
-      <PageHead title="Ask a question, see the SQL" lede="Your question becomes one read-only SQL query over the DuckDB model. The SQL is always shown, and you can edit it and run it again." />
+      <PageHead title="Assistant" lede="Ask in plain English. Every answer shows the read-only query it ran, so you can check it, edit it and run it again." />
       <div className="grid g3">
-        <Card title="Question" className="span2">
-          <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="toolbar">
+        <Card className="span2">
+          <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="toolbar" style={{ alignItems: "stretch" }}>
             <label className="field" style={{ flex: 1, minWidth: 260 }}>Ask about sales, units, share, price, %ACV or promo weeks
-              <input type="text" value={q} onChange={(e) => setQ(e.target.value)} data-testid="ask-input" />
+              <input type="text" value={q} onChange={(e) => setQ(e.target.value)} data-testid="ask-input" style={{ minHeight: 46, fontSize: 15 }} />
             </label>
-            <button type="submit" disabled={busy} data-testid="ask-submit">{busy ? "Running…" : "Ask"}</button>
+            <button type="submit" disabled={busy} data-testid="ask-submit" style={{ alignSelf: "flex-end", minHeight: 46 }}>{busy ? "Running…" : "Ask"}</button>
           </form>
           {err && <p className="error" role="alert" style={{ marginTop: 8 }}>{err}</p>}
         </Card>
-        <Card title="Try one">
-          <ul className="list-clean">{EXAMPLES.map((e) => (
-            <li key={e}><button className="secondary" style={{ minHeight: 30, padding: "3px 9px", fontSize: 13 }} onClick={() => { setQ(e); run(e); }}>{e}</button></li>))}</ul>
+        <Card title="Try asking">
+          <ul className="list-clean" style={{ listStyle: "none", padding: 0 }}>{EXAMPLES.map((e) => (
+            <li key={e}><button className="secondary" style={{ width: "100%", justifyContent: "flex-start", textAlign: "left", fontWeight: 500 }} onClick={() => { setQ(e); run(e); }}>{e}</button></li>))}</ul>
         </Card>
         {ans && (
           <>
-            <Card title="SQL that ran" className="span2" note={`${ans.how}. Guarded: one SELECT, known tables only, read-only connection, 500-row cap.`}>
-              <textarea rows={7} value={sql} onChange={(e) => setSql(e.target.value)} aria-label="SQL" data-testid="ask-sql" />
-              <div className="toolbar" style={{ marginTop: 8 }}>
-                <button className="secondary" onClick={() => run(ans.question, sql)} disabled={busy}>Run edited SQL</button>
-              </div>
-            </Card>
-            <Card title={`Result, ${ans.row_count} rows`} className="span2">
+            <Card title={`Answer · ${ans.row_count} rows`} className="span2">
               <div className="table-wrap" style={{ maxHeight: 420, overflowY: "auto" }}>
                 <table data-testid="ask-result">
                   <thead><tr>{ans.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
                   <tbody>{ans.rows.map((r, i) => <tr key={i}>{ans.columns.map((c) => <td key={c} className={typeof r[c] === "number" ? "n" : ""}>{fmt(r[c])}</td>)}</tr>)}</tbody>
                 </table>
+              </div>
+              <div className="chips" style={{ marginTop: 14, borderTop: "1px solid var(--c-line)", paddingTop: 12 }} data-testid="ask-followups">
+                <span className="small muted">Follow up:</span>
+                {FOLLOW_UPS.filter((f) => !ans.question.includes(f.trim())).map((f) => (
+                  <button key={f} type="button" onClick={() => { const nq = `${ans.question}${f}`; setQ(nq); run(nq); }}>{f.trim()}</button>
+                ))}
+              </div>
+            </Card>
+            <Card title="Query that ran" className="span2" note={`${ans.how}. Guarded: one SELECT, known tables only, read-only connection, 500-row cap.`}>
+              <textarea rows={7} value={sql} onChange={(e) => setSql(e.target.value)} aria-label="SQL" data-testid="ask-sql" />
+              <div className="toolbar" style={{ marginTop: 8 }}>
+                <button className="secondary" onClick={() => run(ans.question, sql)} disabled={busy}>Run edited SQL</button>
               </div>
             </Card>
           </>

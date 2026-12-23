@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Nav from "@/components/Nav";
+import Topbar from "@/components/Topbar";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -15,11 +16,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <div className="shell">
           <Nav />
           <div className="main">
-            <div className="synthetic" role="note" data-testid="synthetic-banner">
+            <Topbar />
+            <main className="page">{children}</main>
+            <footer className="synthetic" role="note" data-testid="synthetic-banner">
               Synthetic demo data. Sources are NielsenIQ-style, Numerator-style, retailer POS and shipment
               formats generated for this demo. No real company, brand, retailer or vendor data.
-            </div>
-            <main className="page">{children}</main>
+            </footer>
           </div>
         </div>
       </body>

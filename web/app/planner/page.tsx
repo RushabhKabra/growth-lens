@@ -22,7 +22,7 @@ export default function PlannerPage() {
   const s = data?.summary;
   return (
     <>
-      <PageHead title="What should we promote next year?"
+      <PageHead title="Promotion planner"
                 lede="Every week, item and market of the year, at discounts of 15% to 35% and events of 1 to 3 weeks, scored on what they create for us and the retailer together. Only events where both sides come out ahead make the plan." />
       <div className="toolbar"><Select label="Plan year" value={year} options={["2027", "2028", "2029", "2030"]} onChange={setYear} /></div>
       <Card title="Assumptions"><AssumptionsPanel defaults={data?.defaults} values={asm.values} setValues={asm.setValues} /></Card>

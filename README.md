@@ -33,12 +33,13 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | | Self-tuning: baseline window, trend, season detail, weather threshold and dip length chosen on held-out weeks | `make tune`, `config/tuned.json` |
 | | Planning calendar of holiday weeks for any year to 2035 by region, what each holiday and each °C is worth per segment, and weather against normal with a live forecast | `/calendar`, `make weather` |
 | | Talking points per retailer in plain sentences, also sent as a sales edition PDF with the Monday report | `/talking-points` |
+| | KPI alerts: rules on our sales, share, price index and promotion results by retailer and segment, against the same weeks a year ago; new, ongoing, acknowledged and cleared across weeks; on the landing page and in the Monday report. Thresholds in `config/alert_rules.json` | `/alerts`, `python -m growthlens.alerts` |
 | | Monday routine: an inbox folder, feed freshness per source, and an issue register that remembers new, recurring, acknowledged and resolved issues | `/quality`, `make weekly` |
 | | Per-person sign-in for a shared deploy: accounts with viewer, analyst and admin roles, checked on every API call, with the audit log under each person's name (off for local use) | `/login`, `python -m growthlens.auth` |
 
 ## The 5-minute demo
 
-The landing page, **This week's story**, is a six-step path; the full script and ten stakeholder questions are in [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md). `docs/demo/demo-path.webm` is a silent 1-minute run-through to fall back on.
+The app opens on **Home**: headline numbers, the sales trend, firing alerts, retailers, share movers, promotions, growth gaps and data health, with every module in a grouped sidebar (Monitor, Performance, Promotions, Growth, Share). The demo script and ten stakeholder questions are in [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md); it predates the redesign, so its page names are the old question-style titles. `docs/demo/demo-path.webm` is a silent 1-minute run-through to fall back on.
 
 1. Why don't the numbers agree? (reconciliation and the methods note)
 2. Who is taking our share?

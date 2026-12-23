@@ -28,7 +28,7 @@ export default function SharePage() {
   }, [data]);
   return (
     <>
-      <PageHead title="Who is taking our share?" lede="Dollar share by brand, gainers and losers, and where our lost volume went. Latest 52 weeks vs prior 52, like-for-like.">
+      <PageHead title="Market share" lede="Dollar share by brand, gainers and losers, and where our lost volume went. Latest 52 weeks vs prior 52, like-for-like.">
         <Select label="Segment" value={segment} options={["All", ...(f.data?.segments ?? [])]} onChange={setSegment} />
         <Select label="Region" value={region} options={["All", ...(f.data?.regions ?? [])]} onChange={setRegion} />
       </PageHead>

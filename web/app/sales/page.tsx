@@ -19,7 +19,7 @@ export default function SalesPage() {
   const rows = data?.by ?? [];
   return (
     <>
-      <PageHead title="How are we selling?" lede="Dollars, units, year-over-year change and each line's contribution to the total change. Latest 52 weeks vs prior 52.">
+      <PageHead title="Sales" lede="Dollars, units, year-over-year change and each line's contribution to the total change. Latest 52 weeks vs prior 52.">
         <Select label="Break down by" value={dim} options={Object.keys(DIMS)} onChange={setDim} />
         <Select label="Scope" value={scope} options={["Our brands", "Whole category"]} onChange={setScope} />
       </PageHead>

@@ -31,7 +31,7 @@ export default function TradeSpendPage() {
   const s = data?.summary;
   return (
     <>
-      <PageHead title="What is trade spend buying?"
+      <PageHead title="Trade spend"
                 lede="Every promotion for our items in every market, latest 52 weeks, priced under the assumptions below. Change them to see how the answer moves." />
       <Card title="Assumptions"><AssumptionsPanel defaults={data?.defaults} values={a.values} setValues={a.setValues} /></Card>
       <Status loading={loading} error={error} />

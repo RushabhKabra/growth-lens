@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from growthlens import (
+    alerts,
     analytics,
     audit,
     auth,
@@ -69,7 +70,7 @@ async def require_api_key(request: Request, call_next):
 # With GL_AUTH=accounts: which role each route needs. Every other /api route needs "viewer".
 OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
               "/api/auth/sso/start", "/api/auth/sso/callback"}
-ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/pipeline/run": "analyst", "/api/report": "analyst",
+ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api/pipeline/run": "analyst", "/api/report": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/commit": "analyst",
                "/api/audit": "admin"}
 
@@ -310,6 +311,45 @@ def quality_ack(body: Ack, request: Request):
         return out
     except KeyError:
         raise HTTPException(404, "Unknown issue")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/alerts")
+def kpi_alerts():
+    """KPI alerts (growthlens/alerts.py): rules from config/alert_rules.json checked against the model."""
+    try:
+        return alerts.evaluate()
+    except ValueError as e:  # a bad rule in config/alert_rules.json
+        raise HTTPException(500, f"Alert rules: {e}")
+
+
+@app.get("/api/scorecard")
+def scorecard(by: str = "banner", weeks: int = 4):
+    """Our sales, category sales, share change and price index for each retailer (or segment, region, total)
+    over the latest `weeks` against the same weeks a year ago. Same numbers the alert rules check."""
+    if by not in ("banner", "segment", "region", "total"):
+        raise HTTPException(400, "by must be banner, segment, region or total")
+    if not 1 <= weeks <= 52:
+        raise HTTPException(400, "weeks must be between 1 and 52")
+    df = alerts.sales_metrics(by, weeks)
+    return {"by": by, "weeks": weeks, "rows": json.loads(df.to_json(orient="records", date_format="iso"))}
+
+
+class AlertAck(BaseModel):
+    alert_key: str
+    owner: str
+    note: str = ""
+
+
+@app.post("/api/alerts/ack")
+def kpi_alert_ack(body: AlertAck, request: Request):
+    try:
+        out = alerts.acknowledge(body.alert_key, body.owner, body.note)
+        audit.log("alert_acknowledged", actor(request), alert_key=body.alert_key, owner=out["owner"])
+        return out
+    except KeyError:
+        raise HTTPException(404, "Unknown alert")
     except ValueError as e:
         raise HTTPException(400, str(e))
 
