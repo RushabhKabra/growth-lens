@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from growthlens import (
     alerts,
     analytics,
+    attributes,
     audit,
     auth,
     config,
@@ -73,6 +74,7 @@ async def require_api_key(request: Request, call_next):
 OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
               "/api/auth/sso/start", "/api/auth/sso/callback"}
 ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api/pipeline/run": "analyst", "/api/report": "analyst", "/api/deck": "analyst",
+               "/api/attributes/create": "analyst", "/api/attributes/assign": "analyst", "/api/attributes/delete": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/commit": "analyst",
                "/api/audit": "admin"}
 
@@ -201,15 +203,75 @@ def overview():
 
 
 @app.get("/api/sales")
-def sales(dim: str = "brand", scope: str = "ours", brand: str = "All"):
-    if dim not in ("brand", "banner", "region", "segment", "product"):
-        raise HTTPException(400, "dim must be brand, banner, region, segment or product")
-    return analytics.sales(dim, scope, brand)
+def sales(dim: str = "brand", scope: str = "ours", brand: str = "All", attr: str = "All"):
+    if dim not in ("brand", "banner", "region", "segment", "product", "attribute"):
+        raise HTTPException(400, "dim must be brand, banner, region, segment, product or attribute")
+    try:
+        return analytics.sales(dim, scope, brand, attr)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/share")
-def share(segment: str = "All", region: str = "All"):
-    return analytics.share(segment, region)
+def share(segment: str = "All", region: str = "All", attr: str = "All"):
+    try:
+        return analytics.share(segment, region, attr)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# ------------------------------------------------------------------ product attributes (tags)
+class TagCreate(BaseModel):
+    name: str
+    description: str = ""
+
+
+class TagAssign(BaseModel):
+    name: str
+    upcs: list[str]
+    on: bool = True
+
+
+class TagDelete(BaseModel):
+    name: str
+
+
+@app.get("/api/attributes")
+def product_attributes():
+    """The team's own product tags and which products carry each."""
+    return attributes.overview()
+
+
+@app.post("/api/attributes/create")
+def product_attribute_create(body: TagCreate, request: Request):
+    try:
+        a = attributes.create(body.name, body.description, actor(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    audit.log("tag_created", actor(request), tag=a["name"])
+    return attributes.overview()
+
+
+@app.post("/api/attributes/assign")
+def product_attribute_assign(body: TagAssign, request: Request):
+    if len(body.upcs) > 500:
+        raise HTTPException(400, "Too many products in one change")
+    try:
+        a = attributes.assign(body.name, body.upcs, body.on, actor(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    audit.log("tag_added" if body.on else "tag_removed", actor(request), tag=a["name"], upcs=body.upcs[:50])
+    return attributes.overview()
+
+
+@app.post("/api/attributes/delete")
+def product_attribute_delete(body: TagDelete, request: Request):
+    try:
+        attributes.delete(body.name, actor(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    audit.log("tag_deleted", actor(request), tag=body.name)
+    return attributes.overview()
 
 
 @app.get("/api/pricing")

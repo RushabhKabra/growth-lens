@@ -24,6 +24,7 @@ const PAGES: [string, string, RegExp][] = [
   ["/planner", "planner", /^Promotion planner$/],
   ["/alerts", "kpi-alerts", /^Alerts$/],
   ["/forecast", "forecast", /^Forecast$/],
+  ["/products", "product-tags", /^Products and tags$/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -147,6 +148,28 @@ test("home shows premium growth and the listing tile", async ({ page }) => {
 test("talking points read as sentences", async ({ page }) => {
   await page.goto("/talking-points");
   await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
+});
+
+test("a new product tag filters Sales and Market share", async ({ page }) => {
+  const tag = "E2E tag";
+  await page.request.post("/api/attributes/delete", { data: { name: tag } });   // left over from a failed run
+  await page.goto("/products");
+  await page.getByLabel("Name").fill(tag);
+  await page.getByRole("button", { name: "Add tag" }).click();
+  await expect(page.getByTestId("tag-list")).toContainText(tag);
+  const box = page.getByLabel(`${tag}: Maple Hearth Plain Bagels 6 pk`);
+  await box.click();                       // ticks once the server has saved it
+  await expect(box).toBeChecked();
+  await expect(page.getByTestId("tag-list").getByRole("row", { name: new RegExp(tag) })).toContainText("1");
+  await page.goto("/sales");
+  await page.getByLabel("Break down by").selectOption("Segment");
+  await page.getByLabel("Product tag").selectOption(tag);
+  await expect(page.getByTestId("sales-table").locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByTestId("sales-table")).toContainText("Bagels");
+  await page.goto("/products");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: `Delete tag ${tag}` }).click();
+  await expect(page.getByTestId("tag-list")).not.toContainText(tag);
 });
 
 test("each retailer card downloads a buyer deck", async ({ page }) => {

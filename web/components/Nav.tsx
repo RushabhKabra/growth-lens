@@ -10,6 +10,7 @@ export const GROUPS: { name: string; links: NavItem[] }[] = [
   { name: "Workspace", links: [
     { href: "/", label: "Home" },
     { href: "/ask", label: "Assistant" },
+    { href: "/products", label: "Products and tags" },
   ] },
   { name: "Monitor", links: [
     { href: "/alerts", label: "Alerts", count: "alerts" },

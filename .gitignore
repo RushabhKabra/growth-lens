@@ -20,6 +20,7 @@ data/users.json
 data/users.tmp
 data/issue_register.json
 data/alert_register.json
+data/product_attributes.json
 data/*.duckdb
 data/*.wal
 data/external/

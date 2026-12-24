@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import calendar, config, frat, metrics, seasonal, switching, weather
+from . import attributes, calendar, config, frat, metrics, seasonal, switching, weather
 from .db import connect, promo_series, q
 
 A = config.ASSUMPTIONS
@@ -35,6 +35,7 @@ def filters() -> dict:
             "banners": get("SELECT DISTINCT banner FROM dim_market ORDER BY 1"),
             "markets": get("SELECT market FROM dim_market ORDER BY 1"),
             "regions": get("SELECT DISTINCT region FROM dim_market ORDER BY 1"),
+            "attributes": attributes.names(),
             "latest_week": str(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]),
         }
     finally:
@@ -101,23 +102,30 @@ def do_not_quote(rows) -> list[str]:
     return out
 
 
-def sales(dim: str = "brand", scope: str = "ours", brand: str = "All") -> dict:
+def sales(dim: str = "brand", scope: str = "ours", brand: str = "All", attr: str = "All") -> dict:
+    """attr = a product tag (growthlens/attributes.py) to filter to; dim = 'attribute' breaks down by tag."""
+    au = attributes.sql_filter(attr)
+    tu, tn = attributes.pairs() if dim == "attribute" else ([], [])
     return {
-        "trend": _records(q("sales_trend", scope=scope, brand=brand)),
-        "by": _records(q("sales_by", dim=dim, scope=scope)),
-        "dim": dim, "scope": scope,
+        "trend": _records(q("sales_trend", scope=scope, brand=brand, attr_upcs=au)),
+        "by": _records(q("sales_by", dim=dim, scope=scope, attr_upcs=au,
+                         tag_upcs=tu or [""], tag_names=tn or [""])),
+        "dim": dim, "scope": scope, "attr": attr,
+        "overlap_note": "A product with several tags counts once under each, so rows can add up to more than "
+                        "the total; contribution is measured against the true total." if dim == "attribute" else None,
     }
 
 
 # ------------------------------------------------------------------ market share (D)
-def share(segment: str = "All", region: str = "All") -> dict:
+def share(segment: str = "All", region: str = "All", attr: str = "All") -> dict:
     """Dollar share, like-for-like L52 vs P52. "Who took our share" comes from panel
     switching (households that actually moved), not from splitting our loss across
     gainers, which adds up by construction (Council 2 fix 7)."""
     con = connect(read_only=True)
     try:
-        trend = q("share_trend", con, segment=segment, region=region)
-        chg = q("share_change", con, segment=segment, region=region)
+        au = attributes.sql_filter(attr)
+        trend = q("share_trend", con, segment=segment, region=region, attr_upcs=au)
+        chg = q("share_change", con, segment=segment, region=region, attr_upcs=au)
         ours = con.execute("SELECT DISTINCT brand FROM dim_product WHERE is_ours").df().brand.tolist()
         sw = con.execute("SELECT from_brand, to_brand, share_pct, comparison, region FROM fact_switching "
                          "WHERE from_brand IN (SELECT unnest(?::VARCHAR[])) ORDER BY from_brand, share_pct DESC",

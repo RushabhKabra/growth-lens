@@ -100,7 +100,7 @@ Neither public page claims these: elasticity with confidence intervals, promo RO
 | 2 | **(Done) Follow-up questions in /ask**: keep the conversation context and allow "why?" and "split by retailer" | Both products lead with this. /ask already has the SQL guard | M |
 | 3 | **(Done) Forward sales forecast**: baseline plus calendar plus weather, 13 weeks out, with a range | Both claim it. The baseline, season and weather models already exist | M |
 | 4 | **(Done) Buyer deck export**: the Monday report and talking points as PPTX | Crisp sells this. It reuses the report content | S |
-| 5 | **User product attributes**: tag SKUs (for example better-for-you) and slice every page by them | Both have it. Small change to the model | S |
+| 5 | **(Done) User product attributes**: tag SKUs (for example better-for-you) and slice every page by them | Both have it. Small change to the model | S |
 | 6 | **Store-level view** for retailers that send store POS | Crisp's main drill-down. Store ids are already in the data | M |
 | 7 | **Out-of-stock signals from POS** (zero-sale weeks where the item normally sells) | The closest thing to Crisp OOS that works without inventory feeds | M |
 | Later | MCP connector, Slack/Teams delivery, saved prompts, trial and repeat | "Could" items | |
