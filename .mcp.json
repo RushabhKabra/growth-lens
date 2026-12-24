@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "growth-lens": {
+      "type": "stdio",
+      "command": ".venv/bin/python",
+      "args": ["-m", "growthlens.mcp_server"]
+    }
+  }
+}

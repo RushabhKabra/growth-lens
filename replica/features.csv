@@ -35,7 +35,7 @@ Agents that watch a goal and act on schedule,ai,could,yes,no,crisp,Crisp Mission
 Extracts to BI tools and data lakes,integration,must,yes,yes,both,Power BI star schema and Evidence pages
 Excel add-in,integration,should,yes,partial,both,Excel export exists; no add-in
 Slack or Teams delivery,integration,could,yes,no,crisp,
-Connector for Claude and other AI tools (MCP),integration,could,yes,no,both,Crisp Halo MCP; NIQ Optiq Bridge
+Connector for Claude and other AI tools (MCP),integration,could,yes,yes,both,"growthlens/mcp_server.py: 14 read-only tools (sales, share, forecast, alerts, gaps, assortment, availability, stores, plain-English questions, guarded SQL); .mcp.json for Claude Code; audited. Crisp Halo MCP; NIQ Optiq Bridge"
 Mobile access,platform,could,yes,partial,niq,Some responsive CSS; not checked on a phone
 Roles and audit trail,platform,should,yes,yes,both,viewer analyst admin roles and audit log
 NIQ measured market data itself,data,must,yes,skip,niq,licensed data NIQ owns; Growth Lens reads extracts of it

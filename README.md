@@ -101,6 +101,22 @@ make powerbi  # star schema + measures.dax into exports/powerbi/
 
 To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header, which the web server adds) and turn on per-person sign-in: `GL_AUTH=accounts` with a `GL_SESSION_SECRET` of 32+ characters, then `python -m growthlens.auth add NAME --role viewer|analyst|admin` for each person. Viewers read and ask questions; analysts also load files, run the pipeline and build reports; admins also read the audit log, which records each action under the person's name. Passwords are stored as salted scrypt hashes in `data/users.json` (never committed); five wrong passwords lock a name for 15 minutes. People can also sign in through Microsoft Entra ID or Google (single sign-on, docs/SSO_SETUP.md). The older `GL_BASIC_AUTH=user:password` (one shared login) still works. All of these are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
 
+### Ask Claude about the numbers (MCP)
+
+`growthlens/mcp_server.py` is an MCP server, so Claude can read the same numbers the app shows: 14 tools covering overview, sales, market share, the forecast, alerts, distribution gaps, the assortment review, availability, stores, plain-English questions, and read-only SQL. It is read-only. Free-form SQL goes through the Assistant's guard and runs on a sandboxed, read-only copy with file access off, at most 200 rows. Every call is written to the audit log as `mcp_<tool>`.
+
+- **Claude Code:** `.mcp.json` in this folder starts it. Run `claude` here and approve `growth-lens` when asked (once).
+- **Claude Desktop:** add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, with your own path, then restart Claude:
+
+```json
+{ "mcpServers": { "growth-lens": {
+    "command": "/path/to/growth-lens/.venv/bin/python",
+    "args": ["-m", "growthlens.mcp_server"],
+    "env": { "PYTHONPATH": "/path/to/growth-lens" } } } }
+```
+
+Run `make dev` (or the pipeline) once first so the model exists. Then try: "Which of our items might ValuMax cut, and what would it cost us?"
+
 To schedule the report, see `ops/crontab.example` or `ops/com.growthlens.weeklyreport.plist` (launchd).
 
 ## How it works
