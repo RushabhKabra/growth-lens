@@ -107,12 +107,20 @@ function useCounts(path: string) {
 export default function Nav() {
   const path = usePathname();
   const counts = useCounts(path);
+  const [open, setOpen] = useState(false);          // phones only: the links are always visible on wide screens
+  useEffect(() => setOpen(false), [path]);
   if (path === "/login") {
     return <nav className="nav" aria-label="Main"><Brand /></nav>;
   }
   return (
-    <nav className="nav" aria-label="Main">
-      <Brand />
+    <nav className="nav" aria-label="Main" onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
+      <div className="nav-bar">
+        <Brand />
+        <button type="button" className="menu-btn" aria-expanded={open} aria-controls="nav-links" onClick={() => setOpen(!open)}>
+          {open ? "Close" : "Menu"}
+        </button>
+      </div>
+      <div id="nav-links" className={`nav-links ${open ? "open" : ""}`}>
       {GROUPS.map((g) => (
         <div key={g.name}>
           <div className="group">{g.name}</div>
@@ -120,7 +128,7 @@ export default function Nav() {
             const n = l.count === "alerts" ? counts.alerts : l.count === "issues" ? counts.issues : undefined;
             const hot = l.count === "alerts" && (counts.high ?? 0) > 0;
             return (
-              <Link key={l.href} href={l.href} className="item" aria-current={path === l.href ? "page" : undefined}>
+              <Link key={l.href} href={l.href} className="item" aria-current={path === l.href ? "page" : undefined} onClick={() => setOpen(false)}>
                 <span>{l.label}</span>
                 {n ? <span className={`count ${hot ? "hot" : ""}`} aria-label={`${n} open`}>{n}</span> : null}
               </Link>
@@ -129,6 +137,7 @@ export default function Nav() {
         </div>
       ))}
       <Account path={path} />
+      </div>
     </nav>
   );
 }

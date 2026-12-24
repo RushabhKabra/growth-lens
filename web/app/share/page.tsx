@@ -59,16 +59,16 @@ export default function SharePage() {
               <p>Our brands moved <strong className={tone(data.our_change_pts)}>{pts(data.our_change_pts)}</strong> of dollar share.
                 {data.gainers.length ? <> Gaining: {data.gainers.map((g) => `${g.brand} ${pts(g.gain_pts)}`).join(", ")}.</> : null}</p>
               <p className="small" style={{ marginTop: 8 }}>Where Maple Hearth&apos;s lost volume went (household panel):</p>
-              <table data-testid="who-took">
+              <div className="table-wrap"><table data-testid="who-took">
                 <tbody>{data.switching.filter((w) => w.from_brand === "Maple Hearth").map((w) => (
                   <tr key={w.to_brand}><td>{w.to_brand}</td><td className="n">{w.share_pct.toFixed(0)}%</td></tr>))}</tbody>
-              </table>
+              </table></div>
               {data.lfl_excluded_market_weeks > 0 && <p className="small muted" style={{ marginTop: 8 }}>{data.lfl_excluded_market_weeks} market-weeks left out because their prior-year week is missing.</p>}
             </>
           )}
         </Card>
         <Card title="Gainers and losers" className="span2">
-          <table data-testid="share-table">
+          <div className="table-wrap"><table data-testid="share-table">
             <thead><tr><th>Brand</th><th>Manufacturer</th><th className="n">Sales $ L52</th><th className="n">Share L52</th><th className="n">Share P52</th><th className="n">Change</th></tr></thead>
             <tbody>
               {(data?.change ?? []).map((r) => (
@@ -79,7 +79,7 @@ export default function SharePage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <SqlPeek name="share_change" />
         </Card>
       </div>

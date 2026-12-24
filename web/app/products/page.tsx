@@ -15,7 +15,8 @@ export default function ProductsPage() {
   const [desc, setDesc] = useState("");
   const [busy, setBusy] = useState(false);
   const [onlyOurs, setOnlyOurs] = useState(false);
-  useEffect(() => { if (first.data) setData(first.data); }, [first.data]);
+  // A change made while the first load is still running has the newer list, so don't overwrite it.
+  useEffect(() => { if (first.data) setData((d) => d ?? first.data); }, [first.data]);
 
   async function act(path: string, body: unknown) {
     setBusy(true); setErr(null);
@@ -29,7 +30,7 @@ export default function ProductsPage() {
   return (
     <>
       <PageHead title="Products and tags"
-                lede="Tag products with your own labels, such as better-for-you or new this year. Every tag becomes a filter on Sales and Market share, and Sales can break down by tag." />
+                lede="Tag products with your own labels, such as better-for-you or new this year. Every tag becomes a filter on Sales, Market share, Forecast, Availability, Assortment review and Trade spend, and Sales can break down by tag." />
       <Status loading={first.loading} error={first.error} />
       {err && <p className="error" role="alert">{err}</p>}
       <div className="grid g3">

@@ -223,6 +223,26 @@ test("a new product tag filters Sales and Market share", async ({ page }) => {
   await expect(page.getByTestId("tag-list")).not.toContainText(tag);
 });
 
+test("a tag added before a slow page load finishes stays on screen", async ({ page }) => {
+  const tag = "E2E slow load";
+  await page.request.post("/api/attributes/delete", { data: { name: tag } });
+  let late = 0;
+  await page.route("**/api/attributes", async (route) => {      // the first list, read before the tag exists, arrives late
+    const old = await route.fetch();
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.fulfill({ response: old });
+    late++;
+  });
+  await page.goto("/products");
+  await page.getByLabel("Name").fill(tag);
+  await page.getByRole("button", { name: "Add tag" }).click();
+  await expect(page.getByTestId("tag-list")).toContainText(tag);
+  await expect.poll(() => late).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("tag-list")).toContainText(tag);
+  await page.request.post("/api/attributes/delete", { data: { name: tag } });
+});
+
 test("each retailer card downloads a buyer deck", async ({ page }) => {
   await page.goto("/talking-points");
   await expect(page.getByTestId("deck-download")).toHaveCount(4);

@@ -50,13 +50,13 @@ export default function AvailabilityPage() {
         <Card title="Out in the latest week" note="Call the store or the rep first: these are losing sales now.">
           {data && !data.out_now.length && <p className="muted">Nothing is out in the latest week.</p>}
           {!!data?.out_now.length && (
-            <table data-testid="oos-out-now">
+            <div className="table-wrap"><table data-testid="oos-out-now">
               <thead><tr><th>Store</th><th>Item</th><th className="n">Weeks out</th><th className="n">Lost so far</th></tr></thead>
               <tbody>{data.out_now.map((o) => (
                 <tr key={o.store + o.upc}><td>{o.banner} <a href={`/stores?store=${o.store}`}>{o.store}</a><div className="small muted">{o.region}</div></td>
                   <td>{o.description}<div className="small muted">{KIND[o.kind]}, since {o.first_week}</div></td>
                   <td className="n">{o.weeks}</td><td className="n">{money(o.lost_dollars)}</td></tr>))}</tbody>
-            </table>
+            </table></div>
           )}
         </Card>
         <Card title="Sales lost each week, latest 52 weeks" note="Expected minus actual sales in flagged store-item weeks.">
@@ -75,12 +75,12 @@ export default function AvailabilityPage() {
         <Card title="Repeat problems" note="The same item out in the same store 3 or more times in 52 weeks usually means an ordering or shelf-space problem, not bad luck.">
           {data && !data.chronic.length && <p className="muted">No store-item has been out 3 or more times this year.</p>}
           {!!data?.chronic.length && (
-            <table data-testid="oos-chronic">
+            <div className="table-wrap"><table data-testid="oos-chronic">
               <thead><tr><th>Store</th><th>Item</th><th className="n">Outages</th><th className="n">Weeks out</th><th className="n">Lost</th></tr></thead>
               <tbody>{data.chronic.map((r) => (
                 <tr key={r.store + r.description}><td>{r.banner} <a href={`/stores?store=${r.store}`}>{r.store}</a><div className="small muted">{r.region}</div></td><td>{r.description}</td>
                   <td className="n">{r.outages}</td><td className="n">{r.weeks_out}</td><td className="n">{money(r.lost_dollars)}</td></tr>))}</tbody>
-            </table>
+            </table></div>
           )}
         </Card>
         <Card title="By item and market, latest 52 weeks">

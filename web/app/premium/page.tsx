@@ -15,13 +15,13 @@ export default function PremiumPage() {
       {data && (
         <div className="grid g2">
           <Card title="Sales growth, latest 52 vs prior 52 weeks" note="Like-for-like: market-weeks present in both years only.">
-            <table data-testid="premium-growth"><thead><tr><th>Segment</th><th className="n">Sales, L52</th><th className="n">Growth</th></tr></thead>
-              <tbody>{data.segments.map((s) => (<tr key={s.segment}><td>{s.segment}</td><td className="n">{money(s.l52)}</td><td className={`n ${s.yoy >= 0 ? "pos" : "neg"}`}>{pct(s.yoy)}</td></tr>))}</tbody></table>
+            <div className="table-wrap"><table data-testid="premium-growth"><thead><tr><th>Segment</th><th className="n">Sales, L52</th><th className="n">Growth</th></tr></thead>
+              <tbody>{data.segments.map((s) => (<tr key={s.segment}><td>{s.segment}</td><td className="n">{money(s.l52)}</td><td className={`n ${s.yoy >= 0 ? "pos" : "neg"}`}>{pct(s.yoy)}</td></tr>))}</tbody></table></div>
           </Card>
           <Card title="How widely is it stocked? (%ACV)" note="Low %ACV where the segment is growing = the listing ask. The ranked list with dollars is on 'Where can we grow?'.">
-            <table><thead><tr><th>Segment</th>{data.regions.map((r) => <th key={r} className="n">{r}</th>)}</tr></thead>
+            <div className="table-wrap"><table><thead><tr><th>Segment</th>{data.regions.map((r) => <th key={r} className="n">{r}</th>)}</tr></thead>
               <tbody>{data.acv_by_region.map((row) => (<tr key={String(row.segment)}><td>{row.segment}</td>
-                {data.regions.map((r) => <td key={r} className="n">{typeof row[r] === "number" ? (row[r] as number).toFixed(0) : "–"}</td>)}</tr>))}</tbody></table>
+                {data.regions.map((r) => <td key={r} className="n">{typeof row[r] === "number" ? (row[r] as number).toFixed(0) : "–"}</td>)}</tr>))}</tbody></table></div>
           </Card>
         </div>
       )}

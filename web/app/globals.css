@@ -58,6 +58,8 @@ code, pre, .mono { font-family: var(--font-mono); font-size: 13px; }
 
 .shell { display: flex; flex-wrap: wrap; min-height: 100vh; }
 .nav { flex: 0 0 248px; background: var(--c-nav); color: var(--c-nav-ink); padding: 20px 12px 24px; position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.nav-bar, .nav-links { display: contents; }
+.nav .menu-btn { display: none; }
 .nav .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 16px; text-decoration: none; }
 .nav .brand:hover { background: none; }
 .nav .brand-name { color: #fff; font-weight: 700; font-size: 15px; line-height: 1.2; }
@@ -96,12 +98,6 @@ form.card input { width: 100%; }
 .span2 { grid-column: span 2; }
 .span3 { grid-column: 1 / -1; }
 @media (max-width: 1100px) { .g4, .g5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 800px) {
-  .nav { position: static; height: auto; flex-basis: 100%; }
-  .topbar, .page, .synthetic { padding-left: 16px; padding-right: 16px; }
-  .g2, .g4, .g5 { grid-template-columns: minmax(0, 1fr); }
-  .span2 { grid-column: auto; }
-}
 
 .card { background: var(--c-surface); border: 1px solid var(--c-line); border-radius: var(--radius-lg); padding: 18px 20px; min-width: 0; }
 .card .note { color: var(--c-muted); font-size: 13px; margin-top: 8px; }
@@ -193,3 +189,58 @@ tr.selected { background: var(--c-accent-bg); }
 .thread li { padding-left: 12px; border-left: 2px solid var(--c-line-strong); }
 .thread li[aria-current="step"] { border-left-color: var(--c-accent); }
 .thread .you { color: var(--c-muted); font-size: 13px; }
+
+/* Phones and narrow windows (the sidebar and the page no longer fit side by side). Kept last so it wins. */
+@media (max-width: 808px) {
+  .nav { position: sticky; z-index: 20; height: auto; max-height: 100dvh; flex-basis: 100%; padding: 8px 16px; display: block; }
+  .nav-bar { display: flex; align-items: center; justify-content: space-between; }
+  .nav .brand { padding: 4px 0; }
+  .nav .menu-btn { display: inline-flex; background: transparent; border-color: #3a444b; color: #fff; }
+  .nav-links { display: none; padding-bottom: 16px; }
+  .nav-links.open { display: block; }
+  .nav a.item, .nav .account button { min-height: 44px; }
+  .topbar, .page, .synthetic { padding-left: 16px; padding-right: 16px; }
+
+  .topbar { gap: 8px; }
+  .topbar .pill { font-size: 13px; padding: 0 10px; }
+
+  .g2 { grid-template-columns: minmax(0, 1fr); }
+  .span2 { grid-column: auto; }
+  /* Headline numbers sit two across; an odd last one takes the full row. */
+  .kpis, .g4, .g5 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpis > :last-child:nth-child(odd), .g4 > :last-child:nth-child(odd), .g5 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .kpis.feeds { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 16px; }
+  .card.kpi { padding: 12px 14px; }
+  .kpi .value { font-size: 22px; }
+
+  /* 16px stops iPhones zooming in when a field is tapped; 44px is a comfortable touch target. */
+  select, textarea, input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px; min-height: 44px; max-width: 100%; }
+  input[type="number"] { font-family: inherit; padding: 6px 9px; border: 1px solid var(--c-line-strong); border-radius: var(--radius); }
+  input[type="checkbox"] { width: 20px; height: 20px; }
+  button, .btn { min-height: 44px !important; }
+  .sql-peek summary { padding: 11px 0; }
+  pre { max-width: 100%; overflow-x: auto; }
+
+  /* Tables scroll inside their card, with a shadow at the edge while there is more to see. */
+  .table-wrap {
+    background:
+      linear-gradient(to right, var(--c-surface) 30%, transparent) left / 32px 100% no-repeat local,
+      linear-gradient(to left, var(--c-surface) 30%, transparent) right / 32px 100% no-repeat local,
+      linear-gradient(to right, rgb(0 0 0 / 0.16), transparent) left / 12px 100% no-repeat scroll,
+      linear-gradient(to left, rgb(0 0 0 / 0.16), transparent) right / 12px 100% no-repeat scroll;
+  }
+  .table-wrap th { background: none; }
+  .table-wrap table:not(.heat) td:not(.n):not([style]) { min-width: 100px; }
+  .chip { white-space: nowrap; }
+
+  /* Wordy tables (alerts, data issues) read as a list of short cards instead. */
+  .phone-cards thead { display: none; }
+  .phone-cards, .phone-cards tbody { display: block; }
+  .phone-cards tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 14px 16px; border-bottom: 1px solid var(--c-line); }
+  .card > .table-wrap > .phone-cards tr { padding-left: 14px; padding-right: 14px; }
+  .table-wrap .phone-cards td { display: block; padding: 0; border: 0; min-width: 0 !important; }
+  .phone-cards td.lead { flex-basis: 100%; }
+  .phone-cards td:empty { display: none; }
+  .phone-cards td[data-label]::before { content: attr(data-label) ": "; color: var(--c-muted); }
+}

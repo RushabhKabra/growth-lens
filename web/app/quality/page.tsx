@@ -55,7 +55,7 @@ export default function QualityPage() {
       </PageHead>
       <Status loading={loading} error={error} />
       {data && (
-        <div className="kpis" style={{ marginBottom: 16 }} data-testid="feed-cards">
+        <div className="kpis feeds" style={{ marginBottom: 16 }} data-testid="feed-cards">
           {data.feeds.map((f) => (
             <div key={f.source} className="card">
               <div className="feed"><strong>{f.label}</strong><span className={`chip ${f.status === "on time" ? "ok" : ""}`} style={f.status === "on time" ? undefined : { background: "#fdf1e4", color: "#8a4a12" }}>{f.status}{f.days_late ? `, ${f.days_late} days` : ""}</span></div>
@@ -72,36 +72,36 @@ export default function QualityPage() {
             {data?.register && <span className="small muted" data-testid="register-counts">Register: {Object.entries(data.register).map(([k, v]) => `${v} ${k}`).join(", ")}</span>}
           </div>
           <div className="table-wrap">
-            <table data-testid="issue-table">
+            <table className="phone-cards" data-testid="issue-table">
               <thead><tr><th>Severity</th><th>Status</th><th>Check</th><th>Where</th><th>Week</th><th>What we found</th><th>Action</th><th>Owner</th></tr></thead>
               <tbody>
                 {issues.map((i, k) => (
                   <tr key={k}><td><Severity level={i.severity} /></td><td><span className="chip">{i.status}</span><div className="small muted">since {i.first_seen?.slice(0, 10)}</div></td>
-                    <td className="mono">{i.check_name}</td><td>{i.entity}<div className="small muted">{i.source}</div></td>
-                    <td>{i.week_ending ?? ""}</td><td>{i.detail}</td><td className="small">{i.action}</td>
-                    <td><AckForm issue={i} onDone={() => setNonce((n) => n + 1)} /></td></tr>
+                    <td className="mono">{i.check_name}</td><td className="lead">{i.entity}<div className="small muted">{i.source}</div></td>
+                    <td data-label={i.week_ending ? "Week" : undefined}>{i.week_ending ?? ""}</td><td className="lead">{i.detail}</td><td className="lead small" data-label="Action">{i.action}</td>
+                    <td className="lead"><AckForm issue={i} onDone={() => setNonce((n) => n + 1)} /></td></tr>
                 ))}
               </tbody>
             </table>
           </div>
         </Card>
         <Card title="Feed status" note={data ? `As of ${data.as_of}. Due dates use each vendor's usual delay after the period ends (an assumption, in config.py).` : undefined}>
-          <table data-testid="feed-status">
+          <div className="table-wrap"><table data-testid="feed-status">
             <thead><tr><th>Source</th><th>Last week</th><th>Next due</th><th>Status</th></tr></thead>
             <tbody>{(data?.feeds ?? []).map((f) => (
               <tr key={f.source}><td>{f.label}<div className="small muted">{f.files} file(s), last arrived {f.last_arrival ?? "never"}</div></td>
                 <td>{f.last_week_loaded ?? "–"}</td><td>{f.next_due ?? "–"}</td>
                 <td><span className={f.status === "on time" ? "pos" : "neg"}>{f.status}{f.days_late ? `, ${f.days_late} days` : ""}</span></td></tr>))}</tbody>
-          </table>
+          </table></div>
         </Card>
         <Card title="Sources in the last load" note="When two files hold the same key, the newer file wins: a resend replaces the earlier rows.">
-          <table>
+          <div className="table-wrap"><table>
             <thead><tr><th>File</th><th>Type</th><th className="n">Rows</th></tr></thead>
             <tbody>{(data?.loads ?? []).map((l) => <tr key={l.file}><td className="small">{l.file}</td><td>{l.source_type}</td><td className="n">{num(l.rows)}</td></tr>)}</tbody>
-          </table>
+          </table></div>
         </Card>
         <Card title="Reconciliation by stream" note="Click a row to drill down. Normal ratio = each stream's median, because shipments run a little above sales (stales and returns).">
-          <table>
+          <div className="table-wrap"><table>
             <thead><tr><th>Banner and region</th><th className="n">POS / ship</th><th className="n">Flagged weeks</th></tr></thead>
             <tbody>
               {(data?.streams ?? []).map((s) => {
@@ -117,7 +117,7 @@ export default function QualityPage() {
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         </Card>
         <Card title={`Drill-down: ${stream.banner} - ${stream.region}, our units by source`} className="span2"
               note={flagged.length ? `${flagged.length} flagged week(s), shaded.` : "No flagged weeks for this stream."}>

@@ -140,13 +140,13 @@ export default function StoresPage() {
                   </Card>
                   {!!x.outages.length && (
                     <Card title="Possible out-of-stocks here, all weeks" className="span2">
-                      <table data-testid="store-outages">
+                      <div className="table-wrap"><table data-testid="store-outages">
                         <thead><tr><th>Weeks</th><th>Item</th><th className="n">Weeks out</th><th className="n">Sales lost</th></tr></thead>
                         <tbody>{x.outages.map((o) => (
                           <tr key={o.first_week + o.description}><td>{o.first_week === o.last_week ? o.first_week : `${o.first_week} to ${o.last_week}`}
                             {o.still_out && <> <span className="chip">still out</span></>}</td>
                             <td>{o.description}</td><td className="n">{o.weeks}</td><td className="n">{money(o.lost_dollars)}</td></tr>))}</tbody>
-                      </table>
+                      </table></div>
                     </Card>
                   )}
                 </div>

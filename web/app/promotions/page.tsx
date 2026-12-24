@@ -82,7 +82,7 @@ export default function PromotionsPage() {
       <div className="toolbar" style={{ marginBottom: 12 }}>
         <Select label="Our product line" value={pick} options={f.data?.our_segments ?? [pick]} onChange={setPick} />
         <Select label="Market (retailer and region)" value={market} options={f.data?.markets ?? [market]} onChange={setMarket} />
-        <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <label className="field" style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 6 }}>
           <input type="checkbox" checked={seasonalOn} data-testid="seasonal-toggle" onChange={(e) => setSeasonalOn(e.target.checked)} />
           Baseline adjusts for season, holidays and weather
         </label>

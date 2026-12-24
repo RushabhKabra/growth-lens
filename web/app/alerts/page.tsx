@@ -95,7 +95,7 @@ export default function AlertsPage() {
           {data && rows.length === 0 && <p className="muted" style={{ padding: 20 }}>{all.length === 0 ? "Nothing is firing this week." : "No alert in this view."}</p>}
           {rows.length > 0 && (
             <div className="table-wrap">
-              <table data-testid="alert-table">
+              <table className="phone-cards" data-testid="alert-table">
                 <thead><tr><th>Severity</th><th>What changed</th><th>Status</th><th>Owner</th></tr></thead>
                 <tbody>
                   {rows.map((a) => (
@@ -103,9 +103,9 @@ export default function AlertsPage() {
                         aria-selected={sel?.alert_key === a.alert_key}
                         onClick={() => pick(a.alert_key)} onKeyDown={(e) => e.key === "Enter" && pick(a.alert_key)}>
                       <td><Severity level={a.severity} /></td>
-                      <td><strong style={{ fontWeight: 600 }}>{a.scope}</strong> · {a.message.replace(`${a.scope}: `, "")}<div className="small muted">{a.label}</div></td>
+                      <td className="lead"><strong style={{ fontWeight: 600 }}>{a.scope}</strong> · {a.message.replace(`${a.scope}: `, "")}<div className="small muted">{a.label}</div></td>
                       <td><span className={`chip ${a.status === "acknowledged" ? "ok" : ""}`}>{a.status}</span></td>
-                      <td className="small muted">{a.owner ?? "–"}</td>
+                      <td className="small muted" data-label="Owner">{a.owner ?? "–"}</td>
                     </tr>
                   ))}
                 </tbody>

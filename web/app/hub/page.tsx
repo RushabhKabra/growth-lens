@@ -65,12 +65,12 @@ export default function HubPage() {
           {msg && <p className="pos" role="status" data-testid="hub-msg">{msg}</p>}
         </Card>
         <Card title="Loaded in the current model">
-          <table>
+          <div className="table-wrap"><table>
             <thead><tr><th>File</th><th>Type</th><th className="n">Rows</th><th>Mapping</th></tr></thead>
             <tbody>{(src.data?.loads ?? []).map((l) => (
               <tr key={l.file}><td className="small">{l.file}</td><td>{l.source_type}</td><td className="n">{num(l.rows)}</td>
                 <td className="small">{l.reused_saved_mapping ? "saved mapping" : "auto-mapped"}</td></tr>))}</tbody>
-          </table>
+          </table></div>
         </Card>
         {preview && (
           <Card title={`Map columns: ${preview.filename}`} className="span2"
@@ -83,7 +83,7 @@ export default function HubPage() {
                 </select>
               </label>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead><tr><th>Model field</th><th>File column</th><th>Confidence</th></tr></thead>
               <tbody>
                 {fields.map((f) => (
@@ -99,7 +99,7 @@ export default function HubPage() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
             <h2 style={{ marginTop: 14 }}>First rows</h2>
             <div className="table-wrap">
               <table><thead><tr>{preview.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
@@ -113,12 +113,12 @@ export default function HubPage() {
           </Card>
         )}
         <Card title="Saved mappings" className="span2" note="Stored as JSON in data/mappings/, keyed by a hash of the column names.">
-          <table>
+          <div className="table-wrap"><table>
             <thead><tr><th>Type</th><th>Layout</th><th>Fields mapped</th><th>Saved</th></tr></thead>
             <tbody>{(src.data?.mappings ?? []).map((m) => (
               <tr key={m.signature}><td>{m.source_type}</td><td className="small">{m.columns.join(", ")}</td>
                 <td className="n">{Object.keys(m.mapping).length}</td><td className="small" style={{ whiteSpace: "nowrap" }}>{m.saved_at?.replace("T", " ")}</td></tr>))}</tbody>
-          </table>
+          </table></div>
         </Card>
       </div>
     </>
