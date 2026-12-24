@@ -26,6 +26,7 @@ const PAGES: [string, string, RegExp][] = [
   ["/forecast", "forecast", /^Forecast$/],
   ["/products", "product-tags", /^Products and tags$/],
   ["/availability", "availability", /^Availability$/],
+  ["/stores", "stores", /^Stores$/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -149,6 +150,19 @@ test("home shows premium growth and the listing tile", async ({ page }) => {
 test("talking points read as sentences", async ({ page }) => {
   await page.goto("/talking-points");
   await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
+});
+
+test("stores rank by size and a store explains itself", async ({ page }) => {
+  await page.goto("/stores");
+  await page.getByLabel("Retailer").selectOption("Northway Grocers");
+  await page.getByLabel("Region").selectOption("West");
+  await expect(page.getByTestId("store-table").locator("tbody tr")).toHaveCount(24);
+  await page.getByRole("button", { name: "Open store NAB014" }).click();
+  await expect(page.getByTestId("store-why")).toContainText("not on shelf here");
+  await expect(page.getByTestId("store-items")).toContainText("listing gap");
+  await page.goto("/availability");
+  await page.getByTestId("oos-chronic").getByRole("link", { name: "NAB005" }).click();
+  await expect(page.getByTestId("store-why")).toContainText("out-of-stock");
 });
 
 test("availability shows what is out now and repeat problems", async ({ page }) => {

@@ -35,6 +35,7 @@ from growthlens import (
     powerbi,
     report,
     sso,
+    stores,
 )
 
 
@@ -422,6 +423,24 @@ def out_of_stocks(banner: str = "All"):
         return availability.view(banner)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/stores")
+def store_scorecard(banner: str = "All", region: str = "All"):
+    """Every store of the retailers that send store POS: sales, size index, items, out-of-stocks."""
+    try:
+        return stores.scorecard(banner, region)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/stores/{store}")
+def store_detail(store: str):
+    """One store: why it does as it does, weekly trend, items and listing gaps, out-of-stocks."""
+    try:
+        return stores.detail(store)
+    except ValueError as e:
+        raise HTTPException(404 if e.args and str(e.args[0]).startswith("Unknown store") else 400, str(e))
 
 
 @app.get("/api/forecast")

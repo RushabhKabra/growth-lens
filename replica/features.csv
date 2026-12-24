@@ -16,7 +16,7 @@ Panel trial and repeat,analysis,could,yes,no,niq,NIQ Portfolio Trial and Repeat 
 Key item ranking,analysis,could,yes,partial,niq,Product breakdowns exist; no dedicated ranking view
 Assortment optimization,analysis,should,yes,partial,both,/opportunities ranks listing gaps; no delisting or SKU rationalization
 Distribution gaps and voids,analysis,should,yes,yes,crisp,/opportunities SKU by retailer gaps; %ACV in metrics.py
-Store-level drill-down,analysis,should,yes,partial,crisp,store ids used in quality checks; no store screen
+Store-level drill-down,analysis,should,yes,yes,crisp,"Stores page: every store's sales, size index against its peers, items and listing gaps, out-of-stocks, and a reason list per store. Retailers that send store POS only"
 Out-of-stock detection and root cause,analysis,should,yes,partial,crisp,Availability page: possible out-of-stocks from store POS with lost sales; repeat problems; an alert rule. No inventory feeds so no root cause; ValuMax and Cedar Market send no store POS
 Inventory monitoring,analysis,could,yes,no,crisp,No inventory data in the model
 Sales forecasting,analysis,should,yes,yes,both,"/forecast: 13 weeks by retailer, region or segment with ranges set from a backtest; beats same-week-last-year. No weather or store-level forecast"

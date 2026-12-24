@@ -51,7 +51,7 @@ export default function AvailabilityPage() {
             <table data-testid="oos-out-now">
               <thead><tr><th>Store</th><th>Item</th><th className="n">Weeks out</th><th className="n">Lost so far</th></tr></thead>
               <tbody>{data.out_now.map((o) => (
-                <tr key={o.store + o.upc}><td>{o.banner} {o.store}<div className="small muted">{o.region}</div></td>
+                <tr key={o.store + o.upc}><td>{o.banner} <a href={`/stores?store=${o.store}`}>{o.store}</a><div className="small muted">{o.region}</div></td>
                   <td>{o.description}<div className="small muted">{KIND[o.kind]}, since {o.first_week}</div></td>
                   <td className="n">{o.weeks}</td><td className="n">{money(o.lost_dollars)}</td></tr>))}</tbody>
             </table>
@@ -76,7 +76,7 @@ export default function AvailabilityPage() {
             <table data-testid="oos-chronic">
               <thead><tr><th>Store</th><th>Item</th><th className="n">Outages</th><th className="n">Weeks out</th><th className="n">Lost</th></tr></thead>
               <tbody>{data.chronic.map((r) => (
-                <tr key={r.store + r.description}><td>{r.banner} {r.store}<div className="small muted">{r.region}</div></td><td>{r.description}</td>
+                <tr key={r.store + r.description}><td>{r.banner} <a href={`/stores?store=${r.store}`}>{r.store}</a><div className="small muted">{r.region}</div></td><td>{r.description}</td>
                   <td className="n">{r.outages}</td><td className="n">{r.weeks_out}</td><td className="n">{money(r.lost_dollars)}</td></tr>))}</tbody>
             </table>
           )}
@@ -97,7 +97,7 @@ export default function AvailabilityPage() {
               <thead><tr><th>Weeks</th><th>Store</th><th>Item</th><th>What we saw</th><th className="n">Units lost</th><th className="n">Sales lost</th></tr></thead>
               <tbody>{data?.events.map((o) => (
                 <tr key={o.store + o.upc + o.first_week}><td>{when(o.first_week, o.last_week)}{o.still_out && <> <span className="chip">still out</span></>}</td>
-                  <td>{o.banner} {o.store}<div className="small muted">{o.region}</div></td><td>{o.description}</td><td>{KIND[o.kind]}</td>
+                  <td>{o.banner} <a href={`/stores?store=${o.store}`}>{o.store}</a><div className="small muted">{o.region}</div></td><td>{o.description}</td><td>{KIND[o.kind]}</td>
                   <td className="n">{num(o.lost_units)}</td><td className="n">{money(o.lost_dollars)}</td></tr>))}</tbody>
             </table>
           </div>
