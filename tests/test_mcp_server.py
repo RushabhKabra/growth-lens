@@ -1,5 +1,6 @@
 """The MCP server: read-only tools that return the app's numbers, guarded SQL, errors, audit, stdio start."""
 import json
+import os
 import sys
 
 import anyio
@@ -91,7 +92,10 @@ def test_starts_over_stdio_for_a_real_client():
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
     async def go():
-        p = StdioServerParameters(command=sys.executable, args=["-m", "growthlens.mcp_server"], cwd=str(config.ROOT))
+        # The client passes on only a few variables, so hand over the test data settings (conftest.py);
+        # without them the server opens the real database, which a clean checkout doesn't have.
+        env = {k: v for k, v in os.environ.items() if k.startswith("GL_")}
+        p = StdioServerParameters(command=sys.executable, args=["-m", "growthlens.mcp_server"], cwd=str(config.ROOT), env=env)
         async with stdio_client(p) as (r, w):
             async with ClientSession(r, w) as s:
                 await s.initialize()
