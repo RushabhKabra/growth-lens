@@ -18,6 +18,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
+from api import answers
 from growthlens import (
     assortment,
     alerts,
@@ -28,6 +29,7 @@ from growthlens import (
     auth,
     company,
     config,
+    db,
     deck,
     forecast,
     filecheck,
@@ -58,6 +60,7 @@ def _check_public_demo() -> None:
 async def lifespan(_app):
     if config.PUBLIC_DEMO:
         _check_public_demo()
+        answers.SAVED.update(prebuild.load_answers())
     if auth.enabled():
         auth.secret()                 # fail at start, not at the first sign-in, if the secret is missing
     if not config.DB_PATH.exists() and company.ready():   # first start: build the model from the files
@@ -65,7 +68,11 @@ async def lifespan(_app):
     if not prebuild.load() and os.getenv("GL_WARM", "1") == "1" and config.DB_PATH.exists():  # fill the model caches in the background (planner: ~15 s cold)
         import threading
         threading.Thread(target=planner.plan, daemon=True).start()
+    # The public demo keeps the database open: opening the file each time is a quarter of a report's work.
+    kept = db.connect(read_only=True) if config.PUBLIC_DEMO and config.DB_PATH.exists() else None
     yield
+    if kept:
+        kept.close()
 
 
 app = FastAPI(title="Growth Lens API", version="0.4.0", lifespan=lifespan,
@@ -91,6 +98,11 @@ async def needs_data(_request: Request, e: company.NeedsData):
 
 # What still answers before any data is loaded: signing in, and the pages that load it.
 NO_MODEL_NEEDED = ("/api/health", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run")
+
+
+@app.middleware("http")
+async def saved_answers(request: Request, call_next):        # first here, so it runs inside all the checks below
+    return await (answers.serve(request, call_next) if config.PUBLIC_DEMO else call_next(request))
 
 
 # The public demo takes no files, so nobody can put a real retailer's data on it. A rebuild would also undo the
@@ -249,7 +261,7 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
 
 
 @app.get("/api/health")
-def health():
+async def health():                    # async: answers at once, however busy the rest is
     return {"ok": True, "db": config.DB_PATH.exists(), "label": company.label()}
 
 

@@ -40,6 +40,7 @@ MAX_PER_YEAR = 6
 MIN_GAP = 4
 MIN_EVENTS = 8                 # fewer clean events than this and no response curve is fitted
 _CACHE: dict = {}
+_NORMAL: dict = {}         # season and holidays for a year of normal weather; the what-if settings don't change it
 
 
 def response_curves() -> dict:
@@ -135,7 +136,10 @@ def plan(year: int | None = None, overrides: dict | None = None) -> dict:
         if len(recent) < 4:
             continue
         level = float(recent.median())
-        ix = seasonal.index(seg, region, weeks, weather_df=normal)
+        k = (seg, region, year, config.DB_PATH.stat().st_mtime)
+        if k not in _NORMAL:
+            _NORMAL[k] = seasonal.index(seg, region, weeks, weather_df=normal)
+        ix = _NORMAL[k]
         base = level * ix
         curve = curves.get(seg)
         if curve is None:

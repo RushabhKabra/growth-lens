@@ -132,3 +132,75 @@ def test_simultaneous_first_visits_read_the_company_once(monkeypatch):
     with ThreadPoolExecutor(8) as pool:
         got = list(pool.map(lambda _: company.profile()["name"], range(8)))
     assert len(set(got)) == 1 and len(reads) == 1
+
+
+@pytest.fixture
+def demo(monkeypatch, tmp_path):
+    from api import answers
+    monkeypatch.setattr(config, "PUBLIC_DEMO", True)
+    monkeypatch.setattr(prebuild, "ANSWERS", tmp_path / "answers.pkl")
+    monkeypatch.setattr(answers, "SAVED", {})
+    return TestClient(main.app)
+
+
+def test_saved_answers_are_the_same_answers(demo, monkeypatch):
+    from api import answers
+    first = demo.get("/api/sales?dim=banner&scope=ours")
+    monkeypatch.setattr(analytics, "sales", lambda *a, **k: pytest.fail("worked out again"))
+    assert demo.get("/api/sales?scope=ours&dim=banner&n=3").json() == first.json()       # order and n don't matter
+    monkeypatch.undo()
+    fresh = TestClient(main.app).get("/api/sales?dim=banner&scope=ours").json()
+    assert [r["name"] for r in first.json()["by"]] == [r["name"] for r in fresh["by"]]
+    assert [r["dollars_l52"] for r in first.json()["by"]] == pytest.approx([r["dollars_l52"] for r in fresh["by"]])
+    assert not [k for k in answers.SAVED if "/api/auth" in k]
+
+
+def test_errors_files_and_logs_are_never_saved(demo):
+    from api import answers
+    assert demo.get("/api/sales?dim=nonsense").status_code == 400
+    for path in ("/api/health", "/api/auth/me", "/api/audit", "/api/report/latest", "/api/deck?banner=ValuMax"):
+        demo.get(path)
+    assert answers.SAVED == {}
+
+
+def test_a_change_drops_every_saved_answer(demo):
+    from api import answers
+    demo.get("/api/overview")
+    prebuild.ANSWERS.write_bytes(b"from the build")
+    assert answers.SAVED
+    demo.post("/api/alerts/ack", json={"alert_key": "nothing", "owner": "x"})
+    assert answers.SAVED == {} and not prebuild.ANSWERS.exists()
+
+
+def test_a_saved_answer_still_needs_sign_in(accounts, demo):
+    assert sign_in(accounts) == 200
+    assert accounts.get("/api/overview").status_code == 200
+    assert TestClient(main.app).get("/api/overview").status_code == 401
+
+
+def test_heavy_work_runs_one_at_a_time_and_health_never_waits(demo, monkeypatch):
+    import threading
+    import time
+    running, most, busy = [], [], threading.Event()
+
+    def slow(*a, **k):
+        running.append(1); most.append(len(running)); busy.set(); time.sleep(0.3); running.pop()     # noqa: E702
+        return {}
+    monkeypatch.setattr(main, "_check_public_demo", lambda: None)
+    monkeypatch.setattr(analytics, "overview", slow)
+    monkeypatch.setattr(analytics, "panel", slow)
+    monkeypatch.setattr(analytics, "filters", slow)
+    with demo:
+        jobs = [threading.Thread(target=demo.get, args=(f"/api/{p}",)) for p in ("overview", "panel", "filters")]
+        [j.start() for j in jobs]
+        busy.wait(5)
+        t = time.time()
+        assert demo.get("/api/health").status_code == 200 and time.time() - t < 0.25
+        [j.join() for j in jobs]
+    assert max(most) == 1
+
+
+def test_the_build_can_answer_every_first_request(monkeypatch):
+    """The list in prebuild.py names real requests."""
+    c = TestClient(main.app)
+    assert {p: c.get(f"/api/{p}").status_code for p in prebuild.FIRST if c.get(f"/api/{p}").status_code != 200} == {}
