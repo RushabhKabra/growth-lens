@@ -149,6 +149,13 @@ test("talking points read as sentences", async ({ page }) => {
   await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
 });
 
+test("each retailer card downloads a buyer deck", async ({ page }) => {
+  await page.goto("/talking-points");
+  await expect(page.getByTestId("deck-download")).toHaveCount(4);
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("deck-download").first().click()]);
+  expect(dl.suggestedFilename()).toMatch(/^buyer_deck_.+\.pptx$/);
+});
+
 
 test("planning calendar covers 2027 and later, with weather drivers", async ({ page }) => {
   await page.goto("/calendar");

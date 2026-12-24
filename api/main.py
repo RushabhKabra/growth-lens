@@ -24,6 +24,7 @@ from growthlens import (
     audit,
     auth,
     config,
+    deck,
     forecast,
     mapping,
     nlq,
@@ -71,7 +72,7 @@ async def require_api_key(request: Request, call_next):
 # With GL_AUTH=accounts: which role each route needs. Every other /api route needs "viewer".
 OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
               "/api/auth/sso/start", "/api/auth/sso/callback"}
-ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api/pipeline/run": "analyst", "/api/report": "analyst",
+ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api/pipeline/run": "analyst", "/api/report": "analyst", "/api/deck": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/commit": "analyst",
                "/api/audit": "admin"}
 
@@ -285,6 +286,20 @@ def drivers(segment: str = "Hamburger Buns"):
 @app.get("/api/talking-points")
 def talking_points():
     return analytics.talking_points()
+
+
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+
+@app.get("/api/deck")
+def buyer_deck(banner: str, request: Request):
+    """An 8-slide buyer deck for one retailer (.pptx, opens in Keynote and PowerPoint).
+    Buyer-safe numbers only: no margins, promotion ROI or funding of ours."""
+    if banner not in deck.banners():
+        raise HTTPException(400, f"Unknown retailer; choose one of {', '.join(deck.banners())}")
+    path = deck.build(banner)
+    audit.log("buyer_deck_built", actor(request), banner=banner, file=path.name)
+    return FileResponse(path, media_type=PPTX, filename=path.name)
 
 
 @app.get("/api/premium")
