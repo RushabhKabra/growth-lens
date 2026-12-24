@@ -79,12 +79,12 @@ export default function AssortmentPage() {
             <div style={{ marginTop: 16 }}>
               <Card title="Competitor items worth arguing against" note="Bottom-quarter competitor items. Gain = what we would pick up a year if the retailer cut it.">
                 {openings.length ? (
-                  <table data-testid="asst-openings-table">
+                  <div className="table-wrap"><table data-testid="asst-openings-table">
                     <thead><tr><th>Item</th><th className="n">Rank</th><th className="n">Sales L52</th><th className="n">Gain to us</th></tr></thead>
                     <tbody>{openings.map((i) => (
                       <tr key={i.upc}><td>{i.description}</td><td className="n">{i.per_point_rank} of {i.items}</td>
                         <td className="n">{money(i.dollars_l52)}</td><td className="n pos">{money(i.gain_if_cut)}</td></tr>))}</tbody>
-                  </table>
+                  </table></div>
                 ) : <p className="muted">No competitor item in the bottom quarter here.</p>}
               </Card>
             </div>

@@ -70,17 +70,17 @@ export default function PricingPage() {
           {data?.margin && "change_week" in data.margin ? (
             <div data-testid="price-margin">
               <p>Regular weeks, 26 before vs 26 after the {data.margin.change_week} increase:</p>
-              <table><tbody>
+              <div className="table-wrap"><table><tbody>
                 <tr><td>Regular shelf price</td><td className={`n ${tone(data.margin.price_change_pct)}`}>{pct(data.margin.price_change_pct)}</td></tr>
                 <tr><td>Units per week</td><td className={`n ${tone(data.margin.units_change_pct)}`}>{pct(data.margin.units_change_pct)}</td></tr>
                 <tr><td>Our margin per week</td><td className={`n ${tone(data.margin.margin_change_pct)}`}><strong>{pct(data.margin.margin_change_pct)}</strong></td></tr>
                 <tr><td>Margin $ per week</td><td className={`n ${tone(data.margin.margin_change_per_week)}`}>{money(data.margin.margin_change_per_week)}</td></tr>
-              </tbody></table>
+              </tbody></table></div>
             </div>
           ) : <p className="muted">No price change in this line to compare.</p>}
         </Card>
         <Card title="Price gaps vs competitors, latest 13 weeks" className="span2" note="Index = our regular price / competitor regular price × 100, same segment and market, averaged across markets. Above 100 = we are dearer.">
-          <table data-testid="gap-table">
+          <div className="table-wrap"><table data-testid="gap-table">
             <thead><tr><th>Competitor</th><th className="n">Our price</th><th className="n">Their price</th><th className="n">Price index</th></tr></thead>
             <tbody>
               {gaps.map((g) => (
@@ -88,7 +88,7 @@ export default function PricingPage() {
                   <td className="n"><strong style={{ color: g.price_index > 110 ? C.neg : undefined }}>{g.price_index.toFixed(0)}</strong></td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </Card>
       </div>
     </>

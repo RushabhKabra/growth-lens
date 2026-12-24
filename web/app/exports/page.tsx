@@ -31,9 +31,9 @@ FactPanel              (brand x region x 4-week period, joins on Brand)`}</pre>
           {res ? (
             <>
               <p>Written to <span className="mono">{res.folder}/</span></p>
-              <table data-testid="pbi-table"><thead><tr><th>Table</th><th className="n">Rows</th><th>Download</th></tr></thead>
+              <div className="table-wrap"><table data-testid="pbi-table"><thead><tr><th>Table</th><th className="n">Rows</th><th>Download</th></tr></thead>
                 <tbody>{Object.entries(res.tables).map(([t, n]) => (
-                  <tr key={t}><td>{t}</td><td className="n">{num(n)}</td><td><a href={`/api/files/${res.folder}/csv/${t}.csv`}>CSV</a> · <a href={`/api/files/${res.folder}/parquet/${t}.parquet`}>Parquet</a></td></tr>))}</tbody></table>
+                  <tr key={t}><td>{t}</td><td className="n">{num(n)}</td><td><a href={`/api/files/${res.folder}/csv/${t}.csv`}>CSV</a> · <a href={`/api/files/${res.folder}/parquet/${t}.parquet`}>Parquet</a></td></tr>))}</tbody></table></div>
               <p style={{ marginTop: 10 }}><a className="btn secondary" href={`/api/files/${res.folder}/measures.dax`}>Download measures.dax</a></p>
             </>
           ) : <p className="muted">Run the export to create the files. The connection guide is docs/POWERBI_GUIDE.md.</p>}

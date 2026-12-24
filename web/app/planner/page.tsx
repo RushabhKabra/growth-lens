@@ -60,12 +60,12 @@ export default function PlannerPage() {
           </Card>
           <Card title="What would make each product line worth promoting?" className="span2"
                 note={`Break-even fee: the most a retailer could charge per event per market for the product line's best event to still create value (today's assumption: ${money(data.assumptions.promo_fixed_fee)}). Below zero means no fee works: switching from our own items and the post-promo dip cost more than the extra sales earn.`}>
-            <table data-testid="plan-levers">
+            <div className="table-wrap"><table data-testid="plan-levers">
               <thead><tr><th>Product line</th><th className="n">Break-even fee per event</th><th className="n">Best discount</th><th className="n">Best length</th></tr></thead>
               <tbody>{data.levers.map((l) => (
                 <tr key={l.segment}><td>{l.segment}</td><td className={`n ${tone(l.break_even_fee - data.assumptions.promo_fixed_fee)}`}>{money(l.break_even_fee)}</td>
                   <td className="n">{pct(l.best_depth, 0, false)}</td><td className="n">{l.best_weeks} wk</td></tr>))}</tbody>
-            </table>
+            </table></div>
           </Card>
         </div>
       )}

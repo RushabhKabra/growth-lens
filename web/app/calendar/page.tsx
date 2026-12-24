@@ -74,12 +74,12 @@ export default function CalendarPage() {
                 </ResponsiveContainer>
               </div>
               <p className="small muted">Season alone, before holidays: 1.00 = an average week.</p>
-              <table>
+              <div className="table-wrap"><table>
                 <thead><tr><th>Holiday week</th><th className="n">Our sales</th><th className="n">95% range</th><th className="n">US food (M5)</th></tr></thead>
                 <tbody>{drv.data.holidays.map((h) => (
                   <tr key={h.group}><td>{h.label}</td><td className={`n ${tint(h.multiplier - 1)}`}>{pc(h.multiplier - 1)}</td>
                     <td className="n small muted">{pc(h.low - 1)} to {pc(h.high - 1)}</td><td className="n small muted">{pc(h.m5_prior - 1)}</td></tr>))}</tbody>
-              </table>
+              </table></div>
             </>
           )}
         </Card>
@@ -87,24 +87,24 @@ export default function CalendarPage() {
           <Status loading={wx.loading} error={wx.error} />
           {wx.data?.synthetic && <p className="error" data-testid="weather-synthetic">Synthetic stand-in weather: run <code>make weather</code> on a machine with internet to load real Open-Meteo history.</p>}
           {latest && (
-            <table data-testid="weather-latest">
+            <div className="table-wrap"><table data-testid="weather-latest">
               <thead><tr><th>Region, week of {wx.data!.latest_week}</th><th className="n">Mean °C</th><th className="n">Normal</th><th className="n">vs normal</th><th className="n">Buns effect</th></tr></thead>
               <tbody>{latest.map((r) => (
                 <tr key={r.region}><td>{r.region}</td><td className="n">{r.temp_c.toFixed(1)}</td><td className="n">{r.temp_normal_c.toFixed(1)}</td>
                   <td className="n">{r.temp_anomaly_c >= 0 ? "+" : "−"}{Math.abs(r.temp_anomaly_c).toFixed(1)} °C</td>
                   <td className="n">{r.buns_effect === 0 ? "– (cold season)" : pc(r.buns_effect, 1)}</td></tr>))}</tbody>
-            </table>
+            </table></div>
           )}
           <h3 style={{ fontSize: 15, marginTop: 16 }}>Next two weeks</h3>
           {wx.data && !wx.data.forecast.available && <p className="muted" data-testid="forecast-unavailable">{wx.data.forecast.reason} It loads live when the app runs on a machine that can reach api.open-meteo.com.</p>}
           {wx.data?.forecast.available && (
-            <table data-testid="forecast">
+            <div className="table-wrap"><table data-testid="forecast">
               <thead><tr><th>Region</th><th>Week ending</th><th className="n">Forecast °C</th><th className="n">vs normal</th><th className="n">Buns effect</th></tr></thead>
               <tbody>{wx.data.forecast.weeks!.map((r) => (
                 <tr key={r.region + r.week_ending}><td>{r.region}</td><td>{r.week_ending.slice(0, 10)}</td><td className="n">{r.temp_c.toFixed(1)}</td>
                   <td className="n">{r.temp_anomaly_c >= 0 ? "+" : "−"}{Math.abs(r.temp_anomaly_c).toFixed(1)} °C</td>
                   <td className="n">{r.buns_effect === 0 ? "–" : pc(r.buns_effect, 1)}</td></tr>))}</tbody>
-            </table>
+            </table></div>
           )}
         </Card>
       </div>

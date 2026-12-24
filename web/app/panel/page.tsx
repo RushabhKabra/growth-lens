@@ -53,12 +53,12 @@ export default function PanelPage() {
         </Card>
         <Card title="Brand switching" note={sw[0]?.comparison ? `${sw[0].comparison}. Share of the brand's lost volume that went to each destination.` : undefined}>
           <Select label="Lost volume from" value={from} options={brands.length ? brands : [from]} onChange={setFrom} />
-          <table style={{ marginTop: 10 }} data-testid="switch-table">
+          <div className="table-wrap"><table style={{ marginTop: 10 }} data-testid="switch-table">
             <thead><tr><th>Went to</th><th className="n">Share</th><th style={{ width: "40%" }}></th></tr></thead>
             <tbody>{sw.map((s) => (
               <tr key={s.to_brand}><td>{s.to_brand}</td><td className="n">{s.share_pct.toFixed(0)}%</td>
                 <td><div style={{ height: 10, width: `${s.share_pct * 2}%`, background: s.to_brand === "Left category" ? C.comp2 : colourFor(s.to_brand), borderRadius: 2 }} /></td></tr>))}</tbody>
-          </table>
+          </table></div>
         </Card>
       </div>
     </>
