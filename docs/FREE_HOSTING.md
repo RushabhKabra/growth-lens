@@ -20,15 +20,23 @@ If Render turns out too slow, Cloud Run is the fallback. It has enough memory, b
 
 ## Will it fit?
 
-Measured on a Mac with the demo data, not on Render:
+**Yes: go.** Tested on 24 December 2026 on three GitHub machines, with 512 MB and a tenth of a processor for each server, as on Render's free plan. Every page, all four decks and the report worked.
 
-| | Today | With the database limited to 160 MB |
+| | Fastest to slowest machine | Limit |
 |---|---|---|
-| Most memory used by the API | 552 MB, too much | 473 MB, fits |
-| Web server | 126 MB | unchanged |
+| Most memory used by the API | 420 to 423 MB | 512 MB |
+| Most memory used by the web server | 223 to 229 MB | 512 MB |
+| Home page, first time after a start | 3 to 7 s | 30 s |
+| Other pages | 1 to 3 s | 30 s |
+| What-if on the planner | 5 to 9 s | 30 s |
+| Buyer deck | 9 to 17 s | 30 s |
+| Weekly report | 14 to 23 s | 30 s |
+| API ready after a start | 22 to 39 s | none set |
 
-- **Memory is tight.** The API has about 40 MB to spare, and Linux may use a different amount than a Mac.
-- **The processor is slow.** A free service gets a tenth of a CPU. The promotion model takes 8.5 seconds of computing here, so expect well over a minute there. It has to be worked out while the app is being built, not when someone opens a page.
+- **This is a stand-in for Render, not Render itself.** GitHub's machines vary: an earlier one was slower than these three. On one like it the report could pass 30 seconds. The app would still finish it, because the web server now waits up to two minutes.
+- **Only one person was using it.** Heavy work, such as decks and reports, runs one at a time, so a second person waits their turn.
+
+`scripts/free_host_test.sh` is the test. GitHub runs it on every push.
 
 ## What visitors will notice
 
@@ -36,20 +44,19 @@ Measured on a Mac with the demo data, not on Render:
 - Uploads, tags, saved reports and the activity log are lost whenever it sleeps, restarts or updates. The demo data and accounts come back.
 - The free allowance is 750 running hours a month, shared by both services. That is about 375 hours of use. Don't use a "keep awake" service: it would run out mid-month and suspend the app.
 
-## Step 1: Prepare the app (Claude)
+## Step 1: Prepare the app (done)
 
 | Change | Why |
 |---|---|
-| Limit the database to 160 MB and one thread | To fit in 512 MB |
-| Work out the promotion model during the build and save it | So the first page doesn't time out |
-| Turn sign-in on in `render.yaml`, and refuse to start online without it | It is set to **off** today |
-| Count wrong passwords per visitor | Online, all visitors share one address, so five wrong passwords by anyone would lock everyone out for 15 minutes |
-| Add a setting that switches file uploads off | So nobody puts real data on a public host |
-| Show "waking up" on the sign-in page and wait for the API | Otherwise the first visitor sees an error |
-| Hide the API's own documentation page | It lists every address to anyone |
-| Deploy only when asked | The free plan includes 500 build minutes a month |
-
-**Go or no-go:** run the container in GitHub's checks with memory capped at 512 MB and a tenth of a CPU. Open every page, all four decks and the report. If it runs out of memory or a page takes over 30 seconds, stop and choose the fallback before creating any account.
+| The database is limited to 160 MB and one thread | To fit in 512 MB |
+| The promotion model and each page's first answers are worked out during the build | So pages open in seconds |
+| Heavy work runs one at a time | Two at once ran out of memory |
+| `GL_PUBLIC_DEMO` is on in `render.yaml` | The API refuses to start without sign-in and its key, or with a real company's data |
+| Wrong passwords are counted per visitor | Five wrong ones lock that visitor out of that name for 15 minutes. Fifty on one name lock it for everybody |
+| Files can't be loaded | So nobody puts real data on a public host |
+| A "waking up" notice waits for the server | Otherwise the first visitor sees an error |
+| The API's own documentation page is hidden | It lists every address to anyone |
+| Deploys happen only when asked | The free plan includes 500 build minutes a month |
 
 ## Step 2: Create the accounts (you)
 
@@ -65,24 +72,17 @@ Repeat for each person, with `--role viewer` for most. Viewers can see every pag
 
 1. Sign up at render.com. Choose the free Hobby workspace and skip the payment card. If it insists on one, stop and decide again.
 2. Connect GitHub and give access to the `growth-lens` repository only.
-3. Create a Blueprint from the repository. It reads `render.yaml` and makes two free services.
-4. Fill in the settings it asks for:
-
-   | Setting | Service | Value |
-   |---|---|---|
-   | `GL_API_KEY` | both, the same | A long random value you generate |
-   | `API_URL` | web | The API service's address |
-   | `GL_USERS_FILE` | API | `/etc/secrets/users.json` |
-
-5. On the API service, add a secret file named `users.json` and paste in the file from step 2.
-6. Deploy the API first, then the web service. The web service needs the API's address when it is built.
+3. Merge this branch first, then create a Blueprint from the repository. It reads `render.yaml` and makes two free services. The keys are generated for you.
+4. It asks for one setting, `API_URL`. Enter `https://growth-lens-api.onrender.com`.
+5. On the API service, add a secret file named `users.json`, paste in the file from step 2, and deploy the API again.
+6. Compare the API service's real address with the one you entered. Render may add letters to it if the name is taken. If it differs, correct `API_URL` on the web service and deploy the web service again.
 
 ## Step 4: Check it before sharing (Claude, then you)
 
 - Without signing in, every page leads to the sign-in page and the API refuses.
 - The API's own address refuses calls without the key.
 - A viewer can't build decks, load files or read the activity log.
-- Wrong passwords lock only the person typing them.
+- Wrong passwords lock only the person typing them. Render's pages don't say how it passes on a visitor's address, so this has to be tried there.
 - After sleeping, it wakes, and accounts still work.
 - You sign in and look at it on a phone.
 
