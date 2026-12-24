@@ -3,15 +3,16 @@
     python -m growthlens.deck "ValuMax"         -> exports/decks/buyer_deck_valumax_<week>.pptx
     GET /api/deck?banner=ValuMax                 -> the same file, downloaded
 
-Eight slides, native (editable) charts, talking points in the speaker notes:
+Nine slides, native (editable) charts, talking points in the speaker notes:
   1 title  2 where we stand + the three asks  3 the category at this retailer
   4 our sales and the 13-week forecast  5 our segments  6 promotions, from the retailer's side
-  7 listings to ask for  8 the asks
+  7 listings to ask for  8 our slower items and why they stay  9 the asks
 
 The deck is written for the buyer, so it carries only what we would show them: sales, share,
 the forecast, lift and the retailer's estimated margin from promotions, and listing upside in
 their sales. Our own margins, promotion ROI and break-even funding stay out of the file
-entirely, notes included, because decks get forwarded.
+entirely, notes included, because decks get forwarded. So does our side of the assortment
+review: what a cut would cost us and which item we would give up stay in the app.
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
-from . import analytics, config
+from . import analytics, assortment, config
 from . import forecast as fc
 from .db import connect
 
@@ -123,7 +124,8 @@ def gather(banner: str) -> dict:
             .head(5).reset_index(drop=True)) if len(opps) else pd.DataFrame()
 
     dnq = [x for x in analytics.overview()["do_not_quote"] if x.lower().startswith(banner.lower())]
-    return {"banner": banner, "week": pd.Timestamp(week).date(), "sc": sc, "share": share, "segs": segs,
+    assort = pd.DataFrame(assortment.review(banner)["items"])
+    return {"assort": assort, "banner": banner, "week": pd.Timestamp(week).date(), "sc": sc, "share": share, "segs": segs,
             "forecast": f, "weekly": dict(zip(pd.to_datetime(ya.week_ending), ya.d)),
             "events": ev, "promo": promo, "gaps": gaps, "do_not_quote": dnq}
 
@@ -519,6 +521,83 @@ def _gaps_slide(prs, d):
     _notes(s, "\n".join(f"{r.description} in {r.region}: {r.why}" for r in g.itertuples()))
 
 
+def _item(desc: str) -> str:
+    """'Hearthstone Ancient Grains Loaf 550g' -> 'Hearthstone Ancient Grains Loaf' (keeps the brand)."""
+    return re.sub(r"\s+[\d%][^\s]*\s*(g|pk|ct)?$", "", desc).strip()
+
+
+def _why_keep(r) -> str:
+    """The retailer's reason to keep one of our slower items: growth, a segment of its own, or category sales."""
+    bits = []
+    if pd.notna(r.yoy_pct) and r.yoy_pct >= assortment.GROWING:
+        bits.append(f"growing {pct(r.yoy_pct, 0)} here")
+    if r.seg_items == 1:
+        bits.append(f"the only {r.segment.lower()} on the shelf")
+    bits.append(f"{money(r.category_loss)} a year would leave the category with it")
+    t = "; ".join(bits)
+    return t[0].upper() + t[1:]
+
+
+def _weaker(a: pd.DataFrame, low: pd.DataFrame) -> list[tuple[pd.Series, pd.Series]]:
+    """(competitor item in the bottom quarter, our best item in its segment) where ours sells more per point."""
+    out = []
+    for _, r in low[~low.is_ours].iterrows():
+        mine = a[a.is_ours & (a.segment == r.segment)].sort_values("per_point")
+        if len(mine) and mine.per_point.iloc[-1] > r.per_point:
+            out.append((r, mine.iloc[-1]))
+    return out
+
+
+def _assortment_slide(prs, d):
+    a = d["assort"]
+    low = a[a.at_risk].sort_values("per_point", ascending=False)
+    ours, comp = low[low.is_ours], low[~low.is_ours]
+    title = ("Why our slower items still earn their space" if len(ours)
+             else f"All our items sell above the bottom quarter at {d['banner']}")
+    s = _slide(prs, title, d, 8)
+    _hbar(s, "Shelf productivity chart", "Sales a week per point of distribution, bottom quarter of the shelf",
+          [_item(x) for x in low.description], low.per_point, [OURS if o else COMP2 for o in low.is_ours], '"$"0')
+    _box(s, PANEL_X, TOP, PANEL_W, Inches(4.9), name="Assortment panel")
+    weaker = _weaker(a, low)
+    # up to 4 entries: our items first, then same-segment competitor items that sell less than ours
+    show_ours = ours.sort_values("per_point").head(5)          # weakest first: the ones the buyer will raise
+    show_comp = weaker[: max(0, 4 - len(show_ours) - (1 if len(show_ours) else 0))] if len(show_ours) < 3 else []
+    sections = []
+    if len(show_ours):
+        sections.append(("Why ours stay", [(_item(r.description), _why_keep(r)) for r in show_ours.itertuples()]))
+    if show_comp:
+        sections.append(("Earning less than ours", [(_item(r.description), f"{money(r.per_point)} a week per point; ours {money(m.per_point)}")
+                                                    for r, m in show_comp]))
+    x, tw = PANEL_X + PAD, PANEL_W - 2 * PAD
+    head_h, gap = Inches(0.5), Inches(0.18)
+
+    def height(text: str, size: int) -> int:                     # lines Calibri needs at this width, measured in Keynote
+        per_line = 44 if size == 14 else 51
+        lines = 1 + -(-len(text) // per_line)
+        return int(lines * Inches(0.29 if size == 14 else 0.245))
+
+    def total(size: int) -> int:
+        return sum(head_h + sum(height(t, size) + gap for _, t in items) for _, items in sections)
+
+    size = 14 if total(14) <= Inches(4.5) else 12
+    y = TOP + Inches(0.25)
+    for k, (heading, items) in enumerate(sections):
+        _text(s, x, y, tw, Inches(0.4), heading, size=16, bold=True, name=f"Panel heading {k + 1}")
+        y += head_h
+        for name, text in items:
+            hh = height(text, size)
+            _text(s, x, y, tw, hh, [[(name, {"bold": True})], [(text, {"color": MUTED})]], size=size)
+            y += hh + gap
+    notes = [f"Sales per point = dollars a week for each point of %ACV, latest 52 weeks; {d['banner']} carries {len(a)} items here "
+             f"and these are its bottom quarter. Category losses use the brand-switching study: the share of a brand's "
+             f"shoppers who leave the category when they stop buying it."]
+    notes += [f"{r.description}: {r.per_point_rank} of {r.items}. {_why_keep(r)}." for r in ours.itertuples()]
+    for r, m in weaker:
+        notes.append(f"If space is needed: {r.description} sells {money(r.per_point)} a week per point against "
+                     f"{money(m.per_point)} for {m.description}.")
+    _notes(s, "\n".join(notes))
+
+
 def _cell(cell, text, bold=False, colour=INK, fill="FFFFFF", right=False):
     cell.fill.solid()
     cell.fill.fore_color.rgb = rgb(fill)
@@ -533,7 +612,7 @@ def _cell(cell, text, bold=False, colour=INK, fill="FFFFFF", right=False):
 
 
 def _asks_slide(prs, d, the_asks):
-    s = _slide(prs, "What we're asking for", d, 8, dark=True)
+    s = _slide(prs, "What we're asking for", d, 9, dark=True)
     y = TOP + Inches(0.1)
     for i, (head, detail) in enumerate(the_asks, 1):
         _numbered(s, M, y, i, head, detail, Inches(11.5), dark=True)
@@ -571,6 +650,7 @@ def build(banner: str, out: Path | None = None) -> Path:
     _segments_slide(prs, d)
     _promo_slide(prs, d)
     _gaps_slide(prs, d)
+    _assortment_slide(prs, d)
     _asks_slide(prs, d, the_asks)
     _keynote_fixes(prs)
     slug = re.sub(r"[^a-z0-9]+", "_", banner.lower()).strip("_")

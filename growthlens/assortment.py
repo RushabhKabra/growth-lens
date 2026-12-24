@@ -100,7 +100,7 @@ def review(banner: str) -> dict:
         lines.append(f"{r.description} is {r.per_point_rank} of {r.items}: if {banner} cuts it, we would pick up about "
                      f"${r.gain_if_cut:,.0f} a year. Its space is worth asking for.")
     cols = ["upc", "description", "brand", "segment", "is_ours", "dollars_l52", "yoy_pct", "acv", "per_point", "per_point_rank",
-            "items", "seg_share", "at_risk", "verdict", "we_keep_pct", "cut_cost_us", "category_loss", "gain_if_cut"]
+            "items", "seg_share", "seg_items", "at_risk", "verdict", "we_keep_pct", "cut_cost_us", "category_loss", "gain_if_cut"]
     rows = d[cols].astype(object).where(d[cols].notna(), None).to_dict("records")
     rows = [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]
     return {

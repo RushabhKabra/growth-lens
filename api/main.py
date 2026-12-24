@@ -358,7 +358,7 @@ PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentatio
 
 @app.get("/api/deck")
 def buyer_deck(banner: str, request: Request):
-    """An 8-slide buyer deck for one retailer (.pptx, opens in Keynote and PowerPoint).
+    """A 9-slide buyer deck for one retailer (.pptx, opens in Keynote and PowerPoint).
     Buyer-safe numbers only: no margins, promotion ROI or funding of ours."""
     if banner not in deck.banners():
         raise HTTPException(400, f"Unknown retailer; choose one of {', '.join(deck.banners())}")

@@ -26,7 +26,7 @@ Pre-built report templates and dashboards,reporting,must,yes,yes,both,Every page
 Guided analysis flow,reporting,should,yes,yes,niq,This week's story six-step path
 Weekly business health summary,reporting,should,yes,yes,crisp,Monday report and This week's story
 Scheduled reports,reporting,must,yes,yes,crisp,/reports schedule and make weekly
-Presentation-ready buyer decks and scorecards,reporting,should,yes,yes,crisp,8-slide buyer deck per retailer (.pptx; opens in Keynote and PowerPoint) with native charts and speaker notes; buyer-safe numbers only
+Presentation-ready buyer decks and scorecards,reporting,should,yes,yes,crisp,9-slide buyer deck per retailer (.pptx; opens in Keynote and PowerPoint) with native charts and speaker notes; buyer-safe numbers only
 Natural-language questions,ai,must,yes,yes,both,/ask turns a question into read-only SQL
 Answers show their source and logic,ai,should,yes,yes,both,/ask shows editable SQL
 Follow-up questions in a conversation,ai,should,yes,yes,both,"/ask keeps the last answer's parts; 'now just Quebec', 'what about units', 'by retailer' change only what they mention. No 'why?' driver answers yet"

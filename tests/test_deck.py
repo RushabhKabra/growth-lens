@@ -42,11 +42,11 @@ def all_text(path):
     return "\n".join(out)
 
 
-def test_every_retailer_gets_eight_slides(decks):
+def test_every_retailer_gets_nine_slides(decks):
     assert len(decks) == 4
     for b, path in decks.items():
         prs = Presentation(path)
-        assert len(prs.slides) == 8, b
+        assert len(prs.slides) == 9, b
         assert b in all_text(path), b
 
 
@@ -65,6 +65,25 @@ def test_no_internal_economics_anywhere(decks):
     for b, path in decks.items():
         hits = INTERNAL.findall(all_text(path))
         assert not hits, f"{b}: {hits}"
+
+
+# Our side of the assortment review (what a cut costs us, which item we'd give up) stays in the app.
+OUR_SIDE = re.compile(r"costs? us|we keep|we'd keep|give up|to offer|cut_cost|gain to us|pick up", re.I)
+
+
+def test_assortment_slide_argues_from_the_retailers_side(decks):
+    for b, path in decks.items():
+        prs = Presentation(path)
+        s = prs.slides[7]
+        names = [sh.name for sh in s.shapes]
+        assert "Shelf productivity chart" in names, b
+        text = all_text(path)
+        assert not OUR_SIDE.findall(text), f"{b}: {OUR_SIDE.findall(text)}"
+        slide = " ".join(sh.text_frame.text for sh in s.shapes if sh.has_text_frame)
+        assert "would leave the category" in slide or "Earning less than ours" in slide, b
+    vm = Presentation(decks["ValuMax"]).slides[7]
+    chart = next(sh.chart for sh in vm.shapes if sh.has_chart)
+    assert len(list(chart.plots[0].categories)) == 7          # the bottom quarter of 26 items
 
 
 def test_asks_are_up_to_three_and_specific(decks):

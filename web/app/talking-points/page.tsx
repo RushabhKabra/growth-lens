@@ -19,7 +19,7 @@ export default function TalkingPointsPage() {
             <p style={{ marginTop: 12 }}>
               <a className="btn secondary" data-testid="deck-download" download
                  href={`/api/deck?banner=${encodeURIComponent(b.banner)}`}>Download buyer deck (.pptx)</a>
-              <span className="small muted" style={{ marginLeft: 10 }}>8 slides, opens in Keynote. Buyer-safe numbers only.</span>
+              <span className="small muted" style={{ marginLeft: 10 }}>9 slides, opens in Keynote. Buyer-safe numbers only.</span>
             </p>
           </Card>
         ))}
