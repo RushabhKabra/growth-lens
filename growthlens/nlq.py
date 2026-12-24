@@ -25,7 +25,7 @@ import re
 import duckdb
 import pandas as pd
 
-from . import attributes, company, config
+from . import attributes, company, config, db
 from .analytics import _records
 
 ALLOWED_TABLES = {"v_sales", "dim_product", "dim_market", "dim_week", "dim_store", "fact_market_sales",
@@ -66,7 +66,7 @@ def guard(sql: str) -> str:
 
 def sandboxed_connection() -> duckdb.DuckDBPyConnection:
     """In-memory DuckDB with the model attached read-only, no file access, settings locked."""
-    con = duckdb.connect(":memory:")
+    con = db.limit(duckdb.connect(":memory:"))
     path = str(config.DB_PATH).replace("'", "''")
     con.execute(f"ATTACH '{path}' AS gl (READ_ONLY)")
     con.execute("USE gl")
@@ -80,7 +80,7 @@ def _lit(v: str) -> str:
 
 
 def _vocab() -> dict:
-    con = duckdb.connect(str(config.DB_PATH), read_only=True)
+    con = db.connect(read_only=True)
     try:
         get = lambda sql: [r[0] for r in con.execute(sql).fetchall()]
         return {"brand": get("SELECT DISTINCT brand FROM dim_product"),

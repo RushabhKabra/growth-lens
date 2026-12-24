@@ -10,6 +10,7 @@ type Preview = { upload_id: string; filename: string; rows: number; columns: str
 type Check = { rows: number; usable: number; problems: { rows: number; text: string; examples: string[] }[] };
 type Sources = {
   setup: { company: string; products: number; problem: string | null; product_list: string } | null;
+  uploads: boolean;
   loads: { file: string; source_type: string; rows: number; reused_saved_mapping: boolean }[];
   mappings: { source_type: string; signature: string; columns: string[]; saved_at: string; mapping: Proposal["mapping"] }[];
   schemas: Record<string, string[]>; required: Record<string, string[]>;
@@ -85,14 +86,16 @@ export default function HubPage() {
         </Card>
       )}
       <div className="grid g2" style={{ marginTop: src.data?.setup ? 16 : 0 }}>
-        <Card title="Add a file" note={co?.demo && <>Try <span className="mono">data/samples/lakeshore_on_resend_2025-12-27.csv</span>: the POS week that was missing, resent in a different layout.</>}>
+        {src.data?.uploads === false ? (
+          <Card title="Add a file"><p data-testid="uploads-off">Loading files is switched off in the online demo. Run Growth Lens on your own computer to load yours.</p></Card>
+        ) : <Card title="Add a file" note={co?.demo && <>Try <span className="mono">data/samples/lakeshore_on_resend_2025-12-27.csv</span>: the POS week that was missing, resent in a different layout.</>}>
           <label className="field">Choose a .csv or .xlsx file
             <input type="file" accept=".csv,.xlsx" data-testid="hub-file" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />
           </label>
           {busy && <p className="muted">Working…</p>}
           {err && <p className="error" role="alert">{err}</p>}
           {msg && <p className="pos" role="status" data-testid="hub-msg">{msg}</p>}
-        </Card>
+        </Card>}
         <Card title="Loaded in the current model">
           <div className="table-wrap"><table>
             <thead><tr><th>File</th><th>Type</th><th className="n">Rows</th><th>Mapping</th></tr></thead>

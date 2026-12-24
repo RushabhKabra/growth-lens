@@ -43,12 +43,16 @@ export default function QualityPage() {
   const stream = chosen ?? { banner: co?.start.stream[0] ?? "", region: co?.start.stream[1] ?? "" };
   const pts = useApi<Point[]>(stream.banner ? `/api/quality/stream?${qs(stream)}` : null);
   const [running, setRunning] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [stat, setStat] = useState("All");
   const issues = (data?.issues ?? []).filter((i) => (sev === "All" || i.severity === sev) && (stat === "All" || i.status === stat));
   const flagged = useMemo(() => (pts.data ?? []).filter((p) => p.flag_pos_vs_ship || p.flag_syn_vs_pos).map((p) => p.week_ending), [pts.data]);
   const rerun = async () => {
     setRunning(true);
-    try { await postJSON("/api/pipeline/run"); setNonce((n) => n + 1); } finally { setRunning(false); }
+    setFailed(null);
+    try { await postJSON("/api/pipeline/run"); setNonce((n) => n + 1); }
+    catch (e) { setFailed(e instanceof Error ? e.message : String(e)); }
+    finally { setRunning(false); }
   };
   return (
     <>
@@ -56,6 +60,7 @@ export default function QualityPage() {
                 lede="Every load is checked (nulls, duplicates, gaps, UPC and SKU matching, outliers, units vs cases) and POS, syndicated and shipments are cross-checked weekly before any number reaches a report.">
         <button onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>
       </PageHead>
+      {failed && <p className="error" role="alert">{failed}</p>}
       <Status loading={loading} error={error} />
       {data && (
         <div className="kpis feeds" style={{ marginBottom: 16 }} data-testid="feed-cards">

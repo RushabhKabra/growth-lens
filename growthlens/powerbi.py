@@ -14,7 +14,7 @@ import shutil
 import pandas as pd
 
 from . import company, config
-from .db import connect
+from .db import connect, limit
 
 TABLES = {
     "DimProduct": "SELECT upc AS UPC, sku AS SKU, description AS Product, brand AS Brand, manufacturer AS Manufacturer, "
@@ -211,7 +211,7 @@ def run() -> dict:
     # written in an older storage format so older DuckDB engines can open it
     import duckdb
     bi = out / "growthlens_bi.duckdb"
-    bc = duckdb.connect()
+    bc = limit(duckdb.connect())
     try:
         bc.execute(f"ATTACH '{bi}' AS bi (STORAGE_VERSION 'v1.0.0')")
         for name in counts:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import functools
+import os
 import threading
 
 import duckdb
@@ -10,10 +11,19 @@ import pandas as pd
 from . import config
 
 
+def limit(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
+    """Keep DuckDB inside a small server's memory: GL_DB_MEMORY_MB and GL_DB_THREADS. Unset, it decides itself."""
+    if mb := os.getenv("GL_DB_MEMORY_MB"):
+        con.execute(f"SET memory_limit = '{int(mb)}MB'")
+    if n := os.getenv("GL_DB_THREADS"):
+        con.execute(f"SET threads = {int(n)}")
+    return con
+
+
 def connect(read_only: bool = False, path=None) -> duckdb.DuckDBPyConnection:
     path = path or config.DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(str(path), read_only=read_only)
+    return limit(duckdb.connect(str(path), read_only=read_only))
 
 
 def sql_text(name: str) -> str:

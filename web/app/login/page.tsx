@@ -1,6 +1,7 @@
 "use client";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
+import { call } from "@/lib/api";
 
 /** Sign-in page for GL_AUTH=accounts. The API sets an HttpOnly session cookie; the page never sees it. */
 function LoginForm() {
@@ -18,12 +19,16 @@ function LoginForm() {
     const form = new FormData(e.currentTarget);
     setBusy(true);
     setError(null);
-    const r = await fetch("/api/auth/login", {
+    const r = await call("/api/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: form.get("username"), password: form.get("password") }),
-    });
+    }).catch(() => null);
     setBusy(false);
+    if (!r) {
+      setError("The server didn't answer. Try again in a moment.");
+      return;
+    }
     if (!r.ok) {
       setError((await r.json().catch(() => ({}))).detail ?? "Sign-in failed");
       return;

@@ -29,6 +29,11 @@ EXPORT_DIR = OUT_ROOT / "exports"
 SQL_DIR = ROOT / "sql"
 DB_PATH = Path(os.getenv("GL_DB_PATH", DATA_DIR / "growth_lens.duckdb")).expanduser()
 
+# The made-up demo on a public address (docs/FREE_HOSTING.md): sign-in is required, and no files can be loaded.
+PUBLIC_DEMO = os.getenv("GL_PUBLIC_DEMO", "0").strip().lower() in ("1", "true", "yes", "on")
+if PUBLIC_DEMO:
+    os.environ.setdefault("MPLCONFIGDIR", str(DATA_DIR / "matplotlib"))     # keep the font list the build made
+
 SYNTHETIC_LABEL = "Synthetic demo data. Not real NielsenIQ, Numerator or retailer data."
 
 OUR_MANUFACTURER = "Maple Hearth Bakeries"   # the demo's fictional "our company"
