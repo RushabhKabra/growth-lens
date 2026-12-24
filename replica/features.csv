@@ -14,7 +14,7 @@ Promotion what-if scenarios,analysis,should,yes,yes,crisp,Assumptions what-if pa
 Consumer panel penetration and switching,analysis,should,yes,yes,niq,/panel
 Panel trial and repeat,analysis,could,yes,no,niq,NIQ Portfolio Trial and Repeat model; not in Growth Lens
 Key item ranking,analysis,could,yes,partial,niq,Product breakdowns exist; no dedicated ranking view
-Assortment optimization,analysis,should,yes,partial,both,/opportunities ranks listing gaps; no delisting or SKU rationalization
+Assortment optimization,analysis,should,yes,yes,both,"/assortment: every item at a retailer ranked by sales per point of distribution; our bottom-quarter items marked defend or watch with the cost of a cut after what our other items keep; weak competitor items with what we'd gain. /opportunities ranks listing gaps. Uses brand-level switching, not item-level"
 Distribution gaps and voids,analysis,should,yes,yes,crisp,/opportunities SKU by retailer gaps; %ACV in metrics.py
 Store-level drill-down,analysis,should,yes,yes,crisp,"Stores page: every store's sales, size index against its peers, items and listing gaps, out-of-stocks, and a reason list per store. Retailers that send store POS only"
 Out-of-stock detection and root cause,analysis,should,yes,partial,crisp,Availability page: possible out-of-stocks from store POS with lost sales; repeat problems; an alert rule. No inventory feeds so no root cause; ValuMax and Cedar Market send no store POS

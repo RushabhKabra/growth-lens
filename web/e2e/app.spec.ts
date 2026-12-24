@@ -27,6 +27,7 @@ const PAGES: [string, string, RegExp][] = [
   ["/products", "product-tags", /^Products and tags$/],
   ["/availability", "availability", /^Availability$/],
   ["/stores", "stores", /^Stores$/],
+  ["/assortment", "assortment", /^Assortment review$/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -150,6 +151,16 @@ test("home shows premium growth and the listing tile", async ({ page }) => {
 test("talking points read as sentences", async ({ page }) => {
   await page.goto("/talking-points");
   await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
+});
+
+test("assortment review names what to defend and what to offer", async ({ page }) => {
+  await page.goto("/assortment");
+  await page.getByLabel("Retailer").selectOption("ValuMax");
+  await expect(page.getByTestId("asst-risk")).toContainText("5 of 10");
+  await expect(page.getByTestId("asst-lines")).toContainText("offer Maple Hearth English Muffins");
+  await expect(page.getByTestId("asst-ours")).toContainText("Defend");
+  await page.getByLabel("Retailer").selectOption("Cedar Market");
+  await expect(page.getByTestId("asst-risk")).toContainText("1 of 10");
 });
 
 test("stores rank by size and a store explains itself", async ({ page }) => {

@@ -19,6 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from growthlens import (
+    assortment,
     alerts,
     analytics,
     attributes,
@@ -496,6 +497,15 @@ def run_pipeline(request: Request):
 @app.get("/api/panel")
 def panel():
     return analytics.panel()
+
+
+@app.get("/api/assortment")
+def assortment_review(banner: str = "ValuMax"):
+    """Our items a retailer may cut, what each cut costs us, and weak competitor items to argue against."""
+    try:
+        return assortment.review(banner)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/opportunities")
