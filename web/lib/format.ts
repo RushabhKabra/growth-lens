@@ -23,8 +23,8 @@ export const tone = (x?: number | null) => (x === null || x === undefined ? "" :
 // Chart colours mirror the CSS tokens in app/globals.css (SVG attributes need literal values).
 // Ours and private label carry meaning; everyone else stays quiet.
 export const C = {
-  ours: "#b4532a", ours2: "#d98b4f", pl: "#2f6f8f", comp1: "#8f9a9f", comp2: "#b9c1c5",
-  ink: "#1f2a30", muted: "#6b767c", line: "#e3ded6", pos: "#2c7a4b", neg: "#b23a2e",
+  ours: "#2f5d8a", ours2: "#6e93b8", pl: "#c2702e", comp1: "#8e99a1", comp2: "#b9c1c5",
+  ink: "#15181c", muted: "#5d656b", line: "#e6e4de", pos: "#2e6b45", neg: "#b3261e",
 };
 const BRAND_COLOUR: Record<string, string> = {
   "Maple Hearth": C.ours, Hearthstone: C.ours2, "Pantry Select": C.pl, Sunfield: C.comp1, "Prairie Oven": C.comp2,

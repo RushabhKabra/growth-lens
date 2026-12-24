@@ -33,12 +33,19 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | | Self-tuning: baseline window, trend, season detail, weather threshold and dip length chosen on held-out weeks | `make tune`, `config/tuned.json` |
 | | Planning calendar of holiday weeks for any year to 2035 by region, what each holiday and each °C is worth per segment, and weather against normal with a live forecast | `/calendar`, `make weather` |
 | | Talking points per retailer in plain sentences, also sent as a sales edition PDF with the Monday report | `/talking-points` |
+| | KPI alerts: rules on our sales, share, price index and promotion results by retailer and segment, against the same weeks a year ago; new, ongoing, acknowledged and cleared across weeks; on the landing page and in the Monday report. Thresholds in `config/alert_rules.json` | `/alerts`, `python -m growthlens.alerts` |
+| | Sales forecast: the next 13 weeks for our brands or the category, in total or by retailer, region or segment, from trend, season, holiday weeks and last year's promotion weeks. Ranges come from a backtest from 13 past starting points (about 80% of past weeks fell inside), scored against "same week last year". Also on Home | `/forecast`, `python -m growthlens.forecast` |
+| | Assortment review: every item at a retailer ranked by sales per point of distribution, the way buyers cut the shelf. Our items at risk get a call (defend or watch), the yearly cost of a cut after what our other items keep, the one to offer if the buyer asks, and the weak competitor items worth arguing against | `/assortment` |
+| | Stores: every store of the retailers that send store POS, with our sales, like-for-like change, a size index (does it sell what its size predicts?), its rank among peers, the items it carries and is missing (with what each would be worth there), and its out-of-stocks. Each store gets a short list of reasons | `/stores` |
+| | Availability: possible out-of-stocks from store POS (an item that stopped selling in a store that kept selling everything else, judged against the retailer's other stores that week), with the sales each one cost, what is out now, repeat problems, and an alert rule. Store gaps in the feed stay on Data health | `/availability` |
+| | Product tags: your own labels on products (better-for-you, breakfast, new this year), set on one page and kept outside the model so a rebuild never wipes them. Every tag filters Sales, Market share, Forecast, Availability, Assortment review and Trade spend; Sales also breaks down by tag, and the Assistant and the MCP tools know tag names ("breakfast sales by retailer") | `/products` |
+| | Buyer deck: 9 slides for one retailer's buyer (where we stand, category share, the next 13 weeks, segments, what our promotions earned the retailer, listing gaps, why our slower items earn their space, and up to three asks), with editable charts and speaker notes. Opens in Keynote and PowerPoint. Buyer-safe numbers only: our margins, promotion ROI and funding never go in the file | `/talking-points`, `python -m growthlens.deck` |
 | | Monday routine: an inbox folder, feed freshness per source, and an issue register that remembers new, recurring, acknowledged and resolved issues | `/quality`, `make weekly` |
 | | Per-person sign-in for a shared deploy: accounts with viewer, analyst and admin roles, checked on every API call, with the audit log under each person's name (off for local use) | `/login`, `python -m growthlens.auth` |
 
 ## The 5-minute demo
 
-The landing page, **This week's story**, is a six-step path; the full script and ten stakeholder questions are in [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md). `docs/demo/demo-path.webm` is a silent 1-minute run-through to fall back on.
+The app opens on **Home**: headline numbers, the sales trend, firing alerts, retailers, share movers, promotions, growth gaps and data health, with every module in a grouped sidebar (Monitor, Performance, Promotions, Growth, Share). The demo script and ten stakeholder questions are in [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md); it predates the redesign, so its page names are the old question-style titles. `docs/demo/demo-path.webm` is a silent 1-minute run-through to fall back on.
 
 1. Why don't the numbers agree? (reconciliation and the methods note)
 2. Who is taking our share?
@@ -61,6 +68,7 @@ These are the planted patterns, recovered by the tool (week ending 2026-12-12, l
 - The top distribution gap is English Muffins at ValuMax (26% ACV vs a 93% target), worth about $44K a year in retail sales, or about $10K of year-1 net margin to us after the retailer's margin and a $2,000 listing fee. The top 25 gaps add up to about $50K of year-1 net margin; 20 of them are positive.
 - Holidays and weather: buns sell about 19–29% more on summer long weekends and 2.6% more per °C above normal (real Open-Meteo weather since 0.12); loaves dip about 11% at Christmas and New Year. The promo baseline expects those weeks, which cut the error on summer bun lifts from about 45 points to 13.
 - Every planted data problem was caught: 2 missing syndicated weeks, 1 missing POS week, a duplicated POS week, 11-digit UPCs, an unknown SKU code, cases keyed as units, a fat-finger quantity, 5 weeks of POS missing 6 stores, and a POS feed that has never sent three of its stores (11% low in every week, so only a check against the other feeds can see it).
+- Out-of-stocks: all 38 planted store-item weeks (16 outages, including one still out and one store that ran out three times) were found with no false alarms, and none of the feed gaps were mistaken for empty shelves.
 
 The full story is in [docs/CASE_STUDY.md](docs/CASE_STUDY.md).
 
@@ -92,6 +100,22 @@ make powerbi  # star schema + measures.dax into exports/powerbi/
 ```
 
 To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header, which the web server adds) and turn on per-person sign-in: `GL_AUTH=accounts` with a `GL_SESSION_SECRET` of 32+ characters, then `python -m growthlens.auth add NAME --role viewer|analyst|admin` for each person. Viewers read and ask questions; analysts also load files, run the pipeline and build reports; admins also read the audit log, which records each action under the person's name. Passwords are stored as salted scrypt hashes in `data/users.json` (never committed); five wrong passwords lock a name for 15 minutes. People can also sign in through Microsoft Entra ID or Google (single sign-on, docs/SSO_SETUP.md). The older `GL_BASIC_AUTH=user:password` (one shared login) still works. All of these are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
+
+### Ask Claude about the numbers (MCP)
+
+`growthlens/mcp_server.py` is an MCP server, so Claude can read the same numbers the app shows: 14 tools covering overview, sales, market share, the forecast, alerts, distribution gaps, the assortment review, availability, stores, plain-English questions, and read-only SQL. It is read-only. Free-form SQL goes through the Assistant's guard and runs on a sandboxed, read-only copy with file access off, at most 200 rows. Every call is written to the audit log as `mcp_<tool>`.
+
+- **Claude Code:** `.mcp.json` in this folder starts it. Run `claude` here and approve `growth-lens` when asked (once).
+- **Claude Desktop:** add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, with your own path, then restart Claude:
+
+```json
+{ "mcpServers": { "growth-lens": {
+    "command": "/path/to/growth-lens/.venv/bin/python",
+    "args": ["-m", "growthlens.mcp_server"],
+    "env": { "PYTHONPATH": "/path/to/growth-lens" } } } }
+```
+
+Run `make dev` (or the pipeline) once first so the model exists. Then try: "Which of our items might ValuMax cut, and what would it cost us?"
 
 To schedule the report, see `ops/crontab.example` or `ops/com.growthlens.weeklyreport.plist` (launchd).
 

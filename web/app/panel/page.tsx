@@ -32,7 +32,7 @@ export default function PanelPage() {
   const sw = (data?.switching ?? []).filter((s) => s.from_brand === from);
   return (
     <>
-      <PageHead title="Who buys, and who switched?" lede="Numerator-style household panel, Total Canada: who buys, how much, how often, and where lost buyers went.">
+      <PageHead title="Shoppers and switching" lede="Numerator-style household panel, Total Canada: who buys, how much, how often, and where lost buyers went.">
         <Select label="Measure" value={metric} options={Object.keys(METRICS)} onChange={setMetric} />
       </PageHead>
       <Status loading={loading} error={error} />

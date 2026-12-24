@@ -19,10 +19,16 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from growthlens import (
+    assortment,
+    alerts,
     analytics,
+    attributes,
     audit,
+    availability,
     auth,
     config,
+    deck,
+    forecast,
     mapping,
     nlq,
     pipeline,
@@ -30,6 +36,7 @@ from growthlens import (
     powerbi,
     report,
     sso,
+    stores,
 )
 
 
@@ -69,7 +76,8 @@ async def require_api_key(request: Request, call_next):
 # With GL_AUTH=accounts: which role each route needs. Every other /api route needs "viewer".
 OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
               "/api/auth/sso/start", "/api/auth/sso/callback"}
-ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/pipeline/run": "analyst", "/api/report": "analyst",
+ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api/pipeline/run": "analyst", "/api/report": "analyst", "/api/deck": "analyst",
+               "/api/attributes/create": "analyst", "/api/attributes/assign": "analyst", "/api/attributes/delete": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/commit": "analyst",
                "/api/audit": "admin"}
 
@@ -198,15 +206,75 @@ def overview():
 
 
 @app.get("/api/sales")
-def sales(dim: str = "brand", scope: str = "ours", brand: str = "All"):
-    if dim not in ("brand", "banner", "region", "segment", "product"):
-        raise HTTPException(400, "dim must be brand, banner, region, segment or product")
-    return analytics.sales(dim, scope, brand)
+def sales(dim: str = "brand", scope: str = "ours", brand: str = "All", attr: str = "All"):
+    if dim not in ("brand", "banner", "region", "segment", "product", "attribute"):
+        raise HTTPException(400, "dim must be brand, banner, region, segment, product or attribute")
+    try:
+        return analytics.sales(dim, scope, brand, attr)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/share")
-def share(segment: str = "All", region: str = "All"):
-    return analytics.share(segment, region)
+def share(segment: str = "All", region: str = "All", attr: str = "All"):
+    try:
+        return analytics.share(segment, region, attr)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+# ------------------------------------------------------------------ product attributes (tags)
+class TagCreate(BaseModel):
+    name: str
+    description: str = ""
+
+
+class TagAssign(BaseModel):
+    name: str
+    upcs: list[str]
+    on: bool = True
+
+
+class TagDelete(BaseModel):
+    name: str
+
+
+@app.get("/api/attributes")
+def product_attributes():
+    """The team's own product tags and which products carry each."""
+    return attributes.overview()
+
+
+@app.post("/api/attributes/create")
+def product_attribute_create(body: TagCreate, request: Request):
+    try:
+        a = attributes.create(body.name, body.description, actor(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    audit.log("tag_created", actor(request), tag=a["name"])
+    return attributes.overview()
+
+
+@app.post("/api/attributes/assign")
+def product_attribute_assign(body: TagAssign, request: Request):
+    if len(body.upcs) > 500:
+        raise HTTPException(400, "Too many products in one change")
+    try:
+        a = attributes.assign(body.name, body.upcs, body.on, actor(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    audit.log("tag_added" if body.on else "tag_removed", actor(request), tag=a["name"], upcs=body.upcs[:50])
+    return attributes.overview()
+
+
+@app.post("/api/attributes/delete")
+def product_attribute_delete(body: TagDelete, request: Request):
+    try:
+        attributes.delete(body.name, actor(request))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    audit.log("tag_deleted", actor(request), tag=body.name)
+    return attributes.overview()
 
 
 @app.get("/api/pricing")
@@ -234,13 +302,13 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", mar
 
 @app.get("/api/trade-spend")
 def trade_spend(funded_pct: float | None = None, gross_margin_pct: float | None = None,
-                retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None):
-    """Portfolio trade-spend P&L (latest 52 weeks) under default or what-if assumptions."""
+                retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None, attr: str = "All"):
+    """Portfolio trade-spend P&L (latest 52 weeks) under default or what-if assumptions, optionally for one product tag."""
     try:
-        out = analytics.promo_portfolio(52, _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee))
+        out = analytics.promo_portfolio(52, _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee), attr)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return {k: out[k] for k in ("summary", "pnl", "assumptions", "defaults")}
+    return {k: out[k] for k in ("summary", "pnl", "assumptions", "defaults", "attr")}
 
 
 @app.get("/api/plan")
@@ -285,6 +353,20 @@ def talking_points():
     return analytics.talking_points()
 
 
+PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+
+@app.get("/api/deck")
+def buyer_deck(banner: str, request: Request):
+    """A 9-slide buyer deck for one retailer (.pptx, opens in Keynote and PowerPoint).
+    Buyer-safe numbers only: no margins, promotion ROI or funding of ours."""
+    if banner not in deck.banners():
+        raise HTTPException(400, f"Unknown retailer; choose one of {', '.join(deck.banners())}")
+    path = deck.build(banner)
+    audit.log("buyer_deck_built", actor(request), banner=banner, file=path.name)
+    return FileResponse(path, media_type=PPTX, filename=path.name)
+
+
 @app.get("/api/premium")
 def premium():
     return analytics.premium()
@@ -310,6 +392,82 @@ def quality_ack(body: Ack, request: Request):
         return out
     except KeyError:
         raise HTTPException(404, "Unknown issue")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/alerts")
+def kpi_alerts():
+    """KPI alerts (growthlens/alerts.py): rules from config/alert_rules.json checked against the model."""
+    try:
+        return alerts.evaluate()
+    except ValueError as e:  # a bad rule in config/alert_rules.json
+        raise HTTPException(500, f"Alert rules: {e}")
+
+
+@app.get("/api/scorecard")
+def scorecard(by: str = "banner", weeks: int = 4):
+    """Our sales, category sales, share change and price index for each retailer (or segment, region, total)
+    over the latest `weeks` against the same weeks a year ago. Same numbers the alert rules check."""
+    if by not in ("banner", "segment", "region", "total"):
+        raise HTTPException(400, "by must be banner, segment, region or total")
+    if not 1 <= weeks <= 52:
+        raise HTTPException(400, "weeks must be between 1 and 52")
+    df = alerts.sales_metrics(by, weeks)
+    return {"by": by, "weeks": weeks, "rows": json.loads(df.to_json(orient="records", date_format="iso"))}
+
+
+@app.get("/api/availability")
+def out_of_stocks(banner: str = "All", attr: str = "All"):
+    """Possible out-of-stocks from store POS: out now, lost sales, repeat problems, every outage."""
+    try:
+        return availability.view(banner, attr)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/stores")
+def store_scorecard(banner: str = "All", region: str = "All"):
+    """Every store of the retailers that send store POS: sales, size index, items, out-of-stocks."""
+    try:
+        return stores.scorecard(banner, region)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/stores/{store}")
+def store_detail(store: str):
+    """One store: why it does as it does, weekly trend, items and listing gaps, out-of-stocks."""
+    try:
+        return stores.detail(store)
+    except ValueError as e:
+        raise HTTPException(404 if e.args and str(e.args[0]).startswith("Unknown store") else 400, str(e))
+
+
+@app.get("/api/forecast")
+def sales_forecast(scope: str = "ours", by: str = "total", attr: str = "All"):
+    """13-week sales forecast with ranges and a backtest, for our brands or the category,
+    in total or by retailer, region or segment, optionally for one product tag."""
+    try:
+        return forecast.forecast(scope, by, attr=attr)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class AlertAck(BaseModel):
+    alert_key: str
+    owner: str
+    note: str = ""
+
+
+@app.post("/api/alerts/ack")
+def kpi_alert_ack(body: AlertAck, request: Request):
+    try:
+        out = alerts.acknowledge(body.alert_key, body.owner, body.note)
+        audit.log("alert_acknowledged", actor(request), alert_key=body.alert_key, owner=out["owner"])
+        return out
+    except KeyError:
+        raise HTTPException(404, "Unknown alert")
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -341,6 +499,15 @@ def panel():
     return analytics.panel()
 
 
+@app.get("/api/assortment")
+def assortment_review(banner: str = "ValuMax", attr: str = "All"):
+    """Our items a retailer may cut, what each cut costs us, and weak competitor items to argue against."""
+    try:
+        return assortment.review(banner, attr)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/opportunities")
 def opportunities(limit: int = 25):
     return analytics.opportunities(limit)
@@ -349,14 +516,15 @@ def opportunities(limit: int = 25):
 class Ask(BaseModel):
     question: str
     sql: str | None = None
+    context: dict | None = None  # the previous answer's "context", for follow-up questions
 
 
 @app.post("/api/ask")
 def ask(body: Ask, request: Request):
     try:
-        out = nlq.ask(body.question, body.sql)
+        out = nlq.ask(body.question, body.sql, body.context)
         audit.log("question", actor(request), question=body.question[:200], edited_sql=bool(body.sql),
-                  rows=out["row_count"])
+                  follow_up=out["follow_up"], rows=out["row_count"])
         return out
     except nlq.UnsafeSQL as e:
         raise HTTPException(400, f"Blocked: {e}")

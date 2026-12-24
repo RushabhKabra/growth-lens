@@ -16,7 +16,7 @@ export default function ExportsPage() {
   };
   return (
     <>
-      <PageHead title="Export to Power BI" lede="A star schema (3 dimensions, 4 facts) as Parquet and CSV, plus a DAX measures file, so the same model can live in Power BI.">
+      <PageHead title="Power BI and exports" lede="A star schema (3 dimensions, 4 facts) as Parquet and CSV, plus a DAX measures file, so the same model can live in Power BI.">
         <button onClick={run} disabled={busy} data-testid="pbi-run">{busy ? "Exporting…" : "Export star schema"}</button>
       </PageHead>
       {err && <p className="error" role="alert">{err}</p>}

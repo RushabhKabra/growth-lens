@@ -12,10 +12,11 @@ type Sw = { from_brand: string; to_brand: string; share_pct: number; comparison:
 type Data = { trend: Trend[]; change: Change[]; our_change_pts: number; switching: Sw[]; gainers: { brand: string; gain_pts: number }[]; lfl_excluded_market_weeks: number; method: string };
 
 export default function SharePage() {
-  const f = useApi<{ segments: string[]; regions: string[] }>("/api/filters");
+  const f = useApi<{ segments: string[]; regions: string[]; attributes: string[] }>("/api/filters");
+  const [attr, setAttr] = useState("All");
   const [segment, setSegment] = useState("All");
   const [region, setRegion] = useState("All");
-  const { data, loading, error } = useApi<Data>(`/api/share?${qs({ segment, region })}`);
+  const { data, loading, error } = useApi<Data>(`/api/share?${qs({ segment, region, attr })}`);
   const brands = useMemo(() => [...new Set((data?.trend ?? []).map((t) => t.brand))], [data]);
   const wide = useMemo(() => {
     const m = new Map<number, Record<string, number | string>>();
@@ -28,9 +29,10 @@ export default function SharePage() {
   }, [data]);
   return (
     <>
-      <PageHead title="Who is taking our share?" lede="Dollar share by brand, gainers and losers, and where our lost volume went. Latest 52 weeks vs prior 52, like-for-like.">
+      <PageHead title="Market share" lede="Dollar share by brand, gainers and losers, and where our lost volume went. Latest 52 weeks vs prior 52, like-for-like.">
         <Select label="Segment" value={segment} options={["All", ...(f.data?.segments ?? [])]} onChange={setSegment} />
         <Select label="Region" value={region} options={["All", ...(f.data?.regions ?? [])]} onChange={setRegion} />
+        <Select label="Product tag" value={attr} options={["All", ...(f.data?.attributes ?? [])]} onChange={setAttr} />
       </PageHead>
       <Status loading={loading} error={error} />
       <div className="grid g3">

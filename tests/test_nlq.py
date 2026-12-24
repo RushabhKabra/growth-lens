@@ -50,3 +50,55 @@ def test_sandbox_blocks_files_even_if_the_guard_misses():
 def test_ask_endpoint_refuses_quoted_path():
     with pytest.raises(nlq.UnsafeSQL):
         nlq.ask("x", "SELECT * FROM 'data/raw/syndicated_market.csv'")
+
+
+def _chain(*questions):
+    ctx, out = None, []
+    for q in questions:
+        r = nlq.ask(q, context=ctx)
+        ctx = r["context"]
+        out.append(r)
+    return out
+
+
+def test_follow_up_changes_only_what_it_mentions():
+    first, region, units, retailer = _chain("share by brand in Quebec last 13 weeks", "now just Ontario",
+                                            "what about units", "by retailer")
+    assert not first["follow_up"] and region["follow_up"]
+    assert "region IN ('Ontario')" in region["sql"] and "Quebec" not in region["sql"]
+    assert "dollar_share_pct" in region["sql"] and "INTERVAL 91 DAY" in region["sql"]   # kept from the first question
+    assert "sum(units) AS units" in units["sql"] and "region IN ('Ontario')" in units["sql"]
+    assert retailer["sql"].startswith("SELECT banner") and retailer["understood"] == "units by retailer · Ontario · last 13 weeks"
+
+
+def test_follow_up_scope_add_and_clear():
+    _, ours, both, every = _chain("units by retailer in Ontario", "only our brands", "also Quebec", "all regions")
+    assert "is_ours" in ours["sql"]
+    assert "region IN ('Ontario', 'Quebec')" in both["sql"]
+    assert "region IN" not in every["sql"] and "is_ours" in every["sql"]
+
+
+def test_a_full_new_question_starts_over():
+    _, fresh = _chain("share by brand in Quebec last 13 weeks", "top 5 products by sales for our brands")
+    assert not fresh["follow_up"] and "Quebec" not in fresh["sql"] and fresh["row_count"] == 5
+
+
+def test_fresh_questions_unchanged_by_follow_up_support():
+    sql, how = nlq.rule_based("share by brand in Quebec last 13 weeks")
+    assert how == "Rule-based translation: dollar_share_pct by brand, last 13 weeks"
+    assert sql == ("SELECT brand, 100 * sum(dollars) / sum(sum(dollars)) OVER () AS dollar_share_pct\nFROM v_sales\n"
+                   "WHERE region IN ('Quebec') AND week_ending > (SELECT max(week_ending) FROM v_sales) - INTERVAL 91 DAY\n"
+                   "GROUP BY brand\nORDER BY dollar_share_pct DESC")
+
+
+def test_context_from_the_browser_is_cleaned():
+    vocab = {"brand": ["Sunfield"], "segment": [], "banner": [], "region": ["Quebec"]}
+    bad = {"metric": "1; DROP TABLE v_sales", "dim": "brand; --", "filters": {"region": ["Quebec", "x' OR 1=1 --"], "evil": ["a"]},
+           "ours": "yes", "time": {"kind": "weeks", "n": "13 DAY; --"}, "top": 10_000}
+    assert nlq.clean(bad, vocab) == {"filters": {"region": ["Quebec"]}}
+    assert nlq.clean("not a dict", vocab) == {}
+
+
+def test_follow_up_without_a_previous_question_explains():
+    with pytest.raises(ValueError):
+        nlq.ask("now just Quebec")

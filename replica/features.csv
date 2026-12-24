@@ -1,0 +1,45 @@
+feature,area,priority,original,clone,reference,notes
+Harmonize many retailer and vendor sources into one model,data,must,yes,yes,both,Growth Lens /hub maps four source layouts to one model and saves the mapping
+Transparent metric definitions,data,must,yes,yes,crisp,METRICS.md and the methods note written on every run
+Custom attributes and hierarchies added by the user,data,should,yes,yes,both,NIQ Configuration Manager; Crisp Custom Attribution. Growth Lens: user-defined product tags (Products and tags page) that filter Sales, Market share, Forecast, Availability, Assortment review and Trade spend, break Sales down by tag, and are understood by the Assistant and the MCP tools
+Automated refresh from retailer portals,data,should,yes,partial,crisp,Growth Lens has an inbox folder and feed freshness; no direct portal connectors
+Historical backfill,data,could,yes,partial,crisp,Any history can be uploaded as files; no automatic backfill
+Retailer calendar restatements,data,could,yes,no,crisp,Not found in the code
+Sales performance and drivers of change,analysis,must,yes,yes,both,/sales contribution to change
+Market share and who took it,analysis,must,yes,yes,niq,/share
+Category benchmarking,analysis,should,yes,yes,crisp,Our growth against category growth on /share and /sales
+Price positioning and elasticity,analysis,must,yes,yes,both,/pricing price index and elasticity with a 95% interval
+Promotion lift against baseline and ROI,analysis,must,yes,yes,both,/promotions and /trade-spend
+Promotion what-if scenarios,analysis,should,yes,yes,crisp,Assumptions what-if panel and /planner
+Consumer panel penetration and switching,analysis,should,yes,yes,niq,/panel
+Panel trial and repeat,analysis,could,yes,no,niq,NIQ Portfolio Trial and Repeat model; not in Growth Lens
+Key item ranking,analysis,could,yes,partial,niq,Product breakdowns exist; no dedicated ranking view
+Assortment optimization,analysis,should,yes,yes,both,"/assortment: every item at a retailer ranked by sales per point of distribution; our bottom-quarter items marked defend or watch with the cost of a cut after what our other items keep; weak competitor items with what we'd gain. /opportunities ranks listing gaps. Uses brand-level switching, not item-level"
+Distribution gaps and voids,analysis,should,yes,yes,crisp,/opportunities SKU by retailer gaps; %ACV in metrics.py
+Store-level drill-down,analysis,should,yes,yes,crisp,"Stores page: every store's sales, size index against its peers, items and listing gaps, out-of-stocks, and a reason list per store. Retailers that send store POS only"
+Out-of-stock detection and root cause,analysis,should,yes,partial,crisp,Availability page: possible out-of-stocks from store POS with lost sales; repeat problems; an alert rule. No inventory feeds so no root cause; ValuMax and Cedar Market send no store POS
+Inventory monitoring,analysis,could,yes,no,crisp,No inventory data in the model
+Sales forecasting,analysis,should,yes,yes,both,"/forecast: 13 weeks by retailer, region or segment with ranges set from a backtest; beats same-week-last-year. No weather or store-level forecast"
+Event impact from weather and holidays,analysis,should,yes,yes,crisp,/calendar and make weather
+KPI alerts on business metrics,monitoring,must,yes,yes,both,/alerts and the Monday report: rules in config/alert_rules.json on sales share price index and promo net by retailer and segment
+Pre-built report templates and dashboards,reporting,must,yes,yes,both,Every page plus Evidence and Power BI
+Guided analysis flow,reporting,should,yes,yes,niq,This week's story six-step path
+Weekly business health summary,reporting,should,yes,yes,crisp,Monday report and This week's story
+Scheduled reports,reporting,must,yes,yes,crisp,/reports schedule and make weekly
+Presentation-ready buyer decks and scorecards,reporting,should,yes,yes,crisp,9-slide buyer deck per retailer (.pptx; opens in Keynote and PowerPoint) with native charts and speaker notes; buyer-safe numbers only
+Natural-language questions,ai,must,yes,yes,both,/ask turns a question into read-only SQL
+Answers show their source and logic,ai,should,yes,yes,both,/ask shows editable SQL
+Follow-up questions in a conversation,ai,should,yes,yes,both,"/ask keeps the last answer's parts; 'now just Quebec', 'what about units', 'by retailer' change only what they mention. No 'why?' driver answers yet"
+Saved and shared prompt library,ai,could,yes,no,crisp,
+Agents that watch a goal and act on schedule,ai,could,yes,no,crisp,Crisp Missions
+Extracts to BI tools and data lakes,integration,must,yes,yes,both,Power BI star schema and Evidence pages
+Excel add-in,integration,should,yes,partial,both,Excel export exists; no add-in
+Slack or Teams delivery,integration,could,yes,no,crisp,
+Connector for Claude and other AI tools (MCP),integration,could,yes,yes,both,"growthlens/mcp_server.py: 14 read-only tools (sales, share, forecast, alerts, gaps, assortment, availability, stores, plain-English questions, guarded SQL); .mcp.json for Claude Code; audited. Crisp Halo MCP; NIQ Optiq Bridge"
+Mobile access,platform,could,yes,partial,niq,Some responsive CSS; not checked on a phone
+Roles and audit trail,platform,should,yes,yes,both,viewer analyst admin roles and audit log
+NIQ measured market data itself,data,must,yes,skip,niq,licensed data NIQ owns; Growth Lens reads extracts of it
+Replenishment and automated ordering,operations,could,yes,skip,crisp,supply chain operations; outside a growth analyst's job
+Planogram and shelf space automation,operations,could,yes,skip,crisp,category management operations; outside scope
+EDI order management and broker commissions,operations,could,yes,skip,crisp,outside scope
+White-label supplier portal for retailers,operations,could,yes,skip,crisp,retailer-side product

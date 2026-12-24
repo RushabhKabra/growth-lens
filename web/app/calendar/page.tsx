@@ -28,7 +28,7 @@ export default function CalendarPage() {
   const latest = wx.data?.recent.filter((r) => r.week_ending.startsWith(wx.data!.latest_week));
   return (
     <>
-      <PageHead title="When do holidays and weather move sales?"
+      <PageHead title="Holidays and weather"
                 lede="A planning calendar for any year to 2035, what our own sales say each holiday and each degree of weather is worth, and this week's weather against normal." />
       <div className="toolbar">
         <Select label="Region" value={region} options={cal.data?.regions ?? [region]} onChange={setRegion} />

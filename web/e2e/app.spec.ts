@@ -5,23 +5,29 @@ const SHOTS = path.join(__dirname, "..", "..", "docs", "screenshots");
 const shot = (page: Page, name: string) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
 
 const PAGES: [string, string, RegExp][] = [
-  ["/", "overview", /This week's story/],
-  ["/hub", "data-hub", /Load and map files/],
-  ["/quality", "quality", /Why don't the numbers agree/],
-  ["/sales", "sales", /How are we selling/],
-  ["/share", "share", /Who is taking our share/],
-  ["/pricing", "pricing", /Did the price increase hurt/],
-  ["/promotions", "promotions", /Which promotions pay back/],
-  ["/panel", "panel", /Who buys, and who switched/],
-  ["/opportunities", "opportunities", /Where can we grow/],
-  ["/reports", "weekly-report", /Monday report/],
-  ["/ask", "ask", /Ask a question, see the SQL/],
-  ["/exports", "powerbi-export", /Export to Power BI/],
-  ["/trade-spend", "trade-spend", /What is trade spend buying/],
-  ["/premium", "premium", /Where do we grow/],
-  ["/talking-points", "talking-points", /What do I say to each retailer/],
-  ["/calendar", "calendar", /When do holidays and weather move sales/],
-  ["/planner", "planner", /What should we promote next year/],
+  ["/", "overview", /^Home$/],
+  ["/hub", "data-hub", /^Sources and mapping$/],
+  ["/quality", "quality", /^Data health$/],
+  ["/sales", "sales", /^Sales$/],
+  ["/share", "share", /^Market share$/],
+  ["/pricing", "pricing", /^Pricing$/],
+  ["/promotions", "promotions", /^Promotion performance$/],
+  ["/panel", "panel", /^Shoppers and switching$/],
+  ["/opportunities", "opportunities", /^Distribution gaps$/],
+  ["/reports", "weekly-report", /^Weekly report$/],
+  ["/ask", "ask", /^Assistant$/],
+  ["/exports", "powerbi-export", /^Power BI and exports$/],
+  ["/trade-spend", "trade-spend", /^Trade spend$/],
+  ["/premium", "premium", /^Premium$/],
+  ["/talking-points", "talking-points", /^Retailer talking points$/],
+  ["/calendar", "calendar", /^Holidays and weather$/],
+  ["/planner", "planner", /^Promotion planner$/],
+  ["/alerts", "kpi-alerts", /^Alerts$/],
+  ["/forecast", "forecast", /^Forecast$/],
+  ["/products", "product-tags", /^Products and tags$/],
+  ["/availability", "availability", /^Availability$/],
+  ["/stores", "stores", /^Stores$/],
+  ["/assortment", "assortment", /^Assortment review$/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -38,12 +44,14 @@ for (const [url, name, heading] of PAGES) {
   });
 }
 
-test("overview tells one story and names what not to quote", async ({ page }) => {
+test("home shows the headline numbers, retailers and what not to quote", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("kpi-sales")).toContainText("$");
-  await expect(page.getByText(/pts: the share is moving here/)).toBeVisible();
-  await expect(page.getByTestId("demo-path")).toContainText("Across all our items and markets in the latest 52 weeks");
+  await expect(page.getByTestId("kpi-pl")).toContainText("taking share");
+  await expect(page.getByTestId("retailer-table").locator("tbody tr")).toHaveCount(4);
+  await expect(page.getByTestId("promo-card")).toContainText("needed");
   await expect(page.getByTestId("do-not-quote")).toContainText("Lakeshore Foods - Quebec POS");
+  await expect(page.getByTestId("topbar-week")).toContainText("Data to week ending");
 });
 
 test("promotions page labels its scope", async ({ page }) => {
@@ -75,6 +83,36 @@ test("ask in plain English shows SQL and a result", async ({ page }) => {
   await shot(page, "ask-answered");
 });
 
+test("ask a follow-up that changes only what it mentions", async ({ page }) => {
+  await page.goto("/ask");
+  await page.getByTestId("ask-input").fill("share by brand in Quebec last 13 weeks");
+  await page.getByTestId("ask-submit").click();
+  await expect(page.getByTestId("ask-understood")).toContainText("dollar share by brand · Quebec · last 13 weeks");
+  await page.getByTestId("ask-input").fill("now just Ontario");
+  await page.getByTestId("ask-submit").click();
+  await expect(page.getByTestId("ask-understood")).toContainText("dollar share by brand · Ontario · last 13 weeks");
+  await page.getByTestId("ask-followups").getByRole("button", { name: "by retailer" }).click();
+  await expect(page.getByTestId("ask-sql")).toHaveValue(/SELECT banner/);
+  await expect(page.getByTestId("ask-thread").locator("li")).toHaveCount(3);
+  await shot(page, "ask-follow-up");
+  await page.getByTestId("ask-new").click();
+  await expect(page.getByTestId("ask-thread")).toHaveCount(0);
+});
+
+test("forecast shows 13 weeks with ranges, a backtest and a breakdown", async ({ page }) => {
+  await page.goto("/forecast");
+  await expect(page.getByTestId("fc-total")).toContainText(/likely \$[\d.]+M to \$[\d.]+M/);
+  await expect(page.getByTestId("fc-weeks").locator("tbody tr")).toHaveCount(13);
+  await expect(page.getByTestId("fc-weeks")).toContainText("Christmas");
+  await expect(page.getByTestId("fc-trust")).toContainText("same week last year");
+  await page.getByLabel("Break down by").selectOption("Retailer");
+  await expect(page.getByTestId("fc-series").locator("tbody tr")).toHaveCount(4);
+  await page.getByTestId("fc-series").getByText("ValuMax").click();
+  await expect(page.getByRole("heading", { name: /ValuMax: weekly sales and forecast/ })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByTestId("home-forecast")).toContainText("Next 13 weeks");
+});
+
 test("weekly report builds PDF and Excel", async ({ page }) => {
   await page.goto("/reports");
   await page.getByTestId("report-run").click();
@@ -104,15 +142,92 @@ test("what-if funding changes the trade-spend answer", async ({ page }) => {
   await expect(net).toContainText("spend exceeded");
 });
 
-test("overview shows the growth step and listing tile", async ({ page }) => {
+test("home shows premium growth and the listing tile", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("demo-path")).toContainText("Premium is the bright spot");
+  await expect(page.getByTestId("premium-line")).toContainText("Premium is growing");
   await expect(page.getByTestId("kpi-listing")).toContainText("$");
 });
 
 test("talking points read as sentences", async ({ page }) => {
   await page.goto("/talking-points");
   await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
+});
+
+test("a product tag narrows the assortment review and the forecast", async ({ page }) => {
+  await page.goto("/assortment");
+  await page.getByLabel("Retailer").selectOption("ValuMax");
+  await expect(page.getByTestId("asst-risk")).toContainText("5 of 10");
+  await page.getByLabel("Product tag").selectOption("Breakfast");
+  await expect(page.getByTestId("asst-risk")).toContainText("1 of 2");
+  await expect(page.getByTestId("asst-ours")).toContainText("English Muffins");
+  await expect(page.getByTestId("asst-ours")).not.toContainText("Sourdough");
+  await page.goto("/trade-spend");
+  await page.getByLabel("Product tag").selectOption("Barbecue season");
+  await expect(page.getByTestId("ts-spend")).toContainText("142 events");
+});
+
+test("assortment review names what to defend and what to offer", async ({ page }) => {
+  await page.goto("/assortment");
+  await page.getByLabel("Retailer").selectOption("ValuMax");
+  await expect(page.getByTestId("asst-risk")).toContainText("5 of 10");
+  await expect(page.getByTestId("asst-lines")).toContainText("offer Maple Hearth English Muffins");
+  await expect(page.getByTestId("asst-ours")).toContainText("Defend");
+  await page.getByLabel("Retailer").selectOption("Cedar Market");
+  await expect(page.getByTestId("asst-risk")).toContainText("1 of 10");
+});
+
+test("stores rank by size and a store explains itself", async ({ page }) => {
+  await page.goto("/stores");
+  await page.getByLabel("Retailer").selectOption("Northway Grocers");
+  await page.getByLabel("Region").selectOption("West");
+  await expect(page.getByTestId("store-table").locator("tbody tr")).toHaveCount(24);
+  await page.getByRole("button", { name: "Open store NAB014" }).click();
+  await expect(page.getByTestId("store-why")).toContainText("not on shelf here");
+  await expect(page.getByTestId("store-items")).toContainText("listing gap");
+  await page.goto("/availability");
+  await page.getByTestId("oos-chronic").getByRole("link", { name: "NAB005" }).click();
+  await expect(page.getByTestId("store-why")).toContainText("out-of-stock");
+});
+
+test("availability shows what is out now and repeat problems", async ({ page }) => {
+  await page.goto("/availability");
+  await expect(page.getByTestId("oos-coverage")).toContainText("ValuMax");
+  await expect(page.getByTestId("oos-out-now")).toContainText("NON011");
+  await expect(page.getByTestId("oos-chronic")).toContainText("NAB005");
+  await expect(page.getByTestId("oos-events")).toContainText("still out");
+  await page.getByLabel("Retailer").selectOption("Lakeshore Foods");
+  await expect(page.getByText("Nothing is out in the latest week.")).toBeVisible();
+  await page.goto("/alerts");
+  await expect(page.getByText(/lost to empty or near-empty shelves/)).toBeVisible();
+});
+
+test("a new product tag filters Sales and Market share", async ({ page }) => {
+  const tag = "E2E tag";
+  await page.request.post("/api/attributes/delete", { data: { name: tag } });   // left over from a failed run
+  await page.goto("/products");
+  await page.getByLabel("Name").fill(tag);
+  await page.getByRole("button", { name: "Add tag" }).click();
+  await expect(page.getByTestId("tag-list")).toContainText(tag);
+  const box = page.getByLabel(`${tag}: Maple Hearth Plain Bagels 6 pk`);
+  await box.click();                       // ticks once the server has saved it
+  await expect(box).toBeChecked();
+  await expect(page.getByTestId("tag-list").getByRole("row", { name: new RegExp(tag) })).toContainText("1");
+  await page.goto("/sales");
+  await page.getByLabel("Break down by").selectOption("Segment");
+  await page.getByLabel("Product tag").selectOption(tag);
+  await expect(page.getByTestId("sales-table").locator("tbody tr")).toHaveCount(1);
+  await expect(page.getByTestId("sales-table")).toContainText("Bagels");
+  await page.goto("/products");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: `Delete tag ${tag}` }).click();
+  await expect(page.getByTestId("tag-list")).not.toContainText(tag);
+});
+
+test("each retailer card downloads a buyer deck", async ({ page }) => {
+  await page.goto("/talking-points");
+  await expect(page.getByTestId("deck-download")).toHaveCount(4);
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("deck-download").first().click()]);
+  expect(dl.suggestedFilename()).toMatch(/^buyer_deck_.+\.pptx$/);
 });
 
 

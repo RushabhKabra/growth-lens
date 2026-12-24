@@ -8,7 +8,7 @@ export default function TalkingPointsPage() {
   const { data, loading, error } = useApi<{ banners: Banner[]; note: string }>("/api/talking-points");
   return (
     <>
-      <PageHead title="What do I say to each retailer?"
+      <PageHead title="Retailer talking points"
                 lede="Plain sentences for a sales account manager, one card per retailer. No SQL, no statistics. Built from the same numbers as every other page." />
       <Status loading={loading} error={error} />
       <div className="grid g2" data-testid="talking-points">
@@ -16,6 +16,11 @@ export default function TalkingPointsPage() {
           <Card key={b.banner} title={b.banner}
                 note={b.do_not_quote.length ? <><strong>Don&apos;t quote:</strong> {b.do_not_quote.join("; ")}</> : "Nothing from this retailer is on the don't-quote list this week."}>
             <ul>{b.points.map((p) => <li key={p} style={{ marginBottom: 6 }}>{p}</li>)}</ul>
+            <p style={{ marginTop: 12 }}>
+              <a className="btn secondary" data-testid="deck-download" download
+                 href={`/api/deck?banner=${encodeURIComponent(b.banner)}`}>Download buyer deck (.pptx)</a>
+              <span className="small muted" style={{ marginLeft: 10 }}>9 slides, opens in Keynote. Buyer-safe numbers only.</span>
+            </p>
           </Card>
         ))}
       </div>

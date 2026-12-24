@@ -25,7 +25,7 @@ import re
 import duckdb
 import pandas as pd
 
-from . import config
+from . import attributes, config
 from .analytics import _records
 
 ALLOWED_TABLES = {"v_sales", "dim_product", "dim_market", "dim_week", "dim_store", "fact_market_sales",
@@ -86,7 +86,8 @@ def _vocab() -> dict:
         return {"brand": get("SELECT DISTINCT brand FROM dim_product"),
                 "segment": get("SELECT DISTINCT segment FROM dim_product"),
                 "banner": get("SELECT DISTINCT banner FROM dim_market"),
-                "region": get("SELECT DISTINCT region FROM dim_market")}
+                "region": get("SELECT DISTINCT region FROM dim_market"),
+                "tag": attributes.names()}
     finally:
         con.close()
 
@@ -105,54 +106,218 @@ DIMS = [(("brand", "brands"), "brand"), (("retailer", "banner", "banners", "reta
         (("week", "weekly", "trend"), "week_ending"), (("month", "period"), "period_4wk")]
 
 
-def rule_based(question: str) -> tuple[str, str]:
+LABEL_WORDS = {"dollar_share_pct": "dollar share", "avg_price": "average price", "avg_pct_acv": "%ACV",
+               "promo_weeks": "promo weeks", "units": "units", "dollars": "sales"}
+DIM_WORDS = {"brand": "brand", "banner": "retailer", "region": "region", "segment": "segment",
+             "description": "product", "week_ending": "week", "period_4wk": "4-week period"}
+FIELDS = ("brand", "segment", "banner", "region", "tag")     # tag = a product tag (Products and tags page)
+# Words that mark a reply as a follow-up to the last answer rather than a new question.
+FOLLOW_UP_CUE = re.compile(r"^\s*(now|and|what about|how about|just|only|instead|same|also|but|split|break|make it|then|plus|add)\b")
+CLEAR = {"brand": r"all brands|every brand|any brand", "segment": r"all segments|every segment|all products|any segment",
+         "banner": r"all retailers|all banners|every retailer|any retailer", "region": r"all regions|every region|all of canada|any region|nationally|national",
+         "tag": r"all tags|any tag|every tag|no tag|untagged"}
+
+
+def _metric(text: str):
+    return next((lbl for kws, _e, lbl in METRICS if any(k in text for k in kws)), None)
+
+
+def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> dict:
+    """The parts of a question: measure, breakdown, filters, brand scope, time window, top N.
+    Only parts the text mentions are returned, so a follow-up can change just those.
+    In a follow-up the breakdown is only taken from 'by ...' (so 'only our brands' is a filter, not a breakdown)."""
     text = question.lower()
-    vocab = _vocab()
-    metric = next(((e, lbl) for kws, e, lbl in METRICS if any(k in text for k in kws)), None)
-    if metric is None:
-        raise ValueError("I can answer questions about sales, units, share, price, %ACV or promo weeks. "
-                         "Try: 'share by brand in Quebec last 13 weeks'.")
-    expr, label = metric
+    vocab = vocab or _vocab()
+    slots: dict = {}
+    if (m := _metric(text)) is not None:
+        slots["metric"] = m
     by = re.search(r"\b(?:by|per|each|which|what|top(?:\s+\d+)?)\s+(\w+)", text)
     dim = None
     for kws, col in DIMS:
         if by and by.group(1) in kws:
             dim = col
-    if dim is None:
-        dim = next((col for kws, col in DIMS if any(re.search(rf"\b{k}\b", text) for k in kws)), "brand")
+    if dim is None and follow_up:
+        if re.search(r"\b(weekly|trend|over time|each week|by week)\b", text):
+            dim = "week_ending"
+        elif re.search(r"\b(monthly|by month|by period)\b", text):
+            dim = "period_4wk"
+    if dim is None and not follow_up:
+        dim = next((col for kws, col in DIMS if any(re.search(rf"\b{k}\b", text) for k in kws)), None)
+    if dim:
+        slots["dim"] = dim
 
-    where, notes = [], []
-    for field, values in vocab.items():
-        hits = [v for v in values if v.lower() in text]
-        if hits and field != dim:
-            where.append(f"{field} IN ({', '.join(_lit(h) for h in hits)})")
+    filters = {}
+    for field in FIELDS:
+        hits = [v for v in vocab.get(field, []) if v.lower() in text]
+        if hits:
+            filters[field] = hits
+    if filters:
+        slots["filters"] = filters
+    if follow_up:
+        cleared = [f for f, pat in CLEAR.items() if re.search(rf"\b({pat})\b", text)]
+        if cleared:
+            slots["clear"] = cleared
+        if re.search(r"\b(also|plus|add|as well)\b", text):
+            slots["add"] = True
     if re.search(r"\b(our|we|us|maple hearth bakeries)\b", text):
-        where.append("is_ours")
+        slots["ours"] = True
     if "private label" in text or "store brand" in text:
-        where.append("is_private_label")
+        slots["pl"] = True
+    if follow_up and re.search(r"\b(all brands|everyone|every brand|competitors|whole category|total category)\b", text):
+        slots["ours"], slots["pl"] = False, False
 
     m = re.search(r"(?:last|latest|past)\s+(\d+)\s+weeks?", text)
     if m:
-        n = int(m.group(1))
+        slots["time"] = {"kind": "weeks", "n": int(m.group(1))}
+    elif re.search(r"\b(latest|last|this) week\b", text):
+        slots["time"] = {"kind": "latest"}
+    elif y := re.search(r"\b(2025|2026)\b", text):
+        slots["time"] = {"kind": "year", "y": int(y.group(1))}
+    elif follow_up and re.search(r"\b(all weeks|all time|2 years|two years|whole history)\b", text):
+        slots["time"] = {"kind": "all"}
+    if top := re.search(r"\btop\s+(\d+)", text):
+        slots["top"] = int(top.group(1))
+    elif follow_up and re.search(r"\b(all rows|no limit|show all|everything)\b", text):
+        slots["top"] = None
+    return slots
+
+
+def merge(previous: dict, change: dict) -> dict:
+    """Apply a follow-up's parts to the previous question's parts."""
+    out = {**previous, "filters": {k: list(v) for k, v in previous.get("filters", {}).items()}}
+    for k in ("metric", "dim", "time"):
+        if k in change:
+            out[k] = change[k]
+    if "top" in change:
+        if change["top"] is None:
+            out.pop("top", None)
+        else:
+            out["top"] = change["top"]
+    for f in change.get("clear", []):
+        out["filters"].pop(f, None)
+        if f == "brand":
+            out["ours"], out["pl"] = False, False
+    for f, vals in change.get("filters", {}).items():
+        out["filters"][f] = sorted(set(out["filters"].get(f, [])) | set(vals)) if change.get("add") else vals
+    if change.get("ours") is True:
+        out["ours"], out["pl"] = True, False
+    elif change.get("pl") is True:
+        out["pl"], out["ours"] = True, False
+    elif change.get("ours") is False:
+        out["ours"], out["pl"] = False, False
+    if not out["filters"]:
+        out.pop("filters")
+    return {k: v for k, v in out.items() if v not in (False, None)}
+
+
+def clean(context: dict | None, vocab: dict) -> dict:
+    """Keep only valid parts of a context sent back by the browser (it is untrusted input)."""
+    if not isinstance(context, dict):
+        return {}
+    out: dict = {}
+    if context.get("metric") in LABEL_WORDS:
+        out["metric"] = context["metric"]
+    if context.get("dim") in DIM_WORDS:
+        out["dim"] = context["dim"]
+    f = context.get("filters")
+    if isinstance(f, dict):
+        ok = {k: [v for v in vals if v in vocab.get(k, [])] for k, vals in f.items() if k in FIELDS and isinstance(vals, list)}
+        ok = {k: v for k, v in ok.items() if v}
+        if ok:
+            out["filters"] = ok
+    for b in ("ours", "pl"):
+        if context.get(b) is True:
+            out[b] = True
+    t = context.get("time")
+    if isinstance(t, dict):
+        if t.get("kind") in ("latest", "all"):
+            out["time"] = {"kind": t["kind"]}
+        elif t.get("kind") == "weeks" and isinstance(t.get("n"), int) and 1 <= t["n"] <= 104:
+            out["time"] = {"kind": "weeks", "n": t["n"]}
+        elif t.get("kind") == "year" and t.get("y") in (2025, 2026):
+            out["time"] = {"kind": "year", "y": t["y"]}
+    if isinstance(context.get("top"), int) and 1 <= context["top"] <= 500:
+        out["top"] = context["top"]
+    return out
+
+
+def build(slots: dict) -> tuple[str, str]:
+    """SQL for a complete set of parts (defaults: breakdown by brand, latest 52 weeks)."""
+    label = slots.get("metric")
+    if label is None:
+        raise ValueError("I can answer questions about sales, units, share, price, %ACV or promo weeks. "
+                         "Try: 'share by brand in Quebec last 13 weeks'.")
+    expr = next(e for _k, e, lbl in METRICS if lbl == label)
+    dim = slots.get("dim") or "brand"
+    where, notes = [], []
+    for field in FIELDS:
+        hits = slots.get("filters", {}).get(field)
+        if hits and field == "tag":                  # products carrying any of these tags
+            upcs = sorted({u for h in hits for u in attributes.members(h)}) or ["(no products)"]
+            where.append(f"upc IN ({', '.join(_lit(u) for u in upcs)})")
+            notes.append(f"tagged {' or '.join(hits)}")
+        elif hits and field != dim:
+            where.append(f"{field} IN ({', '.join(_lit(h) for h in hits)})")
+    if slots.get("ours"):
+        where.append("is_ours")
+    if slots.get("pl"):
+        where.append("is_private_label")
+    t = slots.get("time") or {}
+    if t.get("kind") == "weeks":
+        n = int(t["n"])
         where.append(f"week_ending > (SELECT max(week_ending) FROM v_sales) - INTERVAL {7 * n} DAY")
         notes.append(f"last {n} weeks")
-    elif re.search(r"\b(latest|last|this) week\b", text):
+    elif t.get("kind") == "latest":
         where.append("week_ending = (SELECT max(week_ending) FROM v_sales)")
         notes.append("latest week")
-    elif y := re.search(r"\b(2025|2026)\b", text):
-        where.append(f"year = {y.group(1)}")
-        notes.append(y.group(1))
+    elif t.get("kind") == "year":
+        where.append(f"year = {int(t['y'])}")
+        notes.append(str(int(t["y"])))
+    elif t.get("kind") == "all":
+        notes.append("all weeks")
     elif dim != "week_ending":
         where.append("l52_bucket = 'L52'")
         notes.append("latest 52 weeks (default)")
-
-    top = re.search(r"\btop\s+(\d+)", text)
     order = f"{dim}" if dim in ("week_ending", "period_4wk") else f"{label} DESC"
+    top = slots.get("top")
     sql = (f"SELECT {dim}, {expr} AS {label}\nFROM v_sales\n"
            + (f"WHERE {' AND '.join(where)}\n" if where else "")
            + f"GROUP BY {dim}\nORDER BY {order}"
-           + (f"\nLIMIT {int(top.group(1))}" if top else ""))
+           + (f"\nLIMIT {int(top)}" if top else ""))
     return sql, f"Rule-based translation: {label} by {dim}" + (f", {', '.join(notes)}" if notes else "")
+
+
+def describe(slots: dict) -> str:
+    """The question as understood, in words: 'dollar share by brand · Quebec · our brands · last 13 weeks'."""
+    if not slots.get("metric"):
+        return ""
+    dim = slots.get("dim") or "brand"
+    parts = [f"{LABEL_WORDS[slots['metric']]} by {DIM_WORDS[dim]}"]
+    if slots.get("top"):
+        parts[0] = f"top {slots['top']}: " + parts[0]
+    for field in FIELDS:
+        vals = slots.get("filters", {}).get(field)
+        if vals and field == "tag":
+            parts.append("tagged " + " or ".join(vals))
+        elif vals and field != dim:
+            parts.append(", ".join(vals))
+    if slots.get("ours"):
+        parts.append("our brands")
+    if slots.get("pl"):
+        parts.append("private label")
+    t = slots.get("time") or {}
+    parts.append({"weeks": f"last {t.get('n')} weeks", "latest": "latest week", "year": str(t.get("y")),
+                  "all": "all weeks"}.get(t.get("kind"), "latest 52 weeks" if dim != "week_ending" else "all weeks"))
+    return " · ".join(parts)
+
+
+def is_follow_up(question: str, context: dict) -> bool:
+    text = question.lower()
+    return bool(context) and (_metric(text) is None or bool(FOLLOW_UP_CUE.search(text)))
+
+
+def rule_based(question: str) -> tuple[str, str]:
+    return build(parse(question))
 
 
 def llm(question: str) -> tuple[str, str]:
@@ -169,13 +334,21 @@ def llm(question: str) -> tuple[str, str]:
     return sql, "LLM translation (checked by the read-only guard)"
 
 
-def ask(question: str, sql_override: str | None = None) -> dict:
+def ask(question: str, sql_override: str | None = None, context: dict | None = None) -> dict:
+    """Answer a question. `context` is the parts of the previous answer (from its "context" field);
+    a follow-up such as 'now just Quebec' changes only the parts it mentions."""
+    vocab = _vocab()
+    prior = clean(context, vocab)
+    follow_up = False
     if sql_override:
-        sql, how = sql_override, "SQL edited by the user"
-    elif os.getenv("ANTHROPIC_API_KEY") and os.getenv("GL_NLQ_MODE", "rules") == "llm":
-        sql, how = llm(question)
+        sql, how, slots = sql_override, "SQL edited by the user", prior
     else:
-        sql, how = rule_based(question)
+        follow_up = is_follow_up(question, prior)
+        slots = merge(prior, parse(question, True, vocab)) if follow_up else parse(question, False, vocab)
+        if os.getenv("ANTHROPIC_API_KEY") and os.getenv("GL_NLQ_MODE", "rules") == "llm":
+            sql, how = llm(f"{describe(prior)}. Follow-up: {question}" if follow_up else question)
+        else:
+            sql, how = build(slots)
     safe = guard(sql)
     con = sandboxed_connection()
     try:
@@ -183,4 +356,5 @@ def ask(question: str, sql_override: str | None = None) -> dict:
     finally:
         con.close()
     return {"question": question, "sql": safe, "how": how, "columns": list(df.columns),
-            "rows": _records(df), "row_count": len(df)}
+            "rows": _records(df), "row_count": len(df),
+            "context": slots, "understood": "" if sql_override else describe(slots), "follow_up": follow_up}

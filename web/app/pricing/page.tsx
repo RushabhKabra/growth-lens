@@ -33,7 +33,7 @@ export default function PricingPage() {
   const gaps = (data?.gaps ?? []).filter((g) => g.segment === segment && g.our_brand === brand);
   return (
     <>
-      <PageHead title="Did the price increase hurt?" lede="Regular shelf prices, price gaps vs competitors and price elasticity with its confidence interval.">
+      <PageHead title="Pricing" lede="Regular shelf prices, price gaps vs competitors and price elasticity with its confidence interval.">
         <Select label="Our product line" value={pick} options={f.data?.our_segments ?? [pick]} onChange={setPick} />
       </PageHead>
       <Status loading={loading} error={error} />

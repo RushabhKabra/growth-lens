@@ -1,11 +1,16 @@
 "use client";
 import type { ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { sectionFor } from "@/components/Nav";
+import { useApi } from "@/lib/api";
 import { tone } from "@/lib/format";
 
 export function PageHead({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) {
+  const section = sectionFor(usePathname());
   return (
     <div className="page-head">
       <div>
+        {section && section !== "Workspace" && <div className="crumb">{section}</div>}
         <h1>{title}</h1>
         {lede && <p className="lede">{lede}</p>}
       </div>
@@ -45,6 +50,12 @@ export function Select({ label, value, options, onChange }: { label: string; val
       </select>
     </label>
   );
+}
+
+/** Product tag picker (Products and tags page): "All" or one tag. */
+export function TagSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const f = useApi<{ attributes: string[] }>("/api/filters");
+  return <Select label="Product tag" value={value} options={["All", ...(f.data?.attributes ?? [])]} onChange={onChange} />;
 }
 
 export function Status({ loading, error }: { loading: boolean; error: string | null }) {

@@ -49,13 +49,23 @@ export default function QualityPage() {
   };
   return (
     <>
-      <PageHead title="Why don't the numbers agree?"
-                lede="Rule checks on every load (nulls, duplicates, gaps, UPC and SKU matching, outliers, units vs cases) and a weekly cross-check of POS, syndicated and shipments. Each run writes a methods note.">
+      <PageHead title="Data health"
+                lede="Every load is checked (nulls, duplicates, gaps, UPC and SKU matching, outliers, units vs cases) and POS, syndicated and shipments are cross-checked weekly before any number reaches a report.">
         <button onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>
       </PageHead>
       <Status loading={loading} error={error} />
+      {data && (
+        <div className="kpis" style={{ marginBottom: 16 }} data-testid="feed-cards">
+          {data.feeds.map((f) => (
+            <div key={f.source} className="card">
+              <div className="feed"><strong>{f.label}</strong><span className={`chip ${f.status === "on time" ? "ok" : ""}`} style={f.status === "on time" ? undefined : { background: "#fdf1e4", color: "#8a4a12" }}>{f.status}{f.days_late ? `, ${f.days_late} days` : ""}</span></div>
+              <div className="small muted" style={{ marginTop: 8 }}>{f.files} file(s) · to week ending {f.last_week_loaded ?? "–"}<br />next due {f.next_due ?? "–"}</div>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="grid g3">
-        <Card title="Discrepancy log" className="span2" note={data?.run?.[0] ? `Run ${data.run[0].run_id}. Auto-fixes are listed with the rule applied; nothing is changed silently.` : undefined}>
+        <Card title="Issues" className="span2" note={data?.run?.[0] ? `Run ${data.run[0].run_id}. Auto-fixes are listed with the rule applied; nothing is changed silently.` : undefined}>
           <div className="toolbar" style={{ marginBottom: 8 }}>
             <Select label="Severity" value={sev} options={["All", "high", "medium", "low"]} onChange={setSev} />
             <Select label="Status" value={stat} options={["All", "new", "recurring", "acknowledged"]} onChange={setStat} />

@@ -13,6 +13,7 @@ import json
 import os
 import re
 from datetime import datetime
+from xml.sax.saxutils import escape
 
 import matplotlib
 
@@ -20,7 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from . import analytics, config
+from . import alerts, analytics, config
 
 INK, MUTED, OURS, PL, OTHER = "#1f2a30", "#66737a", "#b4532a", "#2f6f8f", "#a9b4b9"
 
@@ -53,6 +54,7 @@ def build_facts() -> dict:
         "sales_by_brand": sales_b, "sales_by_banner": banner, "trend": trend,
         "promos": promos, "promo_portfolio": portfolio, "opportunities": opp, "quality": qual,
         "coming_up": coming_up(o["latest_week"]),
+        "alerts": alerts.evaluate()["alerts"],
     }
 
 
@@ -161,7 +163,9 @@ LIMITATIONS = [
     "[Assumption] The price-increase margin check compares regular weeks 26 weeks before and after, with unit cost "
     "held flat. It is not adjusted for trend or season.",
     "[Confirmed] Missing weeks are not imputed (see Data quality). Totals for those weeks are understated.",
-    "[Unknown] Retailer-specific actions (shelf changes, out-of-stocks) are not in the data.",
+    "[Estimate] Out-of-stocks are inferred from store POS (an item that stopped selling in a store that kept selling "
+    "everything else), only for the retailers that send it; there are no inventory feeds. Lost sales are expected "
+    "minus actual units at the store's recent price. Shelf changes are not in the data.",
 ]
 
 
@@ -242,6 +246,14 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
     story += [Paragraph(f"&bull; {l}", body) for l in lines]
     story += [Paragraph(how, small), Paragraph("Since the last report", h2)]
     story += [Paragraph(f"&bull; {l}", body) for l in f["since_last"]]
+    story += [Paragraph("KPI alerts", h2)]
+    if f["alerts"]:
+        story += [Paragraph(f"&bull; <b>{a['severity'].upper()}</b> ({a['status']}"
+                            f"{', owner ' + escape(a['owner']) if a.get('owner') else ''}): {escape(a['message'])}", body)
+                  for a in f["alerts"]]
+    else:
+        story += [Paragraph("No KPI alert is firing this week.", body)]
+    story += [Paragraph(f"Rules and thresholds: {config.rel(alerts.RULES_PATH)}.", small)]
     story += [
               KeepTogether([Paragraph("Our sales vs year ago", h2),
                             Image(str(paths["trend"]), width=7 * inch, height=2.6 * inch)]),
@@ -283,6 +295,9 @@ def write_excel(f: dict, lines: list[str], out) -> None:
     with pd.ExcelWriter(out, engine="openpyxl") as xw:
         pd.DataFrame({"Headlines": lines + ["", "Since the last report:"] + f["since_last"] + ["", config.SYNTHETIC_LABEL]}
                      ).to_excel(xw, sheet_name="Headlines", index=False)
+        al = pd.DataFrame(f["alerts"], columns=["severity", "status", "label", "scope", "value", "threshold",
+                                                "message", "first_week", "owner", "note"])
+        al.to_excel(xw, sheet_name="KPI alerts", index=False)
         f["trend"].to_excel(xw, sheet_name="Weekly trend", index=False)
         f["sales_by_brand"].to_excel(xw, sheet_name="Sales by brand", index=False)
         f["sales_by_banner"].to_excel(xw, sheet_name="Our sales by retailer", index=False)
@@ -307,6 +322,8 @@ SNAPSHOT_KEYS = [  # (key, label, format)
     ("dq_new", "New data issues", str),
     ("dq_open", "Open data issues (new + recurring + acknowledged)", str),
     ("dq_resolved", "Data issues resolved", str),
+    ("alerts_firing", "KPI alerts firing", str),
+    ("alerts_high", "High-severity KPI alerts", str),
 ]
 
 
@@ -318,7 +335,9 @@ def snapshot(f: dict) -> dict:
             "latest_week_dollars": o["latest_week_dollars"],
             "promo_events_paying_back": pp.get("events_paying_back"),
             "dq_new": c.get("new", 0), "dq_resolved": c.get("resolved", 0),
-            "dq_open": c.get("new", 0) + c.get("recurring", 0) + c.get("acknowledged", 0)}
+            "dq_open": c.get("new", 0) + c.get("recurring", 0) + c.get("acknowledged", 0),
+            "alerts_firing": len(f["alerts"]),
+            "alerts_high": sum(a["severity"] == "high" for a in f["alerts"])}
 
 
 def since_last(now: dict) -> list[str]:
@@ -385,6 +404,7 @@ def run() -> dict:
     write_sales_pdf(f, analytics.talking_points(), sales)
     meta = {"week": week, "pdf": config.rel(pdf), "xlsx": config.rel(xlsx), "sales_pdf": config.rel(sales),
             "headlines": lines, "commentary": how, "since_last": f["since_last"],
+            "alerts": {"firing": snap["alerts_firing"], "high": snap["alerts_high"]},
             "generated_at": datetime.now().isoformat(timespec="seconds")}
     config.RUNS_DIR.mkdir(parents=True, exist_ok=True)
     (config.RUNS_DIR / f"kpis_{datetime.now():%Y%m%d-%H%M%S%f}.json").write_text(json.dumps(snap, indent=2))
