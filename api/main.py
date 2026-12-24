@@ -389,14 +389,15 @@ def opportunities(limit: int = 25):
 class Ask(BaseModel):
     question: str
     sql: str | None = None
+    context: dict | None = None  # the previous answer's "context", for follow-up questions
 
 
 @app.post("/api/ask")
 def ask(body: Ask, request: Request):
     try:
-        out = nlq.ask(body.question, body.sql)
+        out = nlq.ask(body.question, body.sql, body.context)
         audit.log("question", actor(request), question=body.question[:200], edited_sql=bool(body.sql),
-                  rows=out["row_count"])
+                  follow_up=out["follow_up"], rows=out["row_count"])
         return out
     except nlq.UnsafeSQL as e:
         raise HTTPException(400, f"Blocked: {e}")

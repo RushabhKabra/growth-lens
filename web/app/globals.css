@@ -188,3 +188,7 @@ tr.selected { background: var(--c-accent-bg); }
 .chips button { min-height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; font-weight: 500; background: var(--c-accent-bg); color: var(--c-accent-ink); border: 1px solid #c5d3e0; }
 .detail .big { font-size: 20px; font-weight: 700; }
 .stat-box { background: #faf9f6; border-radius: var(--radius); padding: 10px 12px; }
+.thread { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--c-line); display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.thread li { padding-left: 12px; border-left: 2px solid var(--c-line-strong); }
+.thread li[aria-current="step"] { border-left-color: var(--c-accent); }
+.thread .you { color: var(--c-muted); font-size: 13px; }

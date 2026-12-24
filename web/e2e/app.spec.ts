@@ -78,6 +78,22 @@ test("ask in plain English shows SQL and a result", async ({ page }) => {
   await shot(page, "ask-answered");
 });
 
+test("ask a follow-up that changes only what it mentions", async ({ page }) => {
+  await page.goto("/ask");
+  await page.getByTestId("ask-input").fill("share by brand in Quebec last 13 weeks");
+  await page.getByTestId("ask-submit").click();
+  await expect(page.getByTestId("ask-understood")).toContainText("dollar share by brand · Quebec · last 13 weeks");
+  await page.getByTestId("ask-input").fill("now just Ontario");
+  await page.getByTestId("ask-submit").click();
+  await expect(page.getByTestId("ask-understood")).toContainText("dollar share by brand · Ontario · last 13 weeks");
+  await page.getByTestId("ask-followups").getByRole("button", { name: "by retailer" }).click();
+  await expect(page.getByTestId("ask-sql")).toHaveValue(/SELECT banner/);
+  await expect(page.getByTestId("ask-thread").locator("li")).toHaveCount(3);
+  await shot(page, "ask-follow-up");
+  await page.getByTestId("ask-new").click();
+  await expect(page.getByTestId("ask-thread")).toHaveCount(0);
+});
+
 test("weekly report builds PDF and Excel", async ({ page }) => {
   await page.goto("/reports");
   await page.getByTestId("report-run").click();

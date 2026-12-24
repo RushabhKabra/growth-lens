@@ -29,7 +29,7 @@ Scheduled reports,reporting,must,yes,yes,crisp,/reports schedule and make weekly
 Presentation-ready buyer decks and scorecards,reporting,should,yes,partial,crisp,PDF promo scorecard and talking points; no slide deck output
 Natural-language questions,ai,must,yes,yes,both,/ask turns a question into read-only SQL
 Answers show their source and logic,ai,should,yes,yes,both,/ask shows editable SQL
-Follow-up questions in a conversation,ai,should,yes,no,both,/ask answers one question at a time
+Follow-up questions in a conversation,ai,should,yes,yes,both,"/ask keeps the last answer's parts; 'now just Quebec', 'what about units', 'by retailer' change only what they mention. No 'why?' driver answers yet"
 Saved and shared prompt library,ai,could,yes,no,crisp,
 Agents that watch a goal and act on schedule,ai,could,yes,no,crisp,Crisp Missions
 Extracts to BI tools and data lakes,integration,must,yes,yes,both,Power BI star schema and Evidence pages
