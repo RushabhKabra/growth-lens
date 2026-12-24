@@ -44,15 +44,20 @@ def q(name: str, con=None, **params) -> pd.DataFrame:
 _MODEL_LOCK = threading.RLock()
 
 
-def one_at_a_time(fn):
+def one_at_a_time(fn, lock=_MODEL_LOCK):
     """For slow, cached calculations: when several pages ask at once, the first works it out and the rest wait for
     that answer. Without this a cold start did the same work several times over and the pages timed out. One lock
     for all of them, because they call each other."""
     @functools.wraps(fn)
     def locked(*args, **kwargs):
-        with _MODEL_LOCK:
+        with lock:
             return fn(*args, **kwargs)
     return locked
+
+
+def one_at_a_time_alone(fn):
+    """The same with a lock of its own, for something quick that mustn't wait behind the slow models."""
+    return one_at_a_time(fn, threading.RLock())
 
 
 _SERIES: dict = {}

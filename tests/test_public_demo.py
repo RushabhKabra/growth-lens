@@ -118,3 +118,17 @@ def test_prebuilt_models_give_the_same_plan_without_the_work(monkeypatch, tmp_pa
     assert not prebuild.load()
     (tmp_path / "models.pkl").write_bytes(b"half a file")
     assert not prebuild.load()
+
+
+def test_simultaneous_first_visits_read_the_company_once(monkeypatch):
+    """Several requests arrive together after a start. They must share one answer, not clear each other's."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from growthlens import company
+    reads, real = [], company._read
+    monkeypatch.setattr(company, "_read", lambda: (reads.append(1), time.sleep(0.05), real())[-1])
+    company._CACHE.clear()
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(lambda _: company.profile()["name"], range(8)))
+    assert len(set(got)) == 1 and len(reads) == 1
