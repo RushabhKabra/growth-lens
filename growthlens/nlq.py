@@ -25,7 +25,7 @@ import re
 import duckdb
 import pandas as pd
 
-from . import config
+from . import attributes, config
 from .analytics import _records
 
 ALLOWED_TABLES = {"v_sales", "dim_product", "dim_market", "dim_week", "dim_store", "fact_market_sales",
@@ -86,7 +86,8 @@ def _vocab() -> dict:
         return {"brand": get("SELECT DISTINCT brand FROM dim_product"),
                 "segment": get("SELECT DISTINCT segment FROM dim_product"),
                 "banner": get("SELECT DISTINCT banner FROM dim_market"),
-                "region": get("SELECT DISTINCT region FROM dim_market")}
+                "region": get("SELECT DISTINCT region FROM dim_market"),
+                "tag": attributes.names()}
     finally:
         con.close()
 
@@ -109,11 +110,12 @@ LABEL_WORDS = {"dollar_share_pct": "dollar share", "avg_price": "average price",
                "promo_weeks": "promo weeks", "units": "units", "dollars": "sales"}
 DIM_WORDS = {"brand": "brand", "banner": "retailer", "region": "region", "segment": "segment",
              "description": "product", "week_ending": "week", "period_4wk": "4-week period"}
-FIELDS = ("brand", "segment", "banner", "region")
+FIELDS = ("brand", "segment", "banner", "region", "tag")     # tag = a product tag (Products and tags page)
 # Words that mark a reply as a follow-up to the last answer rather than a new question.
 FOLLOW_UP_CUE = re.compile(r"^\s*(now|and|what about|how about|just|only|instead|same|also|but|split|break|make it|then|plus|add)\b")
 CLEAR = {"brand": r"all brands|every brand|any brand", "segment": r"all segments|every segment|all products|any segment",
-         "banner": r"all retailers|all banners|every retailer|any retailer", "region": r"all regions|every region|all of canada|any region|nationally|national"}
+         "banner": r"all retailers|all banners|every retailer|any retailer", "region": r"all regions|every region|all of canada|any region|nationally|national",
+         "tag": r"all tags|any tag|every tag|no tag|untagged"}
 
 
 def _metric(text: str):
@@ -250,7 +252,11 @@ def build(slots: dict) -> tuple[str, str]:
     where, notes = [], []
     for field in FIELDS:
         hits = slots.get("filters", {}).get(field)
-        if hits and field != dim:
+        if hits and field == "tag":                  # products carrying any of these tags
+            upcs = sorted({u for h in hits for u in attributes.members(h)}) or ["(no products)"]
+            where.append(f"upc IN ({', '.join(_lit(u) for u in upcs)})")
+            notes.append(f"tagged {' or '.join(hits)}")
+        elif hits and field != dim:
             where.append(f"{field} IN ({', '.join(_lit(h) for h in hits)})")
     if slots.get("ours"):
         where.append("is_ours")
@@ -291,7 +297,9 @@ def describe(slots: dict) -> str:
         parts[0] = f"top {slots['top']}: " + parts[0]
     for field in FIELDS:
         vals = slots.get("filters", {}).get(field)
-        if vals and field != dim:
+        if vals and field == "tag":
+            parts.append("tagged " + " or ".join(vals))
+        elif vals and field != dim:
             parts.append(", ".join(vals))
     if slots.get("ours"):
         parts.append("our brands")

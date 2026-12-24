@@ -1,7 +1,7 @@
 feature,area,priority,original,clone,reference,notes
 Harmonize many retailer and vendor sources into one model,data,must,yes,yes,both,Growth Lens /hub maps four source layouts to one model and saves the mapping
 Transparent metric definitions,data,must,yes,yes,crisp,METRICS.md and the methods note written on every run
-Custom attributes and hierarchies added by the user,data,should,yes,yes,both,NIQ Configuration Manager; Crisp Custom Attribution. Growth Lens: user-defined product tags (Products and tags page) that filter Sales and Market share and break Sales down by tag
+Custom attributes and hierarchies added by the user,data,should,yes,yes,both,NIQ Configuration Manager; Crisp Custom Attribution. Growth Lens: user-defined product tags (Products and tags page) that filter Sales, Market share, Forecast, Availability, Assortment review and Trade spend, break Sales down by tag, and are understood by the Assistant and the MCP tools
 Automated refresh from retailer portals,data,should,yes,partial,crisp,Growth Lens has an inbox folder and feed freshness; no direct portal connectors
 Historical backfill,data,could,yes,partial,crisp,Any history can be uploaded as files; no automatic backfill
 Retailer calendar restatements,data,could,yes,no,crisp,Not found in the code

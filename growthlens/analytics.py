@@ -494,16 +494,32 @@ def _pnl(ev: pd.DataFrame, by: str) -> list[dict]:
     return _records(g.sort_values("net"))
 
 
-def promo_portfolio(weeks: int = 52, overrides: dict | None = None) -> dict:
+def _tag_pairs(attr: str) -> set[tuple[str, str]]:
+    """(brand, segment) of our products carrying a tag. Our promotions are measured per brand and
+    segment, and each of our brands has one item per segment, so this maps a tag onto them."""
+    con = connect(read_only=True)
+    try:
+        rows = con.execute("SELECT DISTINCT brand, segment FROM dim_product WHERE is_ours AND list_contains(?, upc)",
+                           [attributes.members(attr)]).fetchall()
+    finally:
+        con.close()
+    return set(rows)
+
+
+def promo_portfolio(weeks: int = 52, overrides: dict | None = None, attr: str = "All") -> dict:
     """Every promo event for our items in every market in the latest `weeks` weeks, with the
     portfolio totals and a trade-spend P&L by segment and market. This is the one promo
     figure the overview, report and docs quote (Council 3)."""
     a = assumptions(overrides)
     ev = add_roi(_portfolio_events(weeks), a)
+    if attr != "All" and len(ev):
+        keep = _tag_pairs(attr)
+        ev = ev[[(b, s) in keep for b, s in zip(ev.brand, ev.segment)]].reset_index(drop=True)
     summary, pnl = {}, {}
     if len(ev):
         be = ev.breakeven_lift.replace(np.inf, np.nan)
-        summary = {"scope": f"All our items in all markets, latest {weeks} weeks", "events": int(len(ev)),
+        summary = {"scope": (f"All our items in all markets, latest {weeks} weeks" if attr == "All" else
+                             f"Our items tagged {attr}, all markets, latest {weeks} weeks"), "events": int(len(ev)),
                    "events_paying_back": int((ev.roi > 0).sum()),
                    "median_lift_pct": float(ev.lift_pct.median()),
                    "median_breakeven_lift": float(be.median()),
@@ -520,7 +536,7 @@ def promo_portfolio(weeks: int = 52, overrides: dict | None = None) -> dict:
                    "funded_pct": a["trade_funded_pct"],
                    **_ranges(ev)}
         pnl = {"by_segment": _pnl(ev, "segment"), "by_market": _pnl(ev, "market")}
-    return {"summary": summary, "pnl": pnl, "events": _records(ev),
+    return {"summary": summary, "pnl": pnl, "events": _records(ev), "attr": attr,
             "assumptions": _money(a), "defaults": _money(A)}
 
 

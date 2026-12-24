@@ -94,9 +94,10 @@ def market_share(segment: str = "All", region: str = "All", tag: str = "All") ->
 
 
 @server.tool(annotations=READ)
-def forecast_sales(scope: str = "ours", by: str = "total") -> dict:
-    """13-week sales forecast with 80% ranges set from a backtest. by is total, banner, region or segment."""
-    return _call("forecast_sales", lambda: forecast.forecast(scope, by), scope=scope, by=by)
+def forecast_sales(scope: str = "ours", by: str = "total", tag: str = "All") -> dict:
+    """13-week sales forecast with 80% ranges set from a backtest. by is total, banner, region or segment;
+    tag (a product tag from `filters`) forecasts only its products."""
+    return _call("forecast_sales", lambda: forecast.forecast(scope, by, attr=tag), scope=scope, by=by, tag=tag)
 
 
 @server.tool(annotations=READ)
@@ -115,16 +116,18 @@ def distribution_gaps(limit: int = 15) -> dict:
 
 
 @server.tool(annotations=READ)
-def assortment_review(retailer: str) -> dict:
+def assortment_review(retailer: str, tag: str = "All") -> dict:
     """Which of our items a retailer may cut (bottom quarter by sales per point of distribution), what each cut
-    would cost us after what our other items keep, the item to offer, and weak competitor items to argue against."""
-    return _call("assortment_review", lambda: assortment.review(retailer), retailer=retailer)
+    would cost us after what our other items keep, the item to offer, and weak competitor items to argue against.
+    tag shows only that product tag's items (ranks stay against the whole shelf)."""
+    return _call("assortment_review", lambda: assortment.review(retailer, tag), retailer=retailer, tag=tag)
 
 
 @server.tool(annotations=READ)
-def availability_view(retailer: str = "All") -> dict:
-    """Possible out-of-stocks from store POS: what is out now, sales lost, repeat problems. Only retailers that send store POS."""
-    return _call("availability_view", lambda: availability.view(retailer), retailer=retailer)
+def availability_view(retailer: str = "All", tag: str = "All") -> dict:
+    """Possible out-of-stocks from store POS: what is out now, sales lost, repeat problems. Only retailers that send
+    store POS. tag limits it to one product tag's items."""
+    return _call("availability_view", lambda: availability.view(retailer, tag), retailer=retailer, tag=tag)
 
 
 @server.tool(annotations=READ)

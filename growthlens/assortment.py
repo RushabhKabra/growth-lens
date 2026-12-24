@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import config
+from . import attributes, config
 from .db import connect, q
 
 BOTTOM = 0.25        # bottom quarter of the retailer's items by sales per point = at risk of a cut
@@ -60,9 +60,12 @@ def _verdict(r) -> str:
     return "keep"
 
 
-def review(banner: str) -> dict:
+def review(banner: str, attr: str = "All") -> dict:
+    """attr: a product tag. Ranks and cut costs are worked out on the whole shelf (that is how the
+    retailer ranks), then only the tagged items are shown and summed."""
     if banner not in banners():
         raise ValueError(f"No sales for '{banner}'")
+    tagged = None if attr == "All" else set(attributes.members(attr))
     d = q("assortment", banner=banner)
     sw = _switching()
     d["at_risk"] = d.per_point_rank > d["items"] * (1 - BOTTOM)
@@ -78,6 +81,8 @@ def review(banner: str) -> dict:
     d.loc[~d.is_ours, ["cut_cost_us"]] = None
     d.loc[d.is_ours, ["gain_if_cut"]] = None
 
+    if tagged is not None:
+        d = d[d.upc.isin(tagged)]
     ours, comp = d[d.is_ours], d[~d.is_ours]
     risk = ours[ours.at_risk]
     # an item to offer if the buyer asks for one back: cheapest for us among the falling ones
@@ -104,7 +109,7 @@ def review(banner: str) -> dict:
     rows = d[cols].astype(object).where(d[cols].notna(), None).to_dict("records")
     rows = [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()} for r in rows]
     return {
-        "banner": banner, "banners": banners(),
+        "banner": banner, "banners": banners(), "attr": attr,
         "summary": {"our_items": int(len(ours)), "at_risk": int(len(risk)), "defend": int((ours.verdict == "defend").sum()),
                     "sales_at_risk": float(risk.dollars_l52.sum()), "cost_if_all_cut": float(risk.cut_cost_us.sum()),
                     "openings": int(len(openings)), "gain_from_openings": float(openings.gain_if_cut.sum())},

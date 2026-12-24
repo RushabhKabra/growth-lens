@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Kpi, Legend, PageHead, Select, Status } from "@/components/ui";
+import { Card, Kpi, Legend, PageHead, Select, Status, TagSelect } from "@/components/ui";
 import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, money, num, pct, tone } from "@/lib/format";
@@ -16,7 +16,8 @@ const VERDICT: Record<string, string> = { defend: "Defend", watch: "Watch: growi
 
 export default function AssortmentPage() {
   const [banner, setBanner] = useState("ValuMax");
-  const { data, loading, error } = useApi<Review>(`/api/assortment?${qs({ banner })}`);
+  const [attr, setAttr] = useState("All");
+  const { data, loading, error } = useApi<Review>(`/api/assortment?${qs({ banner, attr })}`);
   const s = data?.summary;
   const ours = data?.items.filter((i) => i.is_ours) ?? [];
   const openings = data?.items.filter((i) => !i.is_ours && i.at_risk).sort((a, b) => (b.gain_if_cut ?? 0) - (a.gain_if_cut ?? 0)) ?? [];
@@ -26,6 +27,7 @@ export default function AssortmentPage() {
     <>
       <PageHead title="Assortment review" lede="Retailers trim the shelf from the items that earn least per point of distribution. Which of ours are exposed, what a cut would cost us, and which competitor items are weak enough to argue against.">
         <Select label="Retailer" value={banner} options={data?.banners ?? [banner]} onChange={setBanner} />
+        <TagSelect value={attr} onChange={setAttr} />
       </PageHead>
       <Status loading={loading} error={error} />
       {s && (

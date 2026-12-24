@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Kpi, PageHead, Select, Status } from "@/components/ui";
+import { Card, Kpi, PageHead, Select, Status, TagSelect } from "@/components/ui";
 import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, money, num } from "@/lib/format";
@@ -22,7 +22,8 @@ const when = (a: string, b: string) => (a === b ? a : `${a} to ${b}`);
 
 export default function AvailabilityPage() {
   const [banner, setBanner] = useState("All");
-  const { data, loading, error } = useApi<Data>(`/api/availability?${qs({ banner })}`);
+  const [attr, setAttr] = useState("All");
+  const { data, loading, error } = useApi<Data>(`/api/availability?${qs({ banner, attr })}`);
   const s = data?.summary;
   const cov = data?.coverage;
   return (
@@ -30,6 +31,7 @@ export default function AvailabilityPage() {
       <PageHead title="Availability"
                 lede="Possible out-of-stocks from store POS: an item that stopped selling in a store that kept selling everything else. Each one with the sales it likely cost.">
         <Select label="Retailer" value={banner} options={["All", ...(cov?.retailers ?? [])]} onChange={setBanner} />
+        <TagSelect value={attr} onChange={setAttr} />
       </PageHead>
       <Status loading={loading} error={error} />
       {cov && <p className="small muted" data-testid="oos-coverage">

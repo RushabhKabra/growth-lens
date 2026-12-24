@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import config
+from . import attributes, config
 from .db import connect, q
 
 MIN_EXPECTED = 4      # units: below this a zero week can be chance
@@ -81,7 +81,7 @@ def _rec(df: pd.DataFrame) -> list[dict]:
     return df.round(2).to_dict(orient="records")
 
 
-def view(banner: str = "All") -> dict:
+def view(banner: str = "All", attr: str = "All") -> dict:
     latest = latest_week()
     cov = coverage()
     if banner != "All" and banner not in cov["retailers"]:
@@ -90,6 +90,8 @@ def view(banner: str = "All") -> dict:
     d = store_weeks()
     if banner != "All":
         d = d[d.banner == banner]
+    if attr != "All":                                  # a product tag: only its items
+        d = d[d.upc.isin(attributes.members(attr))]
     e = events(d, latest)
     y = latest - pd.Timedelta(weeks=52)
     q13 = latest - pd.Timedelta(weeks=13)
@@ -109,7 +111,7 @@ def view(banner: str = "All") -> dict:
     chronic = rep[rep.outages >= CHRONIC].sort_values("lost_dollars", ascending=False)
     now = e[e.still_out]
     return {
-        "latest_week": latest.strftime("%Y-%m-%d"), "banner": banner, "coverage": cov,
+        "latest_week": latest.strftime("%Y-%m-%d"), "banner": banner, "attr": attr, "coverage": cov,
         "summary": {"out_now": int(len(now)), "outages_13": int((e.last_week > q13).sum()),
                     "lost_13": float(d[d.week_ending > q13].lost_dollars.sum()),
                     "outages_52": int(len(e52)), "lost_52": float(d52.lost_dollars.sum()),

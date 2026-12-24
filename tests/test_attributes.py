@@ -97,3 +97,74 @@ def test_api_round_trip_and_errors():
     assert client.get("/api/share", params={"attr": "Gluten-free"}).status_code == 200
     assert "Gluten-free" in client.get("/api/filters").json()["attributes"]
     assert client.post("/api/attributes/delete", json={"name": "Gluten-free"}).status_code == 200
+
+
+# ------------------------------------------------------------------ tags on the other pages
+def test_forecast_for_a_tag_uses_only_its_products():
+    from growthlens import forecast as F
+    from growthlens.db import connect
+    h = F.history("ours", "total", "Breakfast")
+    con = connect(read_only=True)
+    try:
+        want = con.execute("SELECT sum(dollars) FROM v_sales WHERE is_ours AND list_contains(?, upc)",
+                           [A.members("Breakfast")]).fetchone()[0]
+    finally:
+        con.close()
+    assert h.dollars.sum() == pytest.approx(want)
+    tag, total = F.forecast("ours", "total", attr="Breakfast"), F.forecast("ours", "total")
+    assert tag["attr"] == "Breakfast"
+    assert 0 < tag["series"][0]["total"]["forecast"] < total["series"][0]["total"]["forecast"]
+    A.create("Nothing yet", "", "tester")
+    with pytest.raises(ValueError, match="No sales"):
+        F.forecast("ours", "total", attr="Nothing yet")
+
+
+def test_availability_for_a_tag():
+    from growthlens import availability as V
+    bfy = V.view("All", "Better-for-you")
+    assert {e["upc"] for e in bfy["events"]} <= set(A.members("Better-for-you"))
+    assert bfy["summary"]["out_now"] == 1                    # the whole wheat loaf still out at Northway
+    assert V.view("All", "Breakfast")["summary"]["outages_52"] == 0
+    assert bfy["summary"]["lost_52"] <= V.view("All")["summary"]["lost_52"]
+
+
+def test_assortment_for_a_tag_keeps_whole_shelf_ranks():
+    from growthlens import assortment as S
+    full = {i["upc"]: i["per_point_rank"] for i in S.review("ValuMax")["items"]}
+    tag = S.review("ValuMax", "Breakfast")
+    assert {i["upc"] for i in tag["items"]} == set(A.members("Breakfast")) & set(full)
+    assert all(i["per_point_rank"] == full[i["upc"]] for i in tag["items"])
+    assert tag["summary"]["our_items"] == 2 and tag["summary"]["defend"] == 1   # English Muffins
+
+
+def test_trade_spend_for_a_tag():
+    total = analytics.promo_portfolio(52)
+    parts = [analytics.promo_portfolio(52, attr=t) for t in A.names()]
+    segs_of = {t: segs(A.members(t)) for t in A.names()}
+    for t, p in zip(A.names(), parts):
+        assert {e["segment"] for e in p["events"]} <= segs_of[t], t
+        assert t in p["summary"]["scope"]
+    # the three starter tags don't overlap and leave out white loaf, so they add up to less than the total
+    assert sum(p["summary"]["events"] for p in parts) < total["summary"]["events"]
+    A.create("Nothing yet", "", "tester")
+    assert analytics.promo_portfolio(52, attr="Nothing yet")["summary"] == {}
+
+
+def test_assistant_understands_tag_names():
+    from growthlens import nlq
+    r = nlq.ask("breakfast sales by retailer last 13 weeks")
+    assert "tagged Breakfast" in r["understood"] and "upc IN" in r["sql"]
+    assert sum(x["dollars"] for x in r["rows"]) > 0
+    r2 = nlq.ask("now just Better-for-you", context=r["context"])
+    assert r2["follow_up"] and r2["context"]["filters"]["tag"] == ["Better-for-you"]
+    assert "tagged" not in nlq.ask("now all tags", context=r2["context"])["understood"]
+    assert nlq.clean({"filters": {"tag": ["Breakfast", "x'); drop table fact_pos; --"]}}, nlq._vocab()) == \
+        {"filters": {"tag": ["Breakfast"]}}
+
+
+def test_tag_on_every_new_endpoint():
+    for url, extra in [("/api/forecast", {}), ("/api/availability", {}), ("/api/assortment", {"banner": "ValuMax"}),
+                       ("/api/trade-spend", {})]:
+        ok = client.get(url, params={**extra, "attr": "Breakfast"})
+        assert ok.status_code == 200 and ok.json()["attr"] == "Breakfast", url
+        assert client.get(url, params={**extra, "attr": "Nope"}).status_code == 400, url

@@ -31,7 +31,7 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from . import calendar
+from . import attributes, calendar
 from .db import connect
 
 HORIZON = 13
@@ -45,12 +45,12 @@ BYS = ("total", "banner", "region", "segment")
 _SQL = """
 SELECT {key} AS key, region, week_ending, sum(dollars) AS dollars,
        coalesce(sum(dollars) FILTER (WHERE on_promo), 0) AS promo_dollars
-FROM v_sales WHERE {cond}
+FROM v_sales WHERE {cond} AND ($attr_upcs = [''] OR list_contains($attr_upcs, upc))
 GROUP BY ALL ORDER BY key, week_ending
 """
 
 
-def history(scope: str = "ours", by: str = "total") -> pd.DataFrame:
+def history(scope: str = "ours", by: str = "total", attr: str = "All") -> pd.DataFrame:
     if scope not in SCOPES:
         raise ValueError("scope must be ours or all")
     if by not in BYS:
@@ -58,9 +58,11 @@ def history(scope: str = "ours", by: str = "total") -> pd.DataFrame:
     key = "'Total'" if by == "total" else by
     con = connect(read_only=True)
     try:
-        df = con.execute(_SQL.format(key=key, cond=SCOPES[scope])).df()
+        df = con.execute(_SQL.format(key=key, cond=SCOPES[scope]), {"attr_upcs": attributes.sql_filter(attr)}).df()
     finally:
         con.close()
+    if df.empty:
+        raise ValueError(f"No sales for products tagged '{attr}'" + (" among our brands" if scope == "ours" else ""))
     df["week_ending"] = pd.to_datetime(df.week_ending)
     return df
 
@@ -172,8 +174,8 @@ def backtest(s: pd.DataFrame, H: pd.DataFrame, origins=ORIGINS) -> dict:
             "level": LEVEL, "week_band": _q(np.concatenate(week_ratio)), "total_band": _q(tot_ratio, TOTAL_LEVEL)}
 
 
-def forecast(scope: str = "ours", by: str = "total", history_weeks: int = 52) -> dict:
-    h = history(scope, by)
+def forecast(scope: str = "ours", by: str = "total", history_weeks: int = 52, attr: str = "All") -> dict:
+    h = history(scope, by, attr)
     out = []
     for key, g in h.groupby("key", sort=False):
         s, H = _series(g)
@@ -208,7 +210,7 @@ def forecast(scope: str = "ours", by: str = "total", history_weeks: int = 52) ->
         })
     out.sort(key=lambda r: -r["total"]["forecast"])
     last = h.week_ending.max()
-    return {"scope": scope, "by": by, "horizon": HORIZON, "level": LEVEL,
+    return {"scope": scope, "by": by, "attr": attr, "horizon": HORIZON, "level": LEVEL,
             "last_actual_week": last.date().isoformat(),
             "first_week": (last + pd.Timedelta(days=7)).date().isoformat(),
             "last_week": (last + pd.Timedelta(days=7 * HORIZON)).date().isoformat(),

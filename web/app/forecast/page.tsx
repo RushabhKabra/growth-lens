@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Kpi, Legend, PageHead, Select, Status } from "@/components/ui";
+import { Card, Kpi, Legend, PageHead, Select, Status, TagSelect } from "@/components/ui";
 import { qs, useApi } from "@/lib/api";
 import { AXIS, C, money, pct, tone } from "@/lib/format";
 
@@ -34,8 +34,9 @@ function trust(b: Backtest): { neg: boolean; text: string } {
 export default function ForecastPage() {
   const [scope, setScope] = useState("Our brands");
   const [by, setBy] = useState("Total");
+  const [attr, setAttr] = useState("All");
   const [key, setKey] = useState<string | null>(null);
-  const { data, loading, error } = useApi<Forecast>(`/api/forecast?${qs({ scope: scope === "Our brands" ? "ours" : "all", by: BY[by] })}`);
+  const { data, loading, error } = useApi<Forecast>(`/api/forecast?${qs({ scope: scope === "Our brands" ? "ours" : "all", by: BY[by], attr })}`);
   useEffect(() => setKey(null), [scope, by]);
   const s = data?.series.find((x) => x.key === key) ?? data?.series[0];
 
@@ -56,6 +57,7 @@ export default function ForecastPage() {
       <PageHead title="Forecast" lede={data ? `Weekly sales for the next 13 weeks, ${data.first_week} to ${data.last_week}, and the range they are likely to land in.` : "Weekly sales for the next 13 weeks, and the range they are likely to land in."}>
         <Select label="Scope" value={scope} options={["Our brands", "Whole category"]} onChange={setScope} />
         <Select label="Break down by" value={by} options={Object.keys(BY)} onChange={setBy} />
+        <TagSelect value={attr} onChange={setAttr} />
       </PageHead>
       <Status loading={loading} error={error} />
       {data && s && t && b && (

@@ -153,6 +153,19 @@ test("talking points read as sentences", async ({ page }) => {
   await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
 });
 
+test("a product tag narrows the assortment review and the forecast", async ({ page }) => {
+  await page.goto("/assortment");
+  await page.getByLabel("Retailer").selectOption("ValuMax");
+  await expect(page.getByTestId("asst-risk")).toContainText("5 of 10");
+  await page.getByLabel("Product tag").selectOption("Breakfast");
+  await expect(page.getByTestId("asst-risk")).toContainText("1 of 2");
+  await expect(page.getByTestId("asst-ours")).toContainText("English Muffins");
+  await expect(page.getByTestId("asst-ours")).not.toContainText("Sourdough");
+  await page.goto("/trade-spend");
+  await page.getByLabel("Product tag").selectOption("Barbecue season");
+  await expect(page.getByTestId("ts-spend")).toContainText("142 events");
+});
+
 test("assortment review names what to defend and what to offer", async ({ page }) => {
   await page.goto("/assortment");
   await page.getByLabel("Retailer").selectOption("ValuMax");

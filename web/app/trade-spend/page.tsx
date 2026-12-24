@@ -1,6 +1,7 @@
 "use client";
 import { AssumptionsPanel, useAssumptions, type Money } from "@/components/Assumptions";
-import { Card, Kpi, PageHead, Status } from "@/components/ui";
+import { useState } from "react";
+import { Card, Kpi, PageHead, Status, TagSelect } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { money, num, pct, tone } from "@/lib/format";
 
@@ -27,15 +28,20 @@ function PnlTable({ rows, by }: { rows: Row[]; by: "segment" | "market" }) {
 
 export default function TradeSpendPage() {
   const a = useAssumptions();
-  const { data, loading, error } = useApi<Data>(`/api/trade-spend${a.query ? `?${a.query}` : ""}`);
+  const [attr, setAttr] = useState("All");
+  const query = [a.query, attr !== "All" ? `attr=${encodeURIComponent(attr)}` : ""].filter(Boolean).join("&");
+  const { data, loading, error } = useApi<Data>(`/api/trade-spend${query ? `?${query}` : ""}`);
   const s = data?.summary;
   return (
     <>
       <PageHead title="Trade spend"
-                lede="Every promotion for our items in every market, latest 52 weeks, priced under the assumptions below. Change them to see how the answer moves." />
+                lede="Every promotion for our items in every market, latest 52 weeks, priced under the assumptions below. Change them to see how the answer moves.">
+        <TagSelect value={attr} onChange={setAttr} />
+      </PageHead>
       <Card title="Assumptions"><AssumptionsPanel defaults={data?.defaults} values={a.values} setValues={a.setValues} /></Card>
       <Status loading={loading} error={error} />
-      {s && (
+      {data && !s?.events && <p className="muted" data-testid="ts-empty">None of our promoted items carry the tag {attr}.</p>}
+      {!!s?.events && (
         <div className="grid g5" style={{ margin: "16px 0" }}>
           <Kpi testId="ts-spend" label="Trade spend (our share of discounts + fees)" value={money(s.total_spend)} delta={`${num(s.events)} events, ${num(s.events_paying_back)} paid back`} />
           <Kpi label="Extra margin it bought" value={money(s.total_incremental_margin)} delta="incremental units × our unit margin, less the dip" />
@@ -47,8 +53,8 @@ export default function TradeSpendPage() {
         </div>
       )}
       <div className="grid g2">
-        <Card title="By segment" note="Sorted with the biggest losses first.">{data && <PnlTable rows={data.pnl.by_segment} by="segment" />}</Card>
-        <Card title="By market" note="Saving at break-even funding: what our share of the discount would cost less if each event were funded at the share where it breaks even. It is the number to take into a funding negotiation, not a forecast.">{data && <PnlTable rows={data.pnl.by_market} by="market" />}</Card>
+        <Card title="By segment" note="Sorted with the biggest losses first.">{!!s?.events && <PnlTable rows={data!.pnl.by_segment} by="segment" />}</Card>
+        <Card title="By market" note="Saving at break-even funding: what our share of the discount would cost less if each event were funded at the share where it breaks even. It is the number to take into a funding negotiation, not a forecast.">{!!s?.events && <PnlTable rows={data!.pnl.by_market} by="market" />}</Card>
       </div>
     </>
   );

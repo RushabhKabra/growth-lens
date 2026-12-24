@@ -302,13 +302,13 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", mar
 
 @app.get("/api/trade-spend")
 def trade_spend(funded_pct: float | None = None, gross_margin_pct: float | None = None,
-                retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None):
-    """Portfolio trade-spend P&L (latest 52 weeks) under default or what-if assumptions."""
+                retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None, attr: str = "All"):
+    """Portfolio trade-spend P&L (latest 52 weeks) under default or what-if assumptions, optionally for one product tag."""
     try:
-        out = analytics.promo_portfolio(52, _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee))
+        out = analytics.promo_portfolio(52, _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee), attr)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return {k: out[k] for k in ("summary", "pnl", "assumptions", "defaults")}
+    return {k: out[k] for k in ("summary", "pnl", "assumptions", "defaults", "attr")}
 
 
 @app.get("/api/plan")
@@ -418,10 +418,10 @@ def scorecard(by: str = "banner", weeks: int = 4):
 
 
 @app.get("/api/availability")
-def out_of_stocks(banner: str = "All"):
+def out_of_stocks(banner: str = "All", attr: str = "All"):
     """Possible out-of-stocks from store POS: out now, lost sales, repeat problems, every outage."""
     try:
-        return availability.view(banner)
+        return availability.view(banner, attr)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -445,11 +445,11 @@ def store_detail(store: str):
 
 
 @app.get("/api/forecast")
-def sales_forecast(scope: str = "ours", by: str = "total"):
+def sales_forecast(scope: str = "ours", by: str = "total", attr: str = "All"):
     """13-week sales forecast with ranges and a backtest, for our brands or the category,
-    in total or by retailer, region or segment."""
+    in total or by retailer, region or segment, optionally for one product tag."""
     try:
-        return forecast.forecast(scope, by)
+        return forecast.forecast(scope, by, attr=attr)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -500,10 +500,10 @@ def panel():
 
 
 @app.get("/api/assortment")
-def assortment_review(banner: str = "ValuMax"):
+def assortment_review(banner: str = "ValuMax", attr: str = "All"):
     """Our items a retailer may cut, what each cut costs us, and weak competitor items to argue against."""
     try:
-        return assortment.review(banner)
+        return assortment.review(banner, attr)
     except ValueError as e:
         raise HTTPException(400, str(e))
 
