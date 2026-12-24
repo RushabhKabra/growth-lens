@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Kpi, Legend, PageHead, Severity, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { AXIS, C, colourFor, money, pct, pts, tone } from "@/lib/format";
@@ -31,6 +31,19 @@ export default function HomePage() {
   const pr = useApi<Portfolio>("/api/promotions/portfolio");
   const op = useApi<{ rows: Gap[] }>("/api/opportunities?limit=25");
   const pm = useApi<{ segments: { segment: string; yoy: number }[] }>("/api/premium");
+  const fc = useApi<{ last_week: string; series: { forecast: { week_ending: string; forecast: number; low: number; high: number; year_ago: number | null }[];
+    total: { forecast: number; low: number; high: number; vs_year_ago: number | null } }[] }>("/api/forecast");
+  const fcSeries = fc.data?.series[0];
+  const fcTotal = fcSeries?.total;
+  // Actual weeks, then the forecast joined to the latest actual week so the lines meet.
+  const trend: (Partial<Trend> & { week_ending: string; forecast?: number; band?: [number, number] })[] = [...(s.data?.trend ?? [])];
+  if (fcSeries && trend.length) {
+    const last = trend[trend.length - 1];
+    trend[trend.length - 1] = { ...last, forecast: last.dollars, band: [last.dollars!, last.dollars!] };
+    for (const f of fcSeries.forecast)
+      trend.push({ week_ending: f.week_ending, dollars_ya: f.year_ago, forecast: f.forecast, band: [f.low, f.high] });
+  }
+  const trendWithForecast = trend;
 
   const d = o.data;
   const alerts = al.data?.alerts ?? [];
@@ -72,22 +85,27 @@ export default function HomePage() {
       <div className="row" style={{ marginBottom: 16 }}>
         <section className="card wide">
           <div className="card-head">
-            <h2>Weekly sales against a year ago</h2>
-            <Legend items={[{ name: "Latest 52 weeks", colour: C.ours }, { name: "Year ago", colour: C.comp2 }]} />
+            <h2>Weekly sales against a year ago, and the next 13 weeks</h2>
+            <Legend items={[{ name: "Latest 52 weeks", colour: C.ours }, { name: "Year ago", colour: C.comp2 }, { name: "Forecast", colour: C.ours2 }]} />
           </div>
-          <div style={{ height: 260 }}>
+          <div style={{ height: 260 }} data-testid="home-trend">
             <ResponsiveContainer>
-              <LineChart data={s.data?.trend ?? []} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+              <ComposedChart data={trendWithForecast} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
                 <CartesianGrid stroke={C.line} vertical={false} />
                 <XAxis dataKey="week_ending" tick={AXIS} minTickGap={40} />
                 <YAxis tick={AXIS} tickFormatter={(v) => money(v)} width={60} domain={["auto", "auto"]} />
-                <Tooltip formatter={(v: number) => money(v)} />
+                <Tooltip formatter={(v: number | [number, number]) => (Array.isArray(v) ? `${money(v[0])} to ${money(v[1])}` : money(v))} />
+                <Area dataKey="band" name="Likely range" stroke="none" fill="#dbe5ef" fillOpacity={0.9} isAnimationActive={false} />
                 <Line dataKey="dollars_ya" name="Year ago" stroke={C.comp2} dot={false} strokeWidth={1.5} isAnimationActive={false} />
                 <Line dataKey="dollars" name="Latest 52 weeks" stroke={C.ours} dot={false} strokeWidth={2.5} isAnimationActive={false} />
-              </LineChart>
+                <Line dataKey="forecast" name="Forecast" stroke={C.ours2} strokeDasharray="6 4" dot={false} strokeWidth={2.5} isAnimationActive={false} />
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
-          <p className="note small muted" style={{ marginTop: 8 }}>Dips after spikes are the weeks after promotions.</p>
+          <p className="note small muted" style={{ marginTop: 8 }} data-testid="home-forecast">
+            {fcTotal ? <>Next 13 weeks: <strong>{money(fcTotal.forecast)}</strong> (likely {money(fcTotal.low)} to {money(fcTotal.high)}), {pct(fcTotal.vs_year_ago)} against the same weeks last year. <Link href="/forecast" className="link-more">Forecast</Link></>
+              : "Dips after spikes are the weeks after promotions."}
+          </p>
         </section>
 
         <section className="card side stack" data-testid="alerts-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>

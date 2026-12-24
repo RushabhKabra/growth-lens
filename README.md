@@ -34,6 +34,7 @@ A working tool for a Growth Intelligence Analyst at a Canadian bakery company. I
 | | Planning calendar of holiday weeks for any year to 2035 by region, what each holiday and each °C is worth per segment, and weather against normal with a live forecast | `/calendar`, `make weather` |
 | | Talking points per retailer in plain sentences, also sent as a sales edition PDF with the Monday report | `/talking-points` |
 | | KPI alerts: rules on our sales, share, price index and promotion results by retailer and segment, against the same weeks a year ago; new, ongoing, acknowledged and cleared across weeks; on the landing page and in the Monday report. Thresholds in `config/alert_rules.json` | `/alerts`, `python -m growthlens.alerts` |
+| | Sales forecast: the next 13 weeks for our brands or the category, in total or by retailer, region or segment, from trend, season, holiday weeks and last year's promotion weeks. Ranges come from a backtest from 13 past starting points (about 80% of past weeks fell inside), scored against "same week last year". Also on Home | `/forecast`, `python -m growthlens.forecast` |
 | | Monday routine: an inbox folder, feed freshness per source, and an issue register that remembers new, recurring, acknowledged and resolved issues | `/quality`, `make weekly` |
 | | Per-person sign-in for a shared deploy: accounts with viewer, analyst and admin roles, checked on every API call, with the audit log under each person's name (off for local use) | `/login`, `python -m growthlens.auth` |
 

@@ -24,6 +24,7 @@ from growthlens import (
     audit,
     auth,
     config,
+    forecast,
     mapping,
     nlq,
     pipeline,
@@ -334,6 +335,16 @@ def scorecard(by: str = "banner", weeks: int = 4):
         raise HTTPException(400, "weeks must be between 1 and 52")
     df = alerts.sales_metrics(by, weeks)
     return {"by": by, "weeks": weeks, "rows": json.loads(df.to_json(orient="records", date_format="iso"))}
+
+
+@app.get("/api/forecast")
+def sales_forecast(scope: str = "ours", by: str = "total"):
+    """13-week sales forecast with ranges and a backtest, for our brands or the category,
+    in total or by retailer, region or segment."""
+    try:
+        return forecast.forecast(scope, by)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 class AlertAck(BaseModel):

@@ -23,6 +23,7 @@ const PAGES: [string, string, RegExp][] = [
   ["/calendar", "calendar", /^Holidays and weather$/],
   ["/planner", "planner", /^Promotion planner$/],
   ["/alerts", "kpi-alerts", /^Alerts$/],
+  ["/forecast", "forecast", /^Forecast$/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -92,6 +93,20 @@ test("ask a follow-up that changes only what it mentions", async ({ page }) => {
   await shot(page, "ask-follow-up");
   await page.getByTestId("ask-new").click();
   await expect(page.getByTestId("ask-thread")).toHaveCount(0);
+});
+
+test("forecast shows 13 weeks with ranges, a backtest and a breakdown", async ({ page }) => {
+  await page.goto("/forecast");
+  await expect(page.getByTestId("fc-total")).toContainText(/likely \$[\d.]+M to \$[\d.]+M/);
+  await expect(page.getByTestId("fc-weeks").locator("tbody tr")).toHaveCount(13);
+  await expect(page.getByTestId("fc-weeks")).toContainText("Christmas");
+  await expect(page.getByTestId("fc-trust")).toContainText("same week last year");
+  await page.getByLabel("Break down by").selectOption("Retailer");
+  await expect(page.getByTestId("fc-series").locator("tbody tr")).toHaveCount(4);
+  await page.getByTestId("fc-series").getByText("ValuMax").click();
+  await expect(page.getByRole("heading", { name: /ValuMax: weekly sales and forecast/ })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByTestId("home-forecast")).toContainText("Next 13 weeks");
 });
 
 test("weekly report builds PDF and Excel", async ({ page }) => {

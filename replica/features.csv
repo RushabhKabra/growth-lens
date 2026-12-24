@@ -19,7 +19,7 @@ Distribution gaps and voids,analysis,should,yes,yes,crisp,/opportunities SKU by 
 Store-level drill-down,analysis,should,yes,partial,crisp,store ids used in quality checks; no store screen
 Out-of-stock detection and root cause,analysis,should,yes,no,crisp,report.py says out-of-stocks are not in the data
 Inventory monitoring,analysis,could,yes,no,crisp,No inventory data in the model
-Sales forecasting,analysis,should,yes,partial,both,Weather forecast and holiday calendar exist; no forward sales forecast
+Sales forecasting,analysis,should,yes,yes,both,"/forecast: 13 weeks by retailer, region or segment with ranges set from a backtest; beats same-week-last-year. No weather or store-level forecast"
 Event impact from weather and holidays,analysis,should,yes,yes,crisp,/calendar and make weather
 KPI alerts on business metrics,monitoring,must,yes,yes,both,/alerts and the Monday report: rules in config/alert_rules.json on sales share price index and promo net by retailer and segment
 Pre-built report templates and dashboards,reporting,must,yes,yes,both,Every page plus Evidence and Power BI
