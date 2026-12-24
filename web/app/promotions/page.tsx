@@ -1,10 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
 import { Bar, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Kpi, Legend, PageHead, Select, Status } from "@/components/ui";
+import { Card, EmptyNote, Kpi, Legend, PageHead, Select, Status } from "@/components/ui";
 import { AssumptionsPanel, useAssumptions, type Money } from "@/components/Assumptions";
 import SqlPeek from "@/components/SqlPeek";
-import { qs, useApi } from "@/lib/api";
+import { NEEDS_DATA, qs, useApi } from "@/lib/api";
+import { useCompany } from "@/lib/company";
 import { AXIS, C, money, num, pct, tone } from "@/lib/format";
 
 type Ev = { event: number; start: string; weeks: number; depth_pct: number; units: number; baseline: number; incremental: number; lift_pct: number; post_dip_pct: number | null; spend: number; roi: number; breakeven_lift: number | null; breakeven_funded_pct: number; competitor_promo_weeks: number; lift_low: number | null; lift_high: number | null; holiday?: string | null; net_lift_pct: number; retailer_gain: number; retailer_breakeven_funded_pct: number; win_win: boolean; fair_funded_pct: number | null; roi_low?: number | null; roi_high?: number | null };
@@ -58,13 +59,16 @@ function PortfolioStrip() {
 
 export default function PromotionsPage() {
   const f = useApi<{ our_segments: string[]; markets: string[] }>("/api/filters");
-  const [pick, setPick] = useState("Maple Hearth|Hamburger Buns");
-  const [market, setMarket] = useState("Northway Grocers - Ontario");
+  const co = useCompany();
+  const [chosenPick, setPick] = useState<string | null>(null);
+  const [chosenMarket, setMarket] = useState<string | null>(null);
+  const pick = chosenPick ?? co?.start.promo.slice(0, 2).join("|") ?? "";
+  const market = chosenMarket ?? co?.start.promo[2] ?? "";
   const [brand, segment] = pick.split("|");
   const banner = market.split(" - ")[0];
   const asm = useAssumptions();
   const [seasonalOn, setSeasonalOn] = useState(true);
-  const { data, loading, error } = useApi<Data>(`/api/promotions?${qs({ brand, segment, market })}${asm.query ? `&${asm.query}` : ""}${seasonalOn ? "" : "&seasonal=false"}`);
+  const { data, loading, error } = useApi<Data>(!pick ? null : `/api/promotions?${qs({ brand, segment, market })}${asm.query ? `&${asm.query}` : ""}${seasonalOn ? "" : "&seasonal=false"}`);
   const s = data?.summary ?? {};
   const cal = useMemo(() => {
     const rows = (data?.calendar ?? []).filter((c) => c.banner === banner);
@@ -77,6 +81,7 @@ export default function PromotionsPage() {
   return (
     <>
       <PageHead title="Promotion performance" lede="Lift against a seasonal baseline that takes out holidays, weather, regular price and distribution, with what each event needed to pay back and what the retailer made." />
+      <EmptyNote />
       <PortfolioStrip />
       <h2 style={{ margin: "8px 0 10px" }}>One product line in one market</h2>
       <div className="toolbar" style={{ marginBottom: 12 }}>
@@ -87,7 +92,7 @@ export default function PromotionsPage() {
           Baseline adjusts for season, holidays and weather
         </label>
       </div>
-      <Card title="Assumptions" className="small"><AssumptionsPanel defaults={data?.defaults} values={asm.values} setValues={asm.setValues} /></Card>
+      {!error?.startsWith(NEEDS_DATA) && <Card title="Assumptions" className="small"><AssumptionsPanel defaults={data?.defaults} values={asm.values} setValues={asm.setValues} /></Card>}
       <div style={{ height: 12 }} />
       <Status loading={loading} error={error} />
       {s.scope && <p className="small muted" style={{ margin: "0 0 8px" }} data-testid="promo-scope">Scope: {s.scope}. The portfolio figure for all items and markets is on the landing page and in the Monday report. Baseline: {s.baseline_method}.</p>}
@@ -157,7 +162,7 @@ export default function PromotionsPage() {
                     {cal.weeks.map((w) => {
                       const c = cal.cell.get(`${b}|${w}`);
                       return <td key={w} title={c ? `${c.upcs_on_promo} items, ${(c.avg_discount * 100).toFixed(0)}% off` : "No promo"}
-                                 style={{ background: c ? (b === "Maple Hearth" || b === "Hearthstone" ? "#f1d5c4" : "#dfe5e8") : undefined }}>
+                                 style={{ background: c ? (co?.our_brands.includes(b) ? "#f1d5c4" : "#dfe5e8") : undefined }}>
                         {c ? `${(c.avg_discount * 100).toFixed(0)}` : ""}</td>;
                     })}
                   </tr>

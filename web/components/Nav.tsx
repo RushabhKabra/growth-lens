@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useCompany } from "@/lib/company";
 
 type NavItem = { href: string; label: string; count?: "alerts" | "issues" };
 
@@ -71,6 +72,7 @@ function Account({ path }: { path: string }) {
 }
 
 function Brand() {
+  const co = useCompany(true);
   return (
     <Link href="/" className="brand" aria-label="Growth Lens home">
       <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
@@ -80,7 +82,7 @@ function Brand() {
       </svg>
       <span>
         <span className="brand-name" style={{ display: "block" }}>Growth Lens</span>
-        <span className="sub">Maple Hearth Bakeries</span>
+        <span className="sub">{co?.name ?? "\u00a0"}</span>
       </span>
     </Link>
   );

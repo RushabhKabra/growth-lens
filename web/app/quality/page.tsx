@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Legend, PageHead, Select, Severity, Status } from "@/components/ui";
 import SqlPeek from "@/components/SqlPeek";
+import { useCompany } from "@/lib/company";
 import { postJSON, qs, useApi } from "@/lib/api";
 import { AXIS, C, num } from "@/lib/format";
 
@@ -37,8 +38,10 @@ export default function QualityPage() {
   const [nonce, setNonce] = useState(0);
   const { data, loading, error } = useApi<Data>(`/api/quality?n=${nonce}`);
   const [sev, setSev] = useState("All");
-  const [stream, setStream] = useState<{ banner: string; region: string }>({ banner: "Lakeshore Foods", region: "Quebec" });
-  const pts = useApi<Point[]>(`/api/quality/stream?${qs(stream)}`);
+  const co = useCompany();
+  const [chosen, setStream] = useState<{ banner: string; region: string } | null>(null);
+  const stream = chosen ?? { banner: co?.start.stream[0] ?? "", region: co?.start.stream[1] ?? "" };
+  const pts = useApi<Point[]>(stream.banner ? `/api/quality/stream?${qs(stream)}` : null);
   const [running, setRunning] = useState(false);
   const [stat, setStat] = useState("All");
   const issues = (data?.issues ?? []).filter((i) => (sev === "All" || i.severity === sev) && (stat === "All" || i.status === stat));

@@ -32,13 +32,11 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches, Pt
 
-from . import analytics, assortment, config
+from . import analytics, assortment, company, config
 from . import forecast as fc
 from .db import connect
 
 OUT_DIR = config.EXPORT_DIR / "decks"
-COMPANY = "Maple Hearth Bakeries"
-PREMIUM = "Hearthstone"
 
 # Colours mirror the web app's tokens (web/app/globals.css).
 INK, MUTED, LINE = "15181C", "5D656B", "E6E4DE"
@@ -78,7 +76,7 @@ def pts(x: float) -> str:
 
 # ------------------------------------------------------------------ data
 def banners() -> list[str]:
-    return [str(b) for b in analytics.q("banner_scorecard").banner]
+    return [str(b) for b in analytics.q("banner_scorecard", premium="").dropna(subset=["our_l52"]).banner]
 
 
 def _df(sql: str, *params) -> pd.DataFrame:
@@ -93,7 +91,7 @@ def gather(banner: str) -> dict:
     """Every number the deck shows, for one retailer."""
     if banner not in banners():
         raise ValueError(f"Unknown retailer: {banner}")
-    sc = analytics.q("banner_scorecard").set_index("banner").loc[banner]
+    sc = analytics.q("banner_scorecard", premium=analytics.premium_brand()).set_index("banner").loc[banner]
     week = _df("SELECT max(week_ending) AS w FROM v_sales").w.iloc[0]
 
     share = _df("""
@@ -102,14 +100,15 @@ def gather(banner: str) -> dict:
         FROM v_sales WHERE banner = ? GROUP BY brand""", banner)
     share["share"] = share.l52 / share.l52.sum()
     share["share_chg_pts"] = (share.share - share.p52 / share.p52.sum()) * 100
-    share = share.sort_values("share", ascending=False).reset_index(drop=True)
+    share = _top_brands(share.sort_values("share", ascending=False).reset_index(drop=True))
 
     segs = _df("""
         SELECT segment, sum(dollars) FILTER (WHERE l52_bucket = 'L52') AS l52, sum(dollars) FILTER (WHERE l52_bucket = 'P52') AS p52,
                bool_or(brand = ?) AS premium
-        FROM v_sales WHERE banner = ? AND is_ours GROUP BY segment""", PREMIUM, banner)
+        FROM v_sales WHERE banner = ? AND is_ours GROUP BY segment""", analytics.premium_brand(), banner)
+    segs = segs[(segs.l52 > 0) & (segs.p52 > 0)]                    # sold in both years, so a change means something
     segs["yoy"] = segs.l52 / segs.p52 - 1
-    segs = segs.sort_values("yoy", ascending=False).reset_index(drop=True)
+    segs = segs.nlargest(MAX_BARS, "l52").sort_values("yoy", ascending=False).reset_index(drop=True)
 
     f = next(s for s in fc.forecast("ours", "banner")["series"] if s["key"] == banner)
     ya = _df("SELECT week_ending, sum(dollars) AS d FROM v_sales WHERE banner = ? AND is_ours GROUP BY 1", banner)
@@ -117,17 +116,34 @@ def gather(banner: str) -> dict:
     pf = pd.DataFrame(analytics.promo_portfolio(52)["events"])
     ev = pf[pf.market.str.startswith(banner + " - ")] if len(pf) else pf
     promo = (ev.groupby("segment").agg(events=("event", "size"), lift=("lift_pct", "median"), retailer_gain=("retailer_gain", "sum"))
-             .reset_index().sort_values("retailer_gain", ascending=False).reset_index(drop=True)) if len(ev) else pd.DataFrame()
+             .reset_index().nlargest(MAX_BARS, "events").sort_values("retailer_gain", ascending=False).reset_index(drop=True)) if len(ev) else pd.DataFrame()
 
     opps = pd.DataFrame(analytics.opportunities(100)["rows"])
     gaps = (opps[(opps.banner == banner) & (opps.year1_net_margin > 0)].sort_values("upside_annual", ascending=False)
             .head(5).reset_index(drop=True)) if len(opps) else pd.DataFrame()
 
     dnq = [x for x in analytics.overview()["do_not_quote"] if x.lower().startswith(banner.lower())]
-    assort = pd.DataFrame(assortment.review(banner)["items"])
-    return {"assort": assort, "banner": banner, "week": pd.Timestamp(week).date(), "sc": sc, "share": share, "segs": segs,
+    try:
+        assort = pd.DataFrame(assortment.review(banner)["items"])
+    except company.NeedsData:                    # no distribution data: the deck leaves that slide out
+        assort = None
+    return {"co": company.profile(), "assort": assort, "banner": banner, "week": pd.Timestamp(week).date(), "sc": sc, "share": share, "segs": segs,
             "forecast": f, "weekly": dict(zip(pd.to_datetime(ya.week_ending), ya.d)),
             "events": ev, "promo": promo, "gaps": gaps, "do_not_quote": dnq}
+
+
+MAX_BRANDS, MAX_BARS = 7, 12             # what fits on a slide
+
+
+def _top_brands(share: pd.DataFrame) -> pd.DataFrame:
+    """Our brands, private label and the biggest others, with the rest added up in one line."""
+    if len(share) <= MAX_BRANDS:
+        return share
+    keep = share.assign(first=share.ours | share.pl).sort_values(["first", "share"], ascending=False).head(MAX_BRANDS - 1).index
+    rest = share.drop(keep)
+    others = pd.DataFrame([{"brand": f"{len(rest)} other brands", "ours": bool(rest.ours.any()), "pl": False, "l52": rest.l52.sum(),
+                            "p52": rest.p52.sum(), "share": rest.share.sum(), "share_chg_pts": rest.share_chg_pts.sum()}])
+    return pd.concat([share.loc[keep].sort_values("share", ascending=False), others], ignore_index=True)
 
 
 def asks(d: dict) -> list[tuple[str, str]]:
@@ -138,30 +154,44 @@ def asks(d: dict) -> list[tuple[str, str]]:
         products = list(dict.fromkeys(g.description))
         regions = list(dict.fromkeys(g.region))
         if len(products) == 1:
-            head = f"List {_short(products[0])} in {_join(regions)}"
+            head = f"List {_short(products[0], d)} in {_join(regions)}"
             detail = (f"About {money(g.upside_annual.sum())} a year in sales for {d['banner']}; "
                       "it is stocked well below where it sells best.")
         else:
             head = f"Fill {len(g)} listing gaps for {len(products)} of our items"
             detail = (f"About {money(g.upside_annual.sum())} a year in sales for {d['banner']}, "
-                      f"starting with {_short(products[0])} in {g.region.iloc[0]}.")
+                      f"starting with {_short(products[0], d)} in {g.region.iloc[0]}.")
         out.append((head, detail))
     p = d["promo"]
     if len(p) and (p.retailer_gain > 0).any():
-        good = p[p.retailer_gain > 0].segment.tolist()
-        out.append((f"Move promotion weeks toward {_join(good)}",
-                    "These promotions grew the category and earned you margin; mainstream loaf deals cost margin."))
+        good, bad = p[p.retailer_gain > 0].segment.tolist(), p[p.retailer_gain <= 0].segment.tolist()
+        out.append((f"Move promotion weeks toward {_join(good[:3])}",
+                    "These promotions grew the category and earned you margin"
+                    + (f"; deals on {_join(bad[-2:])} cost margin." if bad else ".")))
     if pd.notna(d["sc"].premium_yoy) and d["sc"].premium_yoy > 0:
         prem = d["segs"][d["segs"].premium]
         best = f" {prem.iloc[0].segment} {pct(prem.iloc[0].yoy, 0)}." if len(prem) else "."
-        out.append(("More shelf space for Hearthstone, our premium line",
-                    f"Hearthstone grew {pct(d['sc'].premium_yoy, 0)} here this year;{best}"))
+        name = d["co"]["premium_brand"]
+        out.append((f"More shelf space for {name}, our premium line",
+                    f"{name} grew {pct(d['sc'].premium_yoy, 0)} here this year;{best}"))
+    if not out:
+        t = d["forecast"]["total"]
+        out.append(("Agree the plan for the next 13 weeks",
+                    f"We expect about {money(t['forecast'])} of sales here, if last year's promotion weeks repeat."))
     return out[:3]
 
 
-def _short(desc: str) -> str:
-    """'Maple Hearth English Muffins 6 pk' -> 'English Muffins'."""
-    return re.sub(r"\s+[\d%][^\s]*\s*(g|pk|ct)?\b.*$", "", desc.replace("Maple Hearth ", "").replace("Hearthstone ", "Hearthstone ")).strip()
+def _short(desc: str, d: dict) -> str:
+    """'Maple Hearth English Muffins 6 pk' -> 'English Muffins'. The premium brand keeps its name."""
+    for b in sorted(d["co"]["our_brands"], key=len, reverse=True):
+        if b != d["co"]["premium_brand"] and desc.startswith(b + " "):
+            desc = desc[len(b) + 1:]
+            break
+    return re.sub(r"\s+[\d%][^\s]*\s*(g|pk|ct)?\b.*$", "", desc).strip()
+
+
+def _count(n: int) -> str:
+    return f"{ {2: 'two', 3: 'three', 4: 'four', 5: 'five'}.get(n, n) } brands"
 
 
 def _join(xs: list[str]) -> str:
@@ -206,7 +236,7 @@ def _box(slide, x, y, w, h, fill=TINT, name=None):
     return s
 
 
-def _slide(prs, title: str | None, d: dict, n: int, dark: bool = False):
+def _slide(prs, title: str | None, d: dict, dark: bool = False):
     s = prs.slides.add_slide(prs.slide_layouts[6])                  # blank
     if dark:
         s.background.fill.solid()
@@ -214,9 +244,10 @@ def _slide(prs, title: str | None, d: dict, n: int, dark: bool = False):
     if title:
         _text(s, M, Inches(0.45), W - 2 * M, Inches(1.1), title, size=32, bold=True, font=HEAD,
               color="FFFFFF" if dark else INK, anchor=MSO_ANCHOR.BOTTOM, name="Title")
-    foot = f"{COMPANY} · {d['banner']} · week ending {d['week']:%b %d, %Y} · synthetic demo data"
+    foot = (f"{d['co']['name']} · {d['banner']} · week ending {d['week']:%b %d, %Y}"
+            + (" · synthetic demo data" if d["co"]["demo"] else ""))
     _text(s, M, Inches(6.95), Inches(9), Inches(0.3), foot, size=10, color=ON_DARK if dark else MUTED, name="Footer")
-    _text(s, W - M - Inches(1), Inches(6.95), Inches(1), Inches(0.3), str(n), size=10,
+    _text(s, W - M - Inches(1), Inches(6.95), Inches(1), Inches(0.3), str(len(prs.slides)), size=10,
           color=ON_DARK if dark else MUTED, align=PP_ALIGN.RIGHT, name="Slide number")
     return s
 
@@ -336,20 +367,20 @@ def _numbered(slide, x, y, i, head, detail, w, dark=False):
 
 
 # ------------------------------------------------------------------ slides
-def _title_slide(prs, d):
-    s = _slide(prs, None, d, 1, dark=True)
+def _title_slide(prs, d, the_asks):
+    s = _slide(prs, None, d, dark=True)
     _text(s, M, Inches(2.0), Inches(10), Inches(0.4), "CATEGORY REVIEW", size=14, bold=True, color=ON_DARK)
-    _text(s, M, Inches(2.5), Inches(11.5), Inches(1.9), [COMPANY, f"and {d['banner']}"], size=44, bold=True,
+    _text(s, M, Inches(2.5), Inches(11.5), Inches(1.9), [d["co"]["name"], f"and {d['banner']}"], size=44, bold=True,
           font=HEAD, color="FFFFFF", name="Title")
     _text(s, M, Inches(4.6), Inches(11), Inches(0.9),
-          f"Bread and baked goods: the latest 52 weeks to {d['week']:%B %d, %Y}, and the next 13", size=18, color=ON_DARK)
-    _notes(s, f"Category review with the {d['banner']} buyer. Goal: agree the three asks on the last slide. "
+          f"{'Bread and baked goods' if d['co']['demo'] else 'Our category' if d['co']['category'] == 'the category' else d['co']['category'].capitalize()}: the latest 52 weeks to {d['week']:%B %d, %Y}, and the next 13", size=18, color=ON_DARK)
+    _notes(s, f"Category review with the {d['banner']} buyer. Goal: agree the {['one ask', 'two asks', 'three asks'][len(the_asks) - 1]} on the last slide. "
               "About 15 minutes, leaving time for their questions.")
 
 
 def _summary_slide(prs, d, the_asks):
     sc, t = d["sc"], d["forecast"]["total"]
-    s = _slide(prs, f"Where we stand at {d['banner']}", d, 2)
+    s = _slide(prs, f"Where we stand at {d['banner']}", d)
     gap = Inches(0.3)
     cw = (W - 2 * M - 2 * gap) / 3
     _stat(s, M, TOP, cw, Inches(2.15), money(sc.our_l52), "Our sales, latest 52 weeks",
@@ -374,8 +405,8 @@ def _category_slide(prs, d):
     ours_chg = float(sh[sh.ours].share_chg_pts.sum())
     pl_chg = float(sh[sh.pl].share_chg_pts.sum())
     title = (f"Private label gained {pl_chg:.1f} pts at {d['banner']} this year" if pl_chg > 0.5
-             else f"Who sells bread at {d['banner']}")
-    s = _slide(prs, title, d, 3)
+             else f"Who sells {d['co']['category']} at {d['banner']}")
+    s = _slide(prs, title, d)
     _hbar(s, "Brand share chart", "Share of category sales, latest 52 weeks", sh.brand, sh.share,
           [OURS if o else PL if p else COMP2 for o, p in zip(sh.ours, sh.pl)], "0.0%")
     _box(s, PANEL_X, TOP, PANEL_W, Inches(4.9), name="Share change panel")
@@ -388,16 +419,16 @@ def _category_slide(prs, d):
               color=POS if r.share_chg_pts > 0.05 else NEG if r.share_chg_pts < -0.05 else MUTED, align=PP_ALIGN.RIGHT)
         y += Inches(0.5)
     _text(s, PANEL_X + PAD, TOP + Inches(4.1), PANEL_W - 2 * PAD, Inches(0.5),
-          [[("Our two brands together  ", {"bold": True}), (pts(ours_chg), {"color": POS if ours_chg > 0 else NEG, "bold": True})]],
+          [[(f"Our {_count(len(d['co']['our_brands']))} together  " if len(d["co"]["our_brands"]) > 1 else "Our brand  ", {"bold": True}), (pts(ours_chg), {"color": POS if ours_chg > 0 else NEG, "bold": True})]],
           size=14)
-    _notes(s, f"Our brands' share moved {pts(ours_chg)}; private label {pts(pl_chg)}. "
+    _notes(s, f"Our brands' share moved {pts(ours_chg)}; {f'private label {pts(pl_chg)}' if sh.pl.any() else 'there is no private label in the data'}. "
               "Dollar share of the category at this retailer, latest 52 weeks against the 52 before.")
 
 
 def _trend_slide(prs, d):
     f, t = d["forecast"], d["forecast"]["total"]
     hist, fut = f["history"], f["forecast"]
-    s = _slide(prs, "Our sales, the last 52 weeks and the next 13", d, 4)
+    s = _slide(prs, "Our sales, the last 52 weeks and the next 13", d)
     weeks = [pd.Timestamp(h["week_ending"]) for h in hist] + [pd.Timestamp(w["week_ending"]) for w in fut]
     year_ago = [d["weekly"].get(w - pd.Timedelta(days=364)) for w in weeks]
     cd = CategoryChartData()
@@ -445,9 +476,9 @@ def _trend_slide(prs, d):
 def _segments_slide(prs, d):
     sg = d["segs"]
     prem_yoy = d["sc"].premium_yoy
-    title = (f"Hearthstone, our premium line, grew {pct(prem_yoy, 0)} here" if pd.notna(prem_yoy) and prem_yoy > 0
+    title = (f"{d['co']['premium_brand']}, our premium line, grew {pct(prem_yoy, 0)} here" if pd.notna(prem_yoy) and prem_yoy > 0
              else f"Our segments at {d['banner']}")
-    s = _slide(prs, title, d, 5)
+    s = _slide(prs, title, d)
     _hbar(s, "Segment growth chart", "Our sales by segment, against the year before", sg.segment, sg.yoy,
           [POS if v > 0 else NEG for v in sg.yoy], '"+"0%;"−"0%;0%')
     grow = sg[sg.yoy > 0]
@@ -457,7 +488,7 @@ def _segments_slide(prs, d):
     for r in grow.head(4).itertuples():
         _text(s, PANEL_X + PAD, y, PANEL_W - 2 * PAD, Inches(0.75),
               [[(r.segment, {"bold": True}), (f"  {pct(r.yoy, 0)}", {"color": POS, "bold": True})],
-               [(f"{money(r.l52)} a year" + (", Hearthstone" if r.premium else ""), {"color": MUTED})]], size=14)
+               [(f"{money(r.l52)} a year" + (f", {d['co']['premium_brand']}" if r.premium else ""), {"color": MUTED})]], size=14)
         y += Inches(0.9)
     if not len(grow):
         _text(s, PANEL_X + PAD, y, PANEL_W - 2 * PAD, Inches(0.7), "None of our segments grew here this year.", size=14, color=MUTED)
@@ -474,7 +505,7 @@ def _promo_slide(prs, d):
         title = f"{len(good)} of {len(p)} segments' promotions earned {d['banner']} margin"
     else:
         title = f"What our promotions did for {d['banner']}"
-    s = _slide(prs, title, d, 6)
+    s = _slide(prs, title, d)
     if not len(p):
         _text(s, M, TOP, Inches(10), Inches(0.5), "No promotions of ours ran here in the latest 52 weeks.", size=16)
         return
@@ -498,7 +529,7 @@ def _gaps_slide(prs, d):
     g = d["gaps"]
     title = (f"{len(g)} listings would add about {money(g.upside_annual.sum())} a year in sales" if len(g)
              else f"Distribution at {d['banner']}")
-    s = _slide(prs, title, d, 7)
+    s = _slide(prs, title, d)
     if not len(g):
         _text(s, M, TOP, Inches(10), Inches(0.5), "No listing gaps worth raising this time.", size=16)
         return
@@ -533,7 +564,10 @@ def _why_keep(r) -> str:
         bits.append(f"growing {pct(r.yoy_pct, 0)} here")
     if r.seg_items == 1:
         bits.append(f"the only {r.segment.lower()} on the shelf")
-    bits.append(f"{money(r.category_loss)} a year would leave the category with it")
+    if pd.notna(r.category_loss):              # known only with brand-switching data
+        bits.append(f"{money(r.category_loss)} a year would leave the category with it")
+    if not bits:
+        bits.append(f"{money(r.dollars_l52)} a year in sales here")
     t = "; ".join(bits)
     return t[0].upper() + t[1:]
 
@@ -552,11 +586,16 @@ def _assortment_slide(prs, d):
     a = d["assort"]
     low = a[a.at_risk].sort_values("per_point", ascending=False)
     ours, comp = low[low.is_ours], low[~low.is_ours]
+    if len(low) > MAX_BARS:                      # a long shelf: chart our weakest, then the weakest of the others
+        mine = ours.tail(MAX_BARS // 2)
+        shown = pd.concat([mine, comp.tail(MAX_BARS - len(mine))]).sort_values("per_point", ascending=False)
+    else:
+        shown = low
     title = ("Why our slower items still earn their space" if len(ours)
              else f"All our items sell above the bottom quarter at {d['banner']}")
-    s = _slide(prs, title, d, 8)
+    s = _slide(prs, title, d)
     _hbar(s, "Shelf productivity chart", "Sales a week per point of distribution, bottom quarter of the shelf",
-          [_item(x) for x in low.description], low.per_point, [OURS if o else COMP2 for o in low.is_ours], '"$"0')
+          [_item(x) for x in shown.description], shown.per_point, [OURS if o else COMP2 for o in shown.is_ours], '"$"0')
     _box(s, PANEL_X, TOP, PANEL_W, Inches(4.9), name="Assortment panel")
     weaker = _weaker(a, low)
     # up to 4 entries: our items first, then same-segment competitor items that sell less than ours
@@ -589,8 +628,9 @@ def _assortment_slide(prs, d):
             _text(s, x, y, tw, hh, [[(name, {"bold": True})], [(text, {"color": MUTED})]], size=size)
             y += hh + gap
     notes = [f"Sales per point = dollars a week for each point of %ACV, latest 52 weeks; {d['banner']} carries {len(a)} items here "
-             f"and these are its bottom quarter. Category losses use the brand-switching study: the share of a brand's "
-             f"shoppers who leave the category when they stop buying it."]
+             f"and these are its bottom quarter."
+             + (" Category losses use the brand-switching study: the share of a brand's shoppers who leave the category "
+                "when they stop buying it." if low.category_loss.notna().any() else "")]
     notes += [f"{r.description}: {r.per_point_rank} of {r.items}. {_why_keep(r)}." for r in ours.itertuples()]
     for r, m in weaker:
         notes.append(f"If space is needed: {r.description} sells {money(r.per_point)} a week per point against "
@@ -612,7 +652,7 @@ def _cell(cell, text, bold=False, colour=INK, fill="FFFFFF", right=False):
 
 
 def _asks_slide(prs, d, the_asks):
-    s = _slide(prs, "What we're asking for", d, 9, dark=True)
+    s = _slide(prs, "What we're asking for", d, dark=True)
     y = TOP + Inches(0.1)
     for i, (head, detail) in enumerate(the_asks, 1):
         _numbered(s, M, y, i, head, detail, Inches(11.5), dark=True)
@@ -640,17 +680,21 @@ def build(banner: str, out: Path | None = None) -> Path:
     the_asks = asks(d)
     prs = Presentation()
     prs.slide_width, prs.slide_height = W, H
-    prs.core_properties.title = f"{COMPANY} and {banner}: category review"
-    prs.core_properties.author = COMPANY
-    prs.core_properties.subject = "Buyer deck, synthetic demo data"
-    _title_slide(prs, d)
+    prs.core_properties.title = f"{d['co']['name']} and {banner}: category review"
+    prs.core_properties.author = d["co"]["name"]
+    prs.core_properties.subject = "Buyer deck, synthetic demo data" if d["co"]["demo"] else "Buyer deck"
+    _title_slide(prs, d, the_asks)
     _summary_slide(prs, d, the_asks)
     _category_slide(prs, d)
     _trend_slide(prs, d)
     _segments_slide(prs, d)
-    _promo_slide(prs, d)
-    _gaps_slide(prs, d)
-    _assortment_slide(prs, d)
+    # a slide the market data can't support is left out: "none here" would be a false statement
+    if not company.lacks("promotions"):
+        _promo_slide(prs, d)
+    if not company.lacks("distribution"):
+        _gaps_slide(prs, d)
+    if d["assort"] is not None:
+        _assortment_slide(prs, d)
     _asks_slide(prs, d, the_asks)
     _keynote_fixes(prs)
     slug = re.sub(r"[^a-z0-9]+", "_", banner.lower()).strip("_")

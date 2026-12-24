@@ -166,6 +166,8 @@ tr.selected { background: var(--c-accent-bg); }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 10px; }
 .card-head h2 { margin: 0; }
+/* a page that lacks its file shows the note alone, not the empty charts that would follow it */
+.needs-data ~ * { display: none; }
 .link-more { font-size: 14px; font-weight: 600; color: var(--c-accent); text-decoration: none; }
 .link-more:hover { color: var(--c-accent-ink); text-decoration: underline; }
 .alert-item { display: block; padding: 10px 12px; border-radius: var(--radius); background: #f6f4ef; text-decoration: none; font-size: 14px; line-height: 1.4; }

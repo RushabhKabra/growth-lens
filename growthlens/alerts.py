@@ -26,9 +26,9 @@ from datetime import datetime
 
 import pandas as pd
 
-from . import config, db
+from . import company, config, db
 
-RULES_PATH = config.ROOT / "config" / "alert_rules.json"
+RULES_PATH = config.rules_path()
 REGISTER_PATH = config.DATA_DIR / "alert_register.json"
 
 METRICS = {
@@ -145,7 +145,8 @@ def _message(rule: dict, row: dict) -> str:
         return f"{scope}: our price index is {v} against the category over the latest {w} weeks (100 = same price per unit)."
     if m == "price_index_chg":
         return (f"{scope}: our price index against the category moved {v} to {row['price_index']:.0f} "
-                f"against the same {w} weeks a year ago. Part of this can be mix, not shelf price.")
+                f"against the same {w} weeks a year ago. Part of this can be mix"
+                f"{' or deals' if company.lacks('promotions') else ''}, not shelf price.")
     if m == "oos_lost":
         n, now = int(row.get("store_items", 0)), int(row.get("out_now", 0))
         still = f"; {now} still out in the latest week" if now else ""

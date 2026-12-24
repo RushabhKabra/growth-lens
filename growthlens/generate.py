@@ -578,6 +578,8 @@ def write_product_master(products: pd.DataFrame) -> None:
 
 
 def main() -> None:
+    if not config.IS_DEMO:
+        raise SystemExit(f"{config.DATA_DIR} holds a real company's data; the demo generator won't write into it.")
     for d in (config.RAW_DIR, config.UPLOAD_DIR, config.MAPPING_DIR, config.RUNS_DIR):
         d.mkdir(parents=True, exist_ok=True)
     products = build_products()

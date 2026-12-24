@@ -8,13 +8,22 @@ WITH latest AS (
   SELECT * FROM stg_syndicated
   QUALIFY load_seq = max(load_seq) OVER (PARTITION BY market, upc12(upc), week_ending)
 )
-SELECT week_ending, market, upc12(upc) AS upc,
-       sum(dollars) AS dollars, sum(units) AS units,
-       sum(dollars) / nullif(sum(units), 0) AS avg_price,
-       max(base_price) AS base_price, max(acv) AS acv,
-       bool_or(promo_flag = 'Y') AS on_promo
-FROM latest
-GROUP BY ALL;
+SELECT * REPLACE (
+  -- no regular price sent: the price paid, or in a promo week the item's last (else next) regular week
+  coalesce(base_price, CASE WHEN NOT on_promo THEN avg_price END,
+           last_value(CASE WHEN NOT on_promo THEN coalesce(base_price, avg_price) END IGNORE NULLS) OVER before,
+           first_value(CASE WHEN NOT on_promo THEN coalesce(base_price, avg_price) END IGNORE NULLS) OVER after,
+           avg_price) AS base_price)
+FROM (
+  SELECT week_ending, market, upc12(upc) AS upc,
+         sum(dollars) AS dollars, sum(units) AS units,
+         sum(dollars) / nullif(sum(units), 0) AS avg_price, max(base_price) AS base_price, max(acv) AS acv,
+         coalesce(bool_or(upper(left(promo_flag, 1)) IN ('Y', 'T', '1')), false) AS on_promo   -- Y, yes, true or 1
+  FROM latest
+  GROUP BY ALL
+)
+WINDOW before AS (PARTITION BY market, upc ORDER BY week_ending ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),
+       after AS (PARTITION BY market, upc ORDER BY week_ending ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING);
 
 -- 2. POS. Rules: (a) UPC check digit restored, (b) one row per key: a later file
 --    replaces an earlier one (a resend), and exact duplicates inside one file collapse,

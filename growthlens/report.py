@@ -21,7 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from . import alerts, analytics, config
+from . import alerts, analytics, company, config
 
 INK, MUTED, OURS, PL, OTHER = "#1f2a30", "#66737a", "#b4532a", "#2f6f8f", "#a9b4b9"
 
@@ -37,7 +37,7 @@ money = analytics.money
 def build_facts() -> dict:
     o = analytics.overview()
     sh = analytics.share()
-    pr = analytics.pricing("Maple Hearth", "White Loaf")
+    pr = analytics.pricing()
     sales_b = pd.DataFrame(analytics.sales("brand", "all")["by"])
     banner = pd.DataFrame(analytics.sales("banner", "ours")["by"])
     trend = pd.DataFrame(analytics.sales("brand", "ours")["trend"])
@@ -51,6 +51,7 @@ def build_facts() -> dict:
         "l4_dollars": float(l4.dollars.sum()), "l4_yoy": float(l4.dollars.sum() / l4.dollars_ya.sum() - 1),
         "share_change": sh["change"], "switching": sh["switching"],
         "elasticity": pr["elasticity"], "price_gaps": pr["gaps"], "price_margin": pr.get("margin"),
+        "price_line": (pr["brand"], pr["segment"]), "company": company.profile(),
         "sales_by_brand": sales_b, "sales_by_banner": banner, "trend": trend,
         "promos": promos, "promo_portfolio": portfolio, "opportunities": opp, "quality": qual,
         "coming_up": coming_up(o["latest_week"]),
@@ -58,8 +59,28 @@ def build_facts() -> dict:
     }
 
 
-def coming_up(latest_week: str, weeks: int = 6, region: str = "Ontario") -> list[dict]:
+def not_measured() -> list[str]:
+    """What the market data can't say, so a missing section doesn't read as "nothing happened"."""
+    return [line for k, line in (
+        ("promotions", "The market data doesn't mark promotions, so lift, trade spend and price sensitivity aren't measured, "
+                       "and price or sales changes can be deals."),
+        ("distribution", "The market data has no distribution (%ACV), so listing gaps and the assortment review aren't measured."),
+    ) if company.lacks(k)]
+
+
+def private_label_line(f: dict) -> str:
+    o, ch = f["overview"], f["share_change"]
+    if o["pl_share_l52"] is None:
+        return "There is no private label in the data."
+    top = max(ch, key=lambda r: r["share_chg_pts"] if r["share_chg_pts"] is not None else -99)
+    gaining = top["brand"] in f["company"]["private_label_brands"] and top["share_chg_pts"] > 0
+    return (f"Private label share is {o['pl_share_l52'] * 100:.1f}% ({(o['pl_share_chg_pts'] or 0):+.1f} pts)"
+            + (", the biggest gainer in the category." if gaining else "."))
+
+
+def coming_up(latest_week: str, weeks: int = 6, region: str | None = None) -> list[dict]:
     """Holiday weeks in the next `weeks` weeks for one region, with the segment that moves most."""
+    region = region or company.profile()["start"]["region"]
     start = pd.Timestamp(latest_week)
     end = start + pd.Timedelta(weeks=weeks)
     out = []
@@ -79,19 +100,22 @@ def insights(f: dict) -> list[str]:
         f"{pct(o['latest_week_yoy'])} vs the same week last year. Latest 4 weeks: {money(f['l4_dollars'])}, "
         f"{pct(f['l4_yoy'])} vs a year ago.",
         f"Latest 52 weeks, like-for-like: our sales {pct(o['our_yoy'])} while the category moved {pct(o['cat_yoy'])}. "
-        f"Our dollar share (Maple Hearth + Hearthstone) is {o['our_share_l52'] * 100:.1f}% ({o['our_share_chg_pts']:+.1f} pts).",
-        f"Private label share is {o['pl_share_l52'] * 100:.1f}% ({o['pl_share_chg_pts']:+.1f} pts), "
-        "the biggest gainer in the category." + (
+        f"Our dollar share ({o['our_brands']}) is {o['our_share_l52'] * 100:.1f}% ({o['our_share_chg_pts']:+.1f} pts).",
+        private_label_line(f) + (
             f" {o['lfl_excluded_market_weeks']} market-weeks without a prior-year match were left out "
             f"({o['lfl_excluded_markets']})." if o["lfl_excluded_market_weeks"] else ""),
     ]
     e = f["elasticity"]
-    if e:
+    if e and e["elasticity"] < 0:              # a positive one isn't a price effect worth repeating
         m = f.get("price_margin") or {}
-        tail = (f" In regular weeks it still paid in margin: units {m['units_change_pct'] * 100:+.0f}%, margin "
+        paid = "it still paid in margin" if m and m["margin_change_pct"] > 0 else "it didn't pay in margin"
+        tail = (f" In regular weeks {paid}: units {m['units_change_pct'] * 100:+.0f}%, margin "
                 f"{m['margin_change_pct'] * 100:+.0f}% (about {money(m['margin_change_per_week'])} a week, before vs after, "
                 "under our cost assumptions)." if m else "")
-        out.append(f"The March price increase cost volume: on Maple Hearth white loaf, each 1% on the shelf price loses about "
+        brand, segment = f["price_line"]
+        lead_in = (f"The {pd.Timestamp(m['change_week']):%B} price increase cost volume: on " if m
+                   else "Price: on ")
+        out.append(f"{lead_in}{brand} {segment.lower()}, each 1% on the shelf price loses about "
                    f"{-e['elasticity']:.1f}% of units (elasticity {e['elasticity']:.2f}, 95% range {e['ci_low']:.2f} to "
                    f"{e['ci_high']:.2f})." + tail)
     pp = f["promo_portfolio"]["summary"]
@@ -102,13 +126,15 @@ def insights(f: dict) -> list[str]:
                    f"{money(pp['total_spend'])} bought {money(pp['total_incremental_margin'])} of extra margin. "
                    f"Net of sales taken from our own other items, the median lift is {pp['median_net_lift_pct'] * 100:.0f}%. "
                    f"The retailer came out {money(pp['retailer_gain'])} on the same events, and {pp['win_win_events']} had a "
-                   "funding share that would have left both sides ahead; the planner proposes 2027 events where both win.")
+                   "funding share that would have left both sides ahead; the planner proposes "
+                   f"{f['company']['next_year']} events where both win.")
     if len(f["opportunities"]):
         top = f["opportunities"].iloc[0]
         out.append(f"Biggest listing gap: {top.description} at {top.market}. It's in stores doing {top.acv:.0f}% of "
                    f"the market's sales, against {top.target_acv:.0f}% in its best markets. Closing the gap is worth "
                    f"about {money(top.upside_annual)} a year in retail sales, or about {money(top.year1_net_margin)} "
                    "of year-1 net margin to us after the retailer's margin and a listing fee.")
+    out += not_measured()
     if f.get("coming_up"):
         parts = [f"week ending {c['week_ending']}, {c['label']} ({c['segment']} {c['effect'] * 100:+.0f}% in a normal year)"
                  for c in f["coming_up"]]
@@ -144,13 +170,16 @@ def llm_rephrase(lines: list[str]) -> tuple[list[str], str]:
 
 LIMITATIONS = [
     "[Assumption] All data is synthetic, generated for this demo. It mimics NielsenIQ-style, Numerator-style, "
-    "retailer POS and shipment formats; none of it is real.",
+    "retailer POS and shipment formats; none of it is real." if config.IS_DEMO else
+    "[Confirmed] Figures come only from the files loaded for this company; Data quality lists what was left out.",
     "[Assumption] Latest 52 weeks vs prior 52 weeks is like-for-like: a market-week counts only if that market also "
     "has data 364 days away. Share is dollar share.",
     f"[Assumption] Promo baseline = median of the {config.ASSUMPTIONS['baseline_window_weeks']} prior clean weeks "
     f"(no promo, not in the {config.ASSUMPTIONS['post_promo_weeks']} week(s) after one, no competitor or sibling promo) "
     "after taking out season, holidays, weather, regular price and distribution, then put back for the promo week. "
-    "The settings are chosen by make tune on held-out weeks. Each lift and ROI carries a rough 95% range.",
+    + ("The settings are chosen by make tune on held-out weeks. " if config.TUNED_PATH.exists() else
+       "The settings are defaults; make tune can choose better ones from this data. ") +
+    "Each lift and ROI carries a rough 95% range.",
     f"[Assumption] Promo ROI uses a {config.ASSUMPTIONS['gross_margin_pct']:.0%} gross margin, "
     f"{config.ASSUMPTIONS['retailer_margin_pct']:.0%} retailer margin, a ${config.ASSUMPTIONS['promo_fixed_fee']:,.0f} "
     f"fixed fee per event per market, and {config.ASSUMPTIONS['trade_funded_pct']:.0%} of the discount funded by us. "
@@ -158,8 +187,9 @@ LIMITATIONS = [
     f"[Assumption] The post-promo dip counts the {config.ASSUMPTIONS['post_promo_weeks']} week(s) after a promo. "
     "Units taken from our other items and from competitors are measured as pooled switching rates; the retailer's "
     "side is its category margin less its share of the discount. Stale returns and store traffic are not modelled.",
-    "[Assumption] Elasticity comes from one price step per item; other events in the same weeks could bias it. "
-    "The interval uses Newey-West errors. Recovering the generator's true value is a sanity check, not proof.",
+    f"[Assumption] Elasticity comes from {'one price step per item' if config.IS_DEMO else 'the price changes in the data'}; other events in the same weeks could bias it. "
+    "The interval uses Newey-West errors."
+    + (" Recovering the generator's true value is a sanity check, not proof." if config.IS_DEMO else ""),
     "[Assumption] The price-increase margin check compares regular weeks 26 weeks before and after, with unit cost "
     "held flat. It is not adjusted for trend or season.",
     "[Confirmed] Missing weeks are not imputed (see Data quality). Totals for those weeks are understated.",
@@ -195,7 +225,7 @@ def charts(f: dict, outdir) -> dict:
 
     sc = pd.DataFrame(f["share_change"]).sort_values("share_chg_pts")
     fig, ax = plt.subplots(figsize=(7, 2.3), dpi=150)
-    colors = [OURS if o else PL if b == "Pantry Select" else OTHER for o, b in zip(sc.is_ours, sc.brand)]
+    colors = [OURS if o else PL if b in f["company"]["private_label_brands"] else OTHER for o, b in zip(sc.is_ours, sc.brand)]
     ax.barh(sc.brand, sc.share_chg_pts, color=colors)
     ax.axvline(0, color=MUTED, lw=0.8)
     for y, v in enumerate(sc.share_chg_pts):
@@ -226,7 +256,7 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
 
     def table(df, cols, fmts, widths, headers, num_from=1):
         cell = ParagraphStyle("c", parent=body, fontSize=7.5, leading=9.5)
-        data = [headers] + [[Paragraph(fmts[i](r[c]), cell) if i < num_from else fmts[i](r[c])
+        data = [headers] + [[Paragraph(escape(fmts[i](r[c])), cell) if i < num_from else fmts[i](r[c])
                              for i, c in enumerate(cols)] for _, r in df.iterrows()]
         t = Table(data, colWidths=widths, repeatRows=1)
         t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 7.5), ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor(MUTED)),
@@ -239,11 +269,11 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
     p0 = lambda x: f"{x * 100:.0f}%"
 
     o = f["overview"]
-    story = [Paragraph(f"{config.COMPANY}: weekly growth report", h1),
+    story = [Paragraph(f"{escape(f['company']['name'])}: weekly growth report", h1),
              Paragraph(f"Week ending {o['latest_week']}. Generated {datetime.now():%Y-%m-%d %H:%M}.", small),
-             Paragraph(f"<b>{config.SYNTHETIC_LABEL}</b>", small), Spacer(1, 8),
+             Paragraph(f"<b>{escape(company.label())}</b>", small), Spacer(1, 8),
              Paragraph("Headlines", h2)]
-    story += [Paragraph(f"&bull; {l}", body) for l in lines]
+    story += [Paragraph(f"&bull; {escape(l)}", body) for l in lines]
     story += [Paragraph(how, small), Paragraph("Since the last report", h2)]
     story += [Paragraph(f"&bull; {l}", body) for l in f["since_last"]]
     story += [Paragraph("KPI alerts", h2)]
@@ -293,7 +323,7 @@ def write_pdf(f: dict, lines: list[str], how: str, paths: dict, out) -> None:
 
 def write_excel(f: dict, lines: list[str], out) -> None:
     with pd.ExcelWriter(out, engine="openpyxl") as xw:
-        pd.DataFrame({"Headlines": lines + ["", "Since the last report:"] + f["since_last"] + ["", config.SYNTHETIC_LABEL]}
+        pd.DataFrame({"Headlines": lines + ["", "Since the last report:"] + f["since_last"] + ["", company.label()]}
                      ).to_excel(xw, sheet_name="Headlines", index=False)
         al = pd.DataFrame(f["alerts"], columns=["severity", "status", "label", "scope", "value", "threshold",
                                                 "message", "first_week", "owner", "note"])
@@ -371,16 +401,18 @@ def write_sales_pdf(f: dict, tp: dict, out) -> None:
     h2 = ParagraphStyle("h2", parent=ss["Heading2"], fontSize=12.5, textColor=colors.HexColor(INK), spaceBefore=12)
     o = f["overview"]
     story = [Paragraph(f"Retailer talking points, week ending {o['latest_week']}", h1),
-             Paragraph("Sales edition of the Monday report. SYNTHETIC DEMO DATA for a fictional bakery; "
-                       "NielsenIQ-style and Numerator-style files, not real data.", small), Spacer(1, 8),
+             Paragraph("Sales edition of the Monday report. " + (
+                 "SYNTHETIC DEMO DATA for a fictional bakery; NielsenIQ-style and Numerator-style files, not real data."
+                 if config.IS_DEMO else escape(company.label())), small), Spacer(1, 8),
              Paragraph(f"Across all tracked retailers our sales are {pct(o['our_yoy'])} like-for-like against a category at "
-                       f"{pct(o['cat_yoy'])}; private label is the brand gaining share. Lead with premium (Hearthstone), "
-                       "ask for the listings below, and ask for more retailer funding on promotions.", body)]
+                       f"{pct(o['cat_yoy'])}{'; private label is the brand gaining share' if (o['pl_share_chg_pts'] or 0) > 0 else ''}. "
+                       + (f"Lead with premium ({escape(prem)}), ask" if (prem := f["company"]["premium_brand"]) else "Ask")
+                       + " for the listings below, and ask for more retailer funding on promotions.", body)]
     for b in tp["banners"]:
-        items = ListFlowable([ListItem(Paragraph(p, body), leftIndent=12) for p in b["points"]], bulletType="bullet", start="•")
-        block = [Paragraph(b["banner"], h2), items]
+        items = ListFlowable([ListItem(Paragraph(escape(p), body), leftIndent=12) for p in b["points"]], bulletType="bullet", start="•")
+        block = [Paragraph(escape(b["banner"]), h2), items]
         if b["do_not_quote"]:
-            block.append(Paragraph("<b>Don't quote:</b> " + "; ".join(b["do_not_quote"]), small))
+            block.append(Paragraph("<b>Don't quote:</b> " + escape("; ".join(b["do_not_quote"])), small))
         story.append(KeepTogether(block))
     story += [Spacer(1, 12), Paragraph("Figures come from the same model as the full report. Sales upside is retail sales a year; "
                                        "it is a ranking aid, not a forecast.", small)]

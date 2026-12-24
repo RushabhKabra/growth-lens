@@ -125,6 +125,7 @@ test("data hub auto-maps a resent POS file in a new layout", async ({ page }) =>
   const sample = path.join(__dirname, "..", "..", "data", "samples", "lakeshore_on_resend_2025-12-27.csv");
   await page.getByTestId("hub-file").setInputFiles(sample);
   await expect(page.getByTestId("hub-type")).toHaveText("pos");
+  await expect(page.getByTestId("hub-check")).toContainText("Nothing will be left out");
   await shot(page, "data-hub-mapping");
   // Loading it is covered by `make demo-upload`, so the e2e run leaves the demo data unchanged.
 });
@@ -221,6 +222,15 @@ test("a new product tag filters Sales and Market share", async ({ page }) => {
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: `Delete tag ${tag}` }).click();
   await expect(page.getByTestId("tag-list")).not.toContainText(tag);
+});
+
+test("the upload page says when no row can be used, and won't load the file", async ({ page }) => {
+  await page.goto("/hub");
+  await page.getByTestId("hub-file").setInputFiles({ name: "new-retailer.csv", mimeType: "text/csv", buffer: Buffer.from(
+    "BANNER,STORE_NBR,PROVINCE,ITEM_UPC,WK_END_DT,POS_QTY,POS_AMT\nSOMEONE NEW,S1,ON,062345001074,2026-12-12,5,17.45\n") });
+  await expect(page.getByTestId("hub-check")).toContainText("0 of 1 rows can be used");
+  await expect(page.getByTestId("hub-check")).toContainText("SOMEONE NEW");
+  await expect(page.getByTestId("hub-commit")).toBeDisabled();
 });
 
 test("a tag added before a slow page load finishes stays on screen", async ({ page }) => {

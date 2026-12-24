@@ -1,30 +1,37 @@
-"""Shared configuration: paths, the fictional company, and business assumptions.
+"""Shared configuration: paths, the fictional demo company, and business assumptions.
 
 Every name in this file is FICTIONAL. Nothing here describes a real company,
-brand, retailer or data provider.
+brand, retailer or data provider. A real company's data lives in a folder of its own
+with a company.json in it (growthlens/company.py); point GL_DATA_DIR at that folder.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.getenv("GL_DATA_DIR", ROOT / "data"))
+DATA_DIR = Path(os.getenv("GL_DATA_DIR", ROOT / "data")).expanduser().absolute()
+COMPANY_PATH = DATA_DIR / "company.json"
+PROFILE = json.loads(COMPANY_PATH.read_text()) if COMPANY_PATH.exists() else {}
+IS_DEMO = not COMPANY_PATH.exists()   # no company.json: the made-up demo company
+if not IS_DEMO and not str(PROFILE.get("name") or "").strip():
+    raise ValueError(f'{COMPANY_PATH} needs a "name"')
 RAW_DIR = DATA_DIR / "raw"            # the 4 source files, as a vendor would send them
 UPLOAD_DIR = DATA_DIR / "uploads"     # files added through the Data hub
 MAPPING_DIR = DATA_DIR / "mappings"   # saved column mappings (JSON)
 RUNS_DIR = DATA_DIR / "runs"
 SAMPLE_DIR = DATA_DIR / "samples"     # demo files to try in the Data hub
-INBOX_DIR = DATA_DIR / "inbox"        # drop new vendor files here, then run `make weekly`          # methods notes, one per pipeline run
-REPORT_DIR = ROOT / "reports"
-EXPORT_DIR = ROOT / "exports"
+INBOX_DIR = DATA_DIR / "inbox"        # drop new vendor files here, then run `make weekly`
+OUT_ROOT = ROOT if IS_DEMO else DATA_DIR    # a real company's reports stay with its data, outside the code
+REPORT_DIR = OUT_ROOT / "reports"
+EXPORT_DIR = OUT_ROOT / "exports"
 SQL_DIR = ROOT / "sql"
-DB_PATH = Path(os.getenv("GL_DB_PATH", DATA_DIR / "growth_lens.duckdb"))
+DB_PATH = Path(os.getenv("GL_DB_PATH", DATA_DIR / "growth_lens.duckdb")).expanduser()
 
 SYNTHETIC_LABEL = "Synthetic demo data. Not real NielsenIQ, Numerator or retailer data."
 
-COMPANY = "Maple Hearth Bakeries"          # fictional "our company"
-OUR_MANUFACTURER = "Maple Hearth Bakeries"
+OUR_MANUFACTURER = "Maple Hearth Bakeries"   # the demo's fictional "our company"
 
 SEED = 20261219
 N_WEEKS = 104
@@ -47,8 +54,8 @@ ASSUMPTIONS = {
     "listing_fee_per_item_market": 2000.0,  # one-time fee to list one item in one banner-region (C$)
 }
 
-# Our brands, and our items that trade shoppers between them (a promo on one pulls from the
-# others). sql/00_macros.sql has the same groups as sibling_group(); keep the two in step.
+# The demo's brands, and its items that trade shoppers between them (a promo on one pulls from the
+# others). Used to generate the demo; the app reads both through growthlens/company.py.
 OUR_BRANDS = ("Maple Hearth", "Hearthstone")
 SIBLING_GROUP = {"Hamburger Buns": "buns", "Hot Dog Buns": "buns",
                  "White Loaf": "loaves", "Whole Wheat Loaf": "loaves", "Multigrain Loaf": "loaves",
@@ -58,18 +65,42 @@ SIBLING_GROUP = {"Hamburger Buns": "buns", "Hot Dog Buns": "buns",
 # The values above and below are the defaults it starts from.
 SEASONAL = {"fourier_k": 3, "warm_normal_c": 12.0}
 ASSUMPTIONS["baseline_trend"] = False
-TUNED_PATH = ROOT / "config" / "tuned.json"
+# A data folder can carry its own copy of these two, so real item codes and results
+# never have to go into config/, which is published with the code.
+# config/tuned.json was measured on the demo, so another company starts from the defaults above.
+TUNED_PATH = (DATA_DIR / "tuned.json" if (DATA_DIR / "tuned.json").exists() or not IS_DEMO
+              else ROOT / "config" / "tuned.json")
+
+
+def _own_or_config(name: str) -> Path:
+    own = DATA_DIR / name
+    return own if own.exists() else ROOT / "config" / name
+
+
+def alias_path() -> Path:
+    return _own_or_config("sku_aliases.csv")
+
+
+def rules_path() -> Path:
+    return _own_or_config("alert_rules.json")
+
+
 # The baseline error every series shares (share of units, + = baseline too high), from make tune's
 # held-out weeks. band = |mean| + 1.96 x its standard error; it widens portfolio ROI ranges.
 BASELINE_BIAS = {"mean": 0.0, "se": 0.0, "weeks": 0, "band": 0.0}
 if TUNED_PATH.exists():
-    import json as _json
-    _tj = _json.loads(TUNED_PATH.read_text())
+    _tj = json.loads(TUNED_PATH.read_text())
     BASELINE_BIAS.update(_tj.get("baseline_bias", {}))
     _t = _tj["chosen"]
     for _k in ("baseline_window_weeks", "post_promo_weeks", "baseline_trend"):
         ASSUMPTIONS[_k] = _t[_k]
     SEASONAL.update({k: _t[k] for k in SEASONAL})
+# a real company's own margins, fees and funding share ("assumptions" in company.json) win over both
+_own = PROFILE.get("assumptions") or {}
+if _wrong := [k for k, v in _own.items() if k not in ASSUMPTIONS or isinstance(v, str)]:
+    raise ValueError(f"{COMPANY_PATH}: under assumptions, {', '.join(_wrong)} isn't a setting with a number. "
+                     f"The settings are {', '.join(ASSUMPTIONS)}")
+ASSUMPTIONS.update(_own)
 
 # When each feed is due: the period it covers (days) and how many days after the period ends
 # the file normally arrives. Assumptions about vendor schedules, used by the freshness panel.
@@ -82,6 +113,10 @@ FEED_SCHEDULE = {
 
 
 def rel(path) -> str:
-    """Path relative to the repo when it is inside it (data dirs can live elsewhere, e.g. in tests)."""
+    """Path relative to the repo, or to a real company's data folder, when it is inside it
+    (data dirs can live elsewhere, e.g. in tests)."""
     path = Path(path)
-    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+    for base in (OUT_ROOT, ROOT):
+        if path.is_relative_to(base):
+            return str(path.relative_to(base))
+    return str(path)

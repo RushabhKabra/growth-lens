@@ -2,7 +2,7 @@
 
 A working tool for a Growth Intelligence Analyst at a Canadian bakery company. It loads syndicated, panel, retailer POS and shipment files, checks them against each other, and turns them into the weekly answers sales teams ask for: how we're doing, who's taking share, whether the price increase hurt, which promotions pay, and where the next listing is worth the most.
 
-> **All data is synthetic.** The company (Maple Hearth Bakeries), brands, retailers and numbers are invented. The source files copy the *layout* of NielsenIQ, Numerator, retailer POS and shipment extracts; none of them are real data. Every screen and every report says so.
+> **All data is synthetic.** The company (Maple Hearth Bakeries), brands, retailers and numbers are invented. The source files copy the *layout* of NielsenIQ, Numerator, retailer POS and shipment extracts; none of them are real data. Every screen and every report says so. You can also run it on [a real company's data](docs/REAL_DATA.md), kept apart from the demo.
 
 ![Overview](docs/screenshots/overview.png)
 
@@ -86,8 +86,8 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (132 tests)
-make e2e      # Playwright: all 17 screens and the key flows (31 tests), refreshes docs/screenshots
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (275 tests)
+make e2e      # Playwright: all 17 screens and the key flows (50 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
 make plan     # next year's promo plan into exports/promo_plan_2027.csv
@@ -100,6 +100,17 @@ make powerbi  # star schema + measures.dax into exports/powerbi/
 ```
 
 To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header, which the web server adds) and turn on per-person sign-in: `GL_AUTH=accounts` with a `GL_SESSION_SECRET` of 32+ characters, then `python -m growthlens.auth add NAME --role viewer|analyst|admin` for each person. Viewers read and ask questions; analysts also load files, run the pipeline and build reports; admins also read the audit log, which records each action under the person's name. Passwords are stored as salted scrypt hashes in `data/users.json` (never committed); five wrong passwords lock a name for 15 minutes. People can also sign in through Microsoft Entra ID or Google (single sign-on, docs/SSO_SETUP.md). The older `GL_BASIC_AUTH=user:password` (one shared login) still works. All of these are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
+
+### Real data
+
+A real company's data goes in a folder of its own, outside this repository, and never mixes with the demo:
+
+```bash
+.venv/bin/python -m growthlens.company new ~/growth-lens-data/acme --name "Acme Foods"
+make real DATA=~/growth-lens-data/acme
+```
+
+Only a product list and market data are required; pages that need another file say so. [docs/REAL_DATA.md](docs/REAL_DATA.md) has the steps, what each file needs, and what hasn't been tried yet. `python -m growthlens.filecheck FILE` checks a file without loading it.
 
 ### Ask Claude about the numbers (MCP)
 

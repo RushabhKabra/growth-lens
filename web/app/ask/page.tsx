@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Card, PageHead } from "@/components/ui";
+import { Card, EmptyNote, PageHead } from "@/components/ui";
 import { postJSON } from "@/lib/api";
+import { useCompany, type Company } from "@/lib/company";
 
 type Context = Record<string, unknown> & { metric?: string; dim?: string; filters?: Record<string, string[]>; ours?: boolean; pl?: boolean };
 type Answer = {
@@ -10,14 +11,26 @@ type Answer = {
 };
 type Turn = { question: string; understood: string; follow_up: boolean; rows: number };
 
-const EXAMPLES = [
-  "share by brand in Quebec last 13 weeks",
-  "top 5 products by sales for our brands",
-  "average price of White Loaf by brand",
-  "which retailer sells the most Hearthstone sourdough",
-  "weekly units for Pantry Select in 2026",
-  "promo weeks by brand last 26 weeks",
-];
+/** Example questions in this company's own names; the demo keeps ones that show its stories. */
+function examples(co: Company | null): string[] {
+  if (!co || co.demo) return [
+    "share by brand in Quebec last 13 weeks",
+    "top 5 products by sales for our brands",
+    "average price of White Loaf by brand",
+    "which retailer sells the most Hearthstone sourdough",
+    "weekly units for Pantry Select in 2026",
+    "promo weeks by brand last 26 weeks",
+  ];
+  const [brand, segment] = co.start.price;
+  return [
+    `share by brand in ${co.start.region} last 13 weeks`,
+    "top 5 products by sales for our brands",
+    `average price of ${segment} by brand`,
+    `which retailer sells the most ${brand} ${segment}`,
+    `weekly units for ${co.competitors[0] ?? brand} in ${co.next_year - 1}`,
+    "promo weeks by brand last 26 weeks",
+  ];
+}
 
 /** Short follow-ups that make sense after this answer (skip ones that would change nothing). */
 function suggestions(ctx: Context): string[] {
@@ -40,7 +53,10 @@ function suggestions(ctx: Context): string[] {
 const fmt = (v: unknown) => (typeof v === "number" ? v.toLocaleString("en-CA", { maximumFractionDigits: 2 }) : String(v ?? ""));
 
 export default function AskPage() {
-  const [q, setQ] = useState(EXAMPLES[0]);
+  const co = useCompany();
+  const EXAMPLES = examples(co);
+  const [typed, setQ] = useState<string | null>(null);
+  const q = typed ?? (co ? EXAMPLES[0] : "");
   const [sql, setSql] = useState("");
   const [ans, setAns] = useState<Answer | null>(null);
   const [thread, setThread] = useState<Turn[]>([]);
@@ -67,6 +83,7 @@ export default function AskPage() {
   return (
     <>
       <PageHead title="Assistant" lede="Ask in plain English, then follow up in a few words: 'now just Quebec', 'what about units', 'by retailer'. Every answer shows the read-only query it ran." />
+      <EmptyNote />
       <div className="grid g3">
         <Card className="span2">
           <form onSubmit={(e) => { e.preventDefault(); run(q); }} className="toolbar" style={{ alignItems: "stretch" }}>

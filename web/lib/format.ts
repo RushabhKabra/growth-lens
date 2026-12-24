@@ -26,8 +26,4 @@ export const C = {
   ours: "#2f5d8a", ours2: "#6e93b8", pl: "#c2702e", comp1: "#8e99a1", comp2: "#b9c1c5",
   ink: "#15181c", muted: "#5d656b", line: "#e6e4de", pos: "#2e6b45", neg: "#b3261e",
 };
-const BRAND_COLOUR: Record<string, string> = {
-  "Maple Hearth": C.ours, Hearthstone: C.ours2, "Pantry Select": C.pl, Sunfield: C.comp1, "Prairie Oven": C.comp2,
-};
-export const colourFor = (brand: string) => BRAND_COLOUR[brand] ?? C.comp2;
 export const AXIS = { fontSize: 12, fill: C.muted };
