@@ -2,12 +2,13 @@
 import Link from "next/link";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Kpi, Legend, PageHead, Severity, Status } from "@/components/ui";
-import { useApi } from "@/lib/api";
-import { AXIS, C, colourFor, money, pct, pts, tone } from "@/lib/format";
+import { NEEDS_DATA, useApi } from "@/lib/api";
+import { colourFor, useCompany, withoutBrand } from "@/lib/company";
+import { AXIS, C, money, pct, pts, tone } from "@/lib/format";
 
 type Overview = {
   latest_week: string; our_dollars_l52: number; our_yoy: number; our_units_yoy: number; cat_yoy: number;
-  our_share_l52: number; our_share_chg_pts: number; pl_share_l52: number; pl_share_chg_pts: number;
+  our_share_l52: number; our_share_chg_pts: number; pl_share_l52: number | null; pl_share_chg_pts: number | null;
   latest_week_dollars: number; latest_week_yoy: number; dq_high: number; dq_total: number; do_not_quote: string[]; lfl_excluded_market_weeks: number;
 };
 type Trend = { week_ending: string; dollars: number; dollars_ya: number | null };
@@ -18,9 +19,8 @@ type Alert = { alert_key: string; severity: string; status: string; message: str
 type Portfolio = { events?: number; events_paying_back?: number; median_lift_pct?: number; median_breakeven_lift?: number; total_spend?: number; total_incremental_margin?: number; net_after_spend?: number };
 type Gap = { description: string; market: string; acv: number; year1_net_margin: number };
 
-const short = (d: string) => d.replace(/^Maple Hearth |^Hearthstone /, "");
-
 export default function HomePage() {
+  const co = useCompany();
   const o = useApi<Overview>("/api/overview");
   const s = useApi<{ trend: Trend[] }>("/api/sales?scope=ours");
   const sh = useApi<{ change: ShareRow[] }>("/api/share");
@@ -30,7 +30,7 @@ export default function HomePage() {
   const al = useApi<{ alerts: Alert[] }>("/api/alerts");
   const pr = useApi<Portfolio>("/api/promotions/portfolio");
   const op = useApi<{ rows: Gap[] }>("/api/opportunities?limit=25");
-  const pm = useApi<{ segments: { segment: string; yoy: number }[] }>("/api/premium");
+  const pm = useApi<{ segments: { segment: string; yoy: number | null }[] }>(co?.premium_brand ? "/api/premium" : null);
   const fc = useApi<{ last_week: string; series: { forecast: { week_ending: string; forecast: number; low: number; high: number; year_ago: number | null }[];
     total: { forecast: number; low: number; high: number; vs_year_ago: number | null } }[] }>("/api/forecast");
   const fcSeries = fc.data?.series[0];
@@ -53,16 +53,17 @@ export default function HomePage() {
   const score = new Map((sc.data?.rows ?? []).map((r) => [r.scope, r]));
   const total4 = tot.data?.rows[0];
   const shares = [...(sh.data?.change ?? [])].sort((a, b) => b.share_chg_pts - a.share_chg_pts);
+  const biggest = new Set([...shares].sort((a, b) => Math.abs(b.share_chg_pts) - Math.abs(a.share_chg_pts)).slice(0, 8).map((r) => r.brand));
   const maxMove = Math.max(0.01, ...shares.map((r) => Math.abs(r.share_chg_pts)));
   const banners = by.data?.by ?? [];
   const totalL52 = banners.reduce((a, r) => a + r.dollars_l52, 0);
-  const grow = (pm.data?.segments ?? []).filter((x) => x.yoy > 0.03).sort((a, b) => b.yoy - a.yoy);
+  const grow = (pm.data?.segments ?? []).filter((x) => (x.yoy ?? 0) > 0.03).sort((a, b) => (b.yoy ?? 0) - (a.yoy ?? 0));
   const net = pr.data?.net_after_spend ?? (pr.data?.total_incremental_margin !== undefined && pr.data?.total_spend !== undefined ? pr.data.total_incremental_margin - pr.data.total_spend : undefined);
 
   return (
     <>
       <PageHead title="Home"
-                lede={d ? `All tracked banners · latest 52 weeks against the prior 52, like-for-like · our brands Maple Hearth and Hearthstone` : undefined}>
+                lede={d && co ? `All tracked banners · latest 52 weeks against the prior 52, like-for-like · our brand${co.our_brands.length > 1 ? "s" : ""} ${co.our_brands.join(" and ")}` : undefined}>
         <Link className="btn" href="/reports">Build weekly report</Link>
       </PageHead>
       <Status loading={o.loading} error={o.error} />
@@ -73,12 +74,13 @@ export default function HomePage() {
                delta={`${pct(d.our_yoy)} · category ${pct(d.cat_yoy)}`} deltaValue={d.our_yoy} />
           <Kpi label="Our dollar share" value={`${(d.our_share_l52 * 100).toFixed(1)}%`}
                delta={`${pts(d.our_share_chg_pts)} vs prior 52 weeks`} deltaValue={d.our_share_chg_pts} />
-          <Kpi testId="kpi-pl" label="Private label share" value={`${(d.pl_share_l52 * 100).toFixed(1)}%`}
-               delta={`${pts(d.pl_share_chg_pts)}, taking share`} deltaValue={-d.pl_share_chg_pts} />
+          <Kpi testId="kpi-pl" label="Private label share" value={pct(d.pl_share_l52, 1, false)}
+               delta={d.pl_share_chg_pts === null ? "no private label in the data" : `${pts(d.pl_share_chg_pts)}${d.pl_share_chg_pts > 0.05 ? ", taking share" : " vs prior 52 weeks"}`}
+               deltaValue={d.pl_share_chg_pts === null ? null : -d.pl_share_chg_pts} />
           <Kpi label="Latest week, our sales" value={money(d.latest_week_dollars)}
                delta={`${pct(d.latest_week_yoy)} vs same week last year`} deltaValue={d.latest_week_yoy} />
-          <Kpi testId="kpi-listing" label="Listing upside" value={gapNet !== undefined ? money(gapNet) : "…"}
-               delta="year-1 net margin, top 25 distribution gaps" />
+          <Kpi testId="kpi-listing" label="Listing upside" value={gapNet !== undefined ? money(gapNet) : op.error ? "–" : "…"}
+               delta={op.error ? op.error.replace(NEEDS_DATA, "") : "year-1 net margin, top 25 distribution gaps"} />
         </div>
       )}
 
@@ -113,7 +115,7 @@ export default function HomePage() {
             <h2>Alerts</h2>
             {al.data && <span className="small muted">{alerts.length} firing · <strong className="neg">{high} high</strong></span>}
           </div>
-          {al.error ? <p className="error small">Could not check the alerts: {al.error}</p>
+          {al.error ? <p className="error small">Could not check the alerts: {al.error.replace(NEEDS_DATA, "")}</p>
             : !al.data ? <p className="muted small">Checking the alert rules…</p>
             : alerts.length === 0 ? <p className="small">Nothing is firing this week.</p>
             : alerts.slice(0, 5).map((a) => (
@@ -159,13 +161,13 @@ export default function HomePage() {
           <div className="card-head"><h2>Who is moving share</h2><Link className="link-more" href="/share">Detail →</Link></div>
           <p className="small muted" style={{ marginTop: -6 }}>Dollar share change, latest 52 weeks</p>
           <div style={{ display: "flex", flexDirection: "column", gap: 12, fontSize: 14 }}>
-            {shares.map((r) => (
+            {(shares.length > 9 ? shares.filter((r) => r.is_ours || biggest.has(r.brand)) : shares).map((r) => (
               <div key={r.brand}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <span>{r.brand}{r.is_ours ? " (ours)" : r.brand === "Pantry Select" ? " (private label)" : ""}</span>
+                  <span>{r.brand}{r.is_ours ? " (ours)" : co?.private_label_brands.includes(r.brand) ? " (private label)" : ""}</span>
                   <strong className={tone(r.share_chg_pts)}>{pts(r.share_chg_pts)}</strong>
                 </div>
-                <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(2, (Math.abs(r.share_chg_pts) / maxMove) * 100)}%`, background: colourFor(r.brand) }} /></div>
+                <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(2, (Math.abs(r.share_chg_pts) / maxMove) * 100)}%`, background: colourFor(r.brand, co) }} /></div>
               </div>
             ))}
           </div>
@@ -183,21 +185,22 @@ export default function HomePage() {
                 {" "}{money(pr.data.total_spend)} of trade spend bought {money(pr.data.total_incremental_margin)} of margin.
               </p>
             </>
-          ) : <p className="muted small">Loading…</p>}
+          ) : <p className="muted small">{pr.data ? "No promotions of ours in the latest 52 weeks." : pr.error ? pr.error.replace(NEEDS_DATA, "") : "Loading…"}</p>}
           <span className="link-more">See every event →</span>
         </Link>
 
         <section className="card side">
           <div className="card-head"><h2>Where to grow</h2><Link className="link-more" href="/opportunities">All gaps →</Link></div>
           <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 10, fontSize: 14 }}>
+            {op.error && <li className="muted small">{op.error.replace(NEEDS_DATA, "")}</li>}
             {gaps.slice(0, 3).map((g) => (
               <li key={g.description + g.market} style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-                <span>{short(g.description)} · {g.market}<br /><span className="small muted">{g.acv.toFixed(0)}% ACV today</span></span>
+                <span>{withoutBrand(g.description, co)} · {g.market}<br /><span className="small muted">{g.acv.toFixed(0)}% ACV today</span></span>
                 <strong>{money(g.year1_net_margin)}</strong>
               </li>
             ))}
           </ol>
-          {grow.length > 0 && <p className="small" style={{ marginTop: 12 }} data-testid="premium-line">Premium is growing: Hearthstone {grow.map((g) => `${g.segment} ${pct(g.yoy, 0)}`).join(", ")} like-for-like. <Link href="/premium">Premium →</Link></p>}
+          {grow.length > 0 && <p className="small" style={{ marginTop: 12 }} data-testid="premium-line">Premium is growing: {co?.premium_brand} {grow.map((g) => `${g.segment} ${pct(g.yoy, 0)}`).join(", ")} like-for-like. <Link href="/premium">Premium →</Link></p>}
         </section>
 
         <section className="card side">

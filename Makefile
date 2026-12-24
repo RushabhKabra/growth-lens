@@ -3,11 +3,22 @@ SHELL := /bin/bash
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: help setup data model dev api web test e2e report powerbi weekly weather calibrate frat tune plan bi bi-dev
+# DATA=folder runs any of these on a real company's own folder (docs/REAL_DATA.md), never on the demo data.
+ifdef DATA
+export GL_DATA_DIR := $(DATA)
+endif
+ifdef GL_DATA_DIR
+DEMO_DATA :=
+else
+DEMO_DATA := data/raw/syndicated_market.csv
+endif
+
+.PHONY: help setup data model dev real demo-only api web test e2e report powerbi weekly weather calibrate frat tune plan bi bi-dev
 
 help:
 	@echo "make setup   install Python and Node dependencies (once)"
 	@echo "make dev     generate data if needed, build the model, start API :8000 + web :3000"
+	@echo "make real DATA=folder  the same app on a real company's data folder (docs/REAL_DATA.md)"
 	@echo "make test    pytest (metrics, quality rules, NLQ guard, API, report)"
 	@echo "make e2e     Playwright end-to-end tests + screenshots into docs/screenshots"
 	@echo "make report  build this week's PDF + Excel report into reports/"
@@ -33,12 +44,21 @@ setup: .venv
 data/raw/syndicated_market.csv:
 	$(PY) -m growthlens.generate
 
-data: data/raw/syndicated_market.csv
+data: $(DEMO_DATA)
 
 model: data
 	$(PY) -m growthlens.pipeline
 
-dev: model
+dev: model serve
+
+# a new company folder has no model yet: the app starts anyway and says what to load first
+real:
+	@test -n "$(GL_DATA_DIR)" || (echo "Usage: make real DATA=/path/to/company-folder"; exit 2)
+	@$(PY) -m growthlens.company check
+	@$(MAKE) serve
+
+.PHONY: serve
+serve:
 	@echo "API http://localhost:8000/docs   Web http://localhost:3000"
 	@trap 'kill 0' EXIT; \
 	  .venv/bin/uvicorn api.main:app --port 8000 --reload --reload-dir api --reload-dir growthlens & \
@@ -54,7 +74,10 @@ web:
 test: data
 	$(PY) -m pytest -q
 
-e2e: model
+demo-only:
+	@test -z "$(GL_DATA_DIR)" || (echo "This one is for the demo data only: it writes into folders that are published."; exit 2)
+
+e2e: demo-only model
 	cd web && npx playwright test
 
 report: model
@@ -66,7 +89,7 @@ powerbi: model
 weekly: data
 	$(PY) -m growthlens.weekly
 
-weather:
+weather: demo-only
 	$(PY) -m growthlens.weather
 	$(PY) -m growthlens.generate
 	$(PY) -m growthlens.pipeline
@@ -89,7 +112,7 @@ plan: model
 
 # Evidence (open source, SQL + Markdown on DuckDB). Its DuckDB downloads extensions from
 # extensions.duckdb.org the first time; NODE_USE_ENV_PROXY lets Node use a proxy if one is set.
-bi-data: powerbi
+bi-data: demo-only powerbi
 	cp exports/powerbi/growthlens_bi.duckdb bi/evidence/sources/growthlens/
 	cd bi/evidence && npm install --no-audit --no-fund && NODE_USE_ENV_PROXY=1 npm run sources
 

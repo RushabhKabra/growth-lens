@@ -26,9 +26,11 @@ from growthlens import (
     audit,
     availability,
     auth,
+    company,
     config,
     deck,
     forecast,
+    filecheck,
     mapping,
     nlq,
     pipeline,
@@ -44,22 +46,44 @@ from growthlens import (
 async def lifespan(_app):
     if auth.enabled():
         auth.secret()                 # fail at start, not at the first sign-in, if the secret is missing
-    if not config.DB_PATH.exists():   # first start: build the model from the raw files
+    if not config.DB_PATH.exists() and company.ready():   # first start: build the model from the files
         pipeline.run()
-    if os.getenv("GL_WARM", "1") == "1":  # fill the model caches in the background (planner: ~15 s cold)
+    if os.getenv("GL_WARM", "1") == "1" and config.DB_PATH.exists():  # fill the model caches in the background (planner: ~15 s cold)
         import threading
-        threading.Thread(target=lambda: planner.plan(2027), daemon=True).start()
+        threading.Thread(target=planner.plan, daemon=True).start()
     yield
 
 
 app = FastAPI(title="Growth Lens API", version="0.4.0", lifespan=lifespan,
-              description=f"{config.SYNTHETIC_LABEL} All endpoints are read-only except the pipeline, "
+              description=f"{company.label()} All endpoints are read-only except the pipeline, "
                           "report and export runners.")
 
 PENDING = config.DATA_DIR / "pending"
 API_KEY = os.getenv("GL_API_KEY", "")                       # empty = local use, no key needed
 MAX_UPLOAD_BYTES = int(float(os.getenv("GL_MAX_UPLOAD_MB", "25")) * 1024 * 1024)
 PENDING_TTL_SECONDS = 3600
+
+
+def bad(e: ValueError) -> HTTPException:
+    """409 when the page only lacks a file (the web app shows that as a note), 400 for a bad request."""
+    return HTTPException(409 if isinstance(e, company.NeedsData) else 400, str(e))
+
+
+@app.exception_handler(company.NeedsData)
+async def needs_data(_request: Request, e: company.NeedsData):
+    return JSONResponse({"detail": str(e)}, status_code=409)
+
+
+# What still answers before any data is loaded: signing in, and the pages that load it.
+NO_MODEL_NEEDED = ("/api/health", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run")
+
+
+@app.middleware("http")
+async def require_model(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api") and not path.startswith(NO_MODEL_NEEDED) and not config.DB_PATH.exists():
+        return JSONResponse({"detail": "No data is loaded yet. Start on Sources and mapping"}, status_code=409)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -78,7 +102,8 @@ OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/m
               "/api/auth/sso/start", "/api/auth/sso/callback"}
 ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api/pipeline/run": "analyst", "/api/report": "analyst", "/api/deck": "analyst",
                "/api/attributes/create": "analyst", "/api/attributes/assign": "analyst", "/api/attributes/delete": "analyst",
-               "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/commit": "analyst",
+               "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/check": "analyst",
+               "/api/hub/commit": "analyst",
                "/api/audit": "admin"}
 
 
@@ -192,11 +217,15 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "db": config.DB_PATH.exists(), "label": config.SYNTHETIC_LABEL}
+    return {"ok": True, "db": config.DB_PATH.exists(), "label": company.label()}
 
 
 @app.get("/api/filters")
 def filters():
+    if not config.DB_PATH.exists():        # a new company folder: enough for the pages to say so
+        return {k: [] for k in ("brands", "our_brands", "segments", "our_segments", "banners", "markets", "regions",
+                                "attributes")} | {"latest_week": None, "company": {
+            "name": company.settings()["name"], "demo": config.IS_DEMO, "label": company.label(), "empty": True}}
     return analytics.filters()
 
 
@@ -212,7 +241,7 @@ def sales(dim: str = "brand", scope: str = "ours", brand: str = "All", attr: str
     try:
         return analytics.sales(dim, scope, brand, attr)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 @app.get("/api/share")
@@ -220,7 +249,7 @@ def share(segment: str = "All", region: str = "All", attr: str = "All"):
     try:
         return analytics.share(segment, region, attr)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 # ------------------------------------------------------------------ product attributes (tags)
@@ -250,7 +279,7 @@ def product_attribute_create(body: TagCreate, request: Request):
     try:
         a = attributes.create(body.name, body.description, actor(request))
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
     audit.log("tag_created", actor(request), tag=a["name"])
     return attributes.overview()
 
@@ -262,7 +291,7 @@ def product_attribute_assign(body: TagAssign, request: Request):
     try:
         a = attributes.assign(body.name, body.upcs, body.on, actor(request))
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
     audit.log("tag_added" if body.on else "tag_removed", actor(request), tag=a["name"], upcs=body.upcs[:50])
     return attributes.overview()
 
@@ -272,13 +301,13 @@ def product_attribute_delete(body: TagDelete, request: Request):
     try:
         attributes.delete(body.name, actor(request))
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
     audit.log("tag_deleted", actor(request), tag=body.name)
     return attributes.overview()
 
 
 @app.get("/api/pricing")
-def pricing(brand: str = "Maple Hearth", segment: str = "White Loaf"):
+def pricing(brand: str | None = None, segment: str | None = None):
     return analytics.pricing(brand, segment)
 
 
@@ -288,62 +317,69 @@ def _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fe
 
 
 @app.get("/api/promotions")
-def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns", market: str = "Northway Grocers - Ontario",
+def promotions(brand: str | None = None, segment: str | None = None, market: str | None = None,
                funded_pct: float | None = None, gross_margin_pct: float | None = None,
                retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None,
                seasonal: bool = True):
+    company.need("promotions", "Promotion performance")
     try:
         return analytics.promotions(brand, segment, market,
                                     _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee),
                                     seasonal_on=seasonal)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 @app.get("/api/trade-spend")
 def trade_spend(funded_pct: float | None = None, gross_margin_pct: float | None = None,
                 retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None, attr: str = "All"):
     """Portfolio trade-spend P&L (latest 52 weeks) under default or what-if assumptions, optionally for one product tag."""
+    company.need("promotions", "Trade spend")
     try:
         out = analytics.promo_portfolio(52, _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee), attr)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
     return {k: out[k] for k in ("summary", "pnl", "assumptions", "defaults", "attr")}
 
 
 @app.get("/api/plan")
-def promo_plan(year: int = 2027, funded_pct: float | None = None, gross_margin_pct: float | None = None,
+def promo_plan(year: int | None = None, funded_pct: float | None = None, gross_margin_pct: float | None = None,
                retailer_margin_pct: float | None = None, promo_fixed_fee: float | None = None):
     """Next year's best promotion events, where both we and the retailer come out ahead."""
-    if not 2027 <= year <= 2035:
-        raise HTTPException(400, "year must be 2027-2035")
+    company.need("promotions", "The promotion planner")
+    first = company.profile()["next_year"]
+    if year is not None and not first <= year <= 2035:
+        raise HTTPException(400, f"year must be {first}-2035")
     try:
         return planner.plan(year, _overrides(funded_pct, gross_margin_pct, retailer_margin_pct, promo_fixed_fee))
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 @app.get("/api/promotions/portfolio")
 def promotions_portfolio():
+    company.need("promotions", "The promotion summary")
     return analytics.promo_portfolio(52)["summary"]
 
 
 @app.get("/api/calendar")
-def planning_calendar(region: str = "Ontario", year: int = 2027):
+def planning_calendar(region: str | None = None, year: int | None = None):
     from growthlens import calendar as cal
-    if region not in cal.REGION_SUBDIV or not 2024 <= year <= 2035:
+    if (region and region not in cal.REGION_SUBDIV) or (year is not None and not 2024 <= year <= 2035):
         raise HTTPException(400, "region must be one of Ontario, Quebec, West, Atlantic; year 2024-2035")
     return analytics.planning_calendar(region, year)
 
 
 @app.get("/api/weather")
-def weather_view():
-    return analytics.weather_view()
+def weather_view(segment: str | None = None):
+    if segment and segment not in analytics._our_segments():
+        raise HTTPException(400, "unknown segment")
+    return analytics.weather_view(segment=segment)
 
 
 @app.get("/api/drivers")
-def drivers(segment: str = "Hamburger Buns"):
-    if segment not in analytics._our_segments():
+def drivers(segment: str | None = None):
+    if segment and segment not in analytics._our_segments():
         raise HTTPException(400, "unknown segment")
     return analytics.drivers(segment)
 
@@ -393,7 +429,7 @@ def quality_ack(body: Ack, request: Request):
     except KeyError:
         raise HTTPException(404, "Unknown issue")
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 @app.get("/api/alerts")
@@ -423,7 +459,7 @@ def out_of_stocks(banner: str = "All", attr: str = "All"):
     try:
         return availability.view(banner, attr)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 @app.get("/api/stores")
@@ -432,7 +468,7 @@ def store_scorecard(banner: str = "All", region: str = "All"):
     try:
         return stores.scorecard(banner, region)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 @app.get("/api/stores/{store}")
@@ -451,7 +487,7 @@ def sales_forecast(scope: str = "ours", by: str = "total", attr: str = "All"):
     try:
         return forecast.forecast(scope, by, attr=attr)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 class AlertAck(BaseModel):
@@ -469,7 +505,7 @@ def kpi_alert_ack(body: AlertAck, request: Request):
     except KeyError:
         raise HTTPException(404, "Unknown alert")
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 @app.get("/api/quality/stream")
@@ -500,16 +536,17 @@ def panel():
 
 
 @app.get("/api/assortment")
-def assortment_review(banner: str = "ValuMax", attr: str = "All"):
+def assortment_review(banner: str | None = None, attr: str = "All"):
     """Our items a retailer may cut, what each cut costs us, and weak competitor items to argue against."""
     try:
-        return assortment.review(banner, attr)
+        return assortment.review(banner or company.profile()["start"]["banner"], attr)
     except ValueError as e:
-        raise HTTPException(400, str(e))
+        raise bad(e)
 
 
 @app.get("/api/opportunities")
 def opportunities(limit: int = 25):
+    company.need("distribution", "The distribution gap list")
     return analytics.opportunities(limit)
 
 
@@ -562,7 +599,7 @@ def audit_log(limit: int = 50):
 @app.get("/api/files/{path:path}")
 def download(path: str):
     """Serves report and export files only."""
-    target = (config.ROOT / path).resolve()
+    target = (config.OUT_ROOT / path).resolve()
     allowed = [config.REPORT_DIR.resolve(), config.EXPORT_DIR.resolve()]
     if not any(target.is_relative_to(a) for a in allowed) or not target.is_file():
         raise HTTPException(404, "Not found")
@@ -573,11 +610,23 @@ def download(path: str):
 @app.get("/api/hub/sources")
 def hub_sources():
     saved = [json.loads(p.read_text()) for p in sorted(config.MAPPING_DIR.glob("*.json"))]
-    q = analytics.quality()
-    return {"loads": q["loads"], "mappings": [{"source_type": m["source_type"], "signature": m["signature"],
+    loads = analytics.quality()["loads"] if config.DB_PATH.exists() else []
+    return {"loads": loads, "setup": _setup(), "mappings": [{"source_type": m["source_type"], "signature": m["signature"],
                                                "columns": m["columns"], "saved_at": m.get("saved_at"),
                                                "mapping": m["mapping"]} for m in saved],
             "schemas": {k: list(v) for k, v in mapping.SCHEMAS.items()}, "required": mapping.REQUIRED}
+
+
+def _setup() -> dict | None:
+    """What a new company folder still lacks, in order. None once there is a model."""
+    if config.DB_PATH.exists():
+        return None
+    try:
+        products, problem = len(company.read_products()), None
+    except ValueError as e:
+        products, problem = 0, str(e)
+    return {"company": company.settings()["name"], "products": products, "problem": problem,
+            "product_list": str(config.RAW_DIR / "product_master.csv")}
 
 
 def _clean_pending() -> None:
@@ -621,6 +670,15 @@ async def hub_preview(request: Request, file: UploadFile = File(...)):
             "proposal": proposal, "saved_mapping_found": saved is not None}
 
 
+def _hub_file(upload_id: str) -> Path:
+    if not (len(upload_id) == 10 and all(c in "0123456789abcdef" for c in upload_id)):
+        raise HTTPException(400, "Bad upload id")
+    src = next(PENDING.glob(f"{upload_id}.*"), None)
+    if src is None:
+        raise HTTPException(404, "Upload expired; upload the file again")
+    return src
+
+
 class Commit(BaseModel):
     upload_id: str
     filename: str
@@ -628,21 +686,42 @@ class Commit(BaseModel):
     mapping: dict[str, str]   # canonical field -> file column
 
 
-@app.post("/api/hub/commit")
-def hub_commit(body: Commit, request: Request):
-    if not (len(body.upload_id) == 10 and all(c in "0123456789abcdef" for c in body.upload_id)):
-        raise HTTPException(400, "Bad upload id")
-    src = next(PENDING.glob(f"{body.upload_id}.*"), None)
-    if src is None:
-        raise HTTPException(404, "Upload expired; upload the file again")
+def _hub_check(body: Commit, src: Path) -> tuple[dict, list[str], dict]:
     if body.source_type not in mapping.SCHEMAS:
         raise HTTPException(400, "Unknown source type")
     missing = [f for f in mapping.REQUIRED[body.source_type] if f not in body.mapping]
     if missing:
         raise HTTPException(400, f"Map the required fields first: {', '.join(missing)}")
-    cols = list(mapping.read_any(src).columns)
+    df = mapping.read_any(src)
+    cols = list(df.columns)
+    unknown = [f for f, c in body.mapping.items() if f not in mapping.SCHEMAS[body.source_type] or c not in cols]
+    if unknown:
+        raise HTTPException(400, f"The file has no column for: {', '.join(unknown)}")
     proposal = {"source_type": body.source_type, "missing_required": [], "unmapped_columns": [],
                 "mapping": {f: {"column": c, "confidence": 1.0} for f, c in body.mapping.items()}, "score": 1.0}
+    mapped = mapping.apply_mapping(df, proposal)
+    try:
+        return filecheck.check_or_first(mapped, body.source_type), cols, proposal
+    except ValueError as e:
+        raise bad(e)
+
+
+@app.post("/api/hub/check")
+def hub_check(body: Commit):
+    """What loading this file would use and leave out. Changes nothing."""
+    result, _, _ = _hub_check(body, _hub_file(body.upload_id))
+    return result
+
+
+@app.post("/api/hub/commit")
+def hub_commit(body: Commit, request: Request):
+    src = _hub_file(body.upload_id)
+    checked, cols, proposal = _hub_check(body, src)
+    if not checked["usable"]:
+        raise HTTPException(400, "Nothing was loaded, because none of the rows can be used. "
+                                 + " ".join(filecheck.lines(checked)[1:])
+                                 + (" This is the demo. A real company's files go in a folder of their own: see "
+                                    "docs/REAL_DATA.md." if config.IS_DEMO else ""))
     mapping.save_mapping(cols, proposal)
     dest_dir = config.UPLOAD_DIR / body.source_type
     dest_dir.mkdir(parents=True, exist_ok=True)

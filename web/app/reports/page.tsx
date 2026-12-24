@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Card, PageHead } from "@/components/ui";
+import { Card, EmptyNote, PageHead } from "@/components/ui";
 import { postJSON, useApi } from "@/lib/api";
 
 type Meta = { week?: string; pdf?: string; xlsx?: string; sales_pdf?: string; headlines?: string[]; commentary?: string; generated_at?: string };
@@ -20,6 +20,7 @@ export default function ReportsPage() {
       <PageHead title="Weekly report" lede="One click (or a schedule) builds the PDF and Excel report: headline insights, charts, promo scorecard, opportunities, data quality, and a required Assumptions & limitations section.">
         <button onClick={run} disabled={busy} data-testid="report-run">{busy ? "Building…" : "Build this week's report"}</button>
       </PageHead>
+      <EmptyNote />
       {err && <p className="error" role="alert">{err}</p>}
       <div className="grid g3">
         <Card title={m?.week ? `Week ending ${m.week}` : "No report yet"} className="span2" note={m?.generated_at ? `Generated ${m.generated_at.replace("T", " ")}. ${m.commentary}` : undefined}>

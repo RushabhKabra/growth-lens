@@ -2,7 +2,7 @@
 import { AssumptionsPanel, useAssumptions, type Money } from "@/components/Assumptions";
 import { useState } from "react";
 import { Card, Kpi, PageHead, Status, TagSelect } from "@/components/ui";
-import { useApi } from "@/lib/api";
+import { NEEDS_DATA, useApi } from "@/lib/api";
 import { money, num, pct, tone } from "@/lib/format";
 
 type Row = { events: number; paying_back: number; spend: number; incremental_margin: number; net: number; saving_at_breakeven: number; retailer_gain: number; win_win: number; segment?: string; market?: string };
@@ -38,7 +38,7 @@ export default function TradeSpendPage() {
                 lede="Every promotion for our items in every market, latest 52 weeks, priced under the assumptions below. Change them to see how the answer moves.">
         <TagSelect value={attr} onChange={setAttr} />
       </PageHead>
-      <Card title="Assumptions"><AssumptionsPanel defaults={data?.defaults} values={a.values} setValues={a.setValues} /></Card>
+      {!error?.startsWith(NEEDS_DATA) && <Card title="Assumptions"><AssumptionsPanel defaults={data?.defaults} values={a.values} setValues={a.setValues} /></Card>}
       <Status loading={loading} error={error} />
       {data && !s?.events && <p className="muted" data-testid="ts-empty">None of our promoted items carry the tag {attr}.</p>}
       {!!s?.events && (

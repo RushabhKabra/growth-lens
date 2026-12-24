@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, PageHead, Select, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
+import { useCompany } from "@/lib/company";
 import { AXIS, C } from "@/lib/format";
 
 type Cal = { region: string; year: number; segments: string[]; regions: string[]; years: number[]; note: string;
@@ -11,19 +12,23 @@ type Drivers = { segment: string; segments: string[]; method: string; n_weeks: n
   season: { week_ending: string; index: number }[];
   holidays: { group: string; label: string; multiplier: number; low: number; high: number; m5_prior: number; source: string }[];
   weather_per_degree: { effect: number; low: number; high: number; note: string } };
-type Wx = { source: string; synthetic: boolean; latest_week: string; buns_per_degree: { effect: number };
-  recent: { region: string; week_ending: string; temp_c: number; temp_normal_c: number; temp_anomaly_c: number; buns_effect: number }[];
-  forecast: { available: boolean; reason?: string; source?: string; weeks?: { region: string; week_ending: string; temp_c: number; temp_normal_c: number; temp_anomaly_c: number; buns_effect: number }[] } };
+type Wx = { source: string; synthetic: boolean; latest_week: string; segment: string; per_degree: { effect: number };
+  recent: { region: string; week_ending: string; temp_c: number; temp_normal_c: number; temp_anomaly_c: number; effect: number }[];
+  forecast: { available: boolean; reason?: string; source?: string; weeks?: { region: string; week_ending: string; temp_c: number; temp_normal_c: number; temp_anomaly_c: number; effect: number }[] } };
 
 const pc = (x: number, d = 0) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(d)}%`;
 const tint = (x: number) => (x >= 0.08 ? "pos" : x <= -0.06 ? "neg" : "muted");
 
 export default function CalendarPage() {
-  const [region, setRegion] = useState("Ontario");
-  const [year, setYear] = useState("2027");
-  const [segment, setSegment] = useState("Hamburger Buns");
-  const cal = useApi<Cal>(`/api/calendar?region=${encodeURIComponent(region)}&year=${year}`);
-  const drv = useApi<Drivers>(`/api/drivers?segment=${encodeURIComponent(segment)}`);
+  const co = useCompany();
+  const [chosenRegion, setRegion] = useState<string | null>(null);
+  const [chosenYear, setYear] = useState<string | null>(null);
+  const [chosenSegment, setSegment] = useState<string | null>(null);
+  const region = chosenRegion ?? co?.start.region ?? "";
+  const year = chosenYear ?? (co ? String(co.next_year) : "");
+  const segment = chosenSegment ?? co?.start.segment ?? "";
+  const cal = useApi<Cal>(!region ? null : `/api/calendar?region=${encodeURIComponent(region)}&year=${year}`);
+  const drv = useApi<Drivers>(!segment ? null : `/api/drivers?segment=${encodeURIComponent(segment)}`);
   const wx = useApi<Wx>("/api/weather");
   const latest = wx.data?.recent.filter((r) => r.week_ending.startsWith(wx.data!.latest_week));
   return (
@@ -32,7 +37,7 @@ export default function CalendarPage() {
                 lede="A planning calendar for any year to 2035, what our own sales say each holiday and each degree of weather is worth, and this week's weather against normal." />
       <div className="toolbar">
         <Select label="Region" value={region} options={cal.data?.regions ?? [region]} onChange={setRegion} />
-        <Select label="Year" value={year} options={(cal.data?.years ?? [2027]).map(String)} onChange={setYear} />
+        <Select label="Year" value={year} options={cal.data?.years.map(String) ?? [year]} onChange={setYear} />
       </div>
       <Status loading={cal.loading} error={cal.error} />
       {cal.data && (
@@ -83,27 +88,27 @@ export default function CalendarPage() {
             </>
           )}
         </Card>
-        <Card title="Weather against normal" note={wx.data ? <>Source: {wx.data.source}. Buns effect uses the fitted {pc(wx.data.buns_per_degree.effect, 1)} per °C.</> : null}>
+        <Card title="Weather against normal" note={wx.data ? <>Source: {wx.data.source}. {wx.data.segment} effect uses the fitted {pc(wx.data.per_degree.effect, 1)} per °C.</> : null}>
           <Status loading={wx.loading} error={wx.error} />
           {wx.data?.synthetic && <p className="error" data-testid="weather-synthetic">Synthetic stand-in weather: run <code>make weather</code> on a machine with internet to load real Open-Meteo history.</p>}
           {latest && (
             <div className="table-wrap"><table data-testid="weather-latest">
-              <thead><tr><th>Region, week of {wx.data!.latest_week}</th><th className="n">Mean °C</th><th className="n">Normal</th><th className="n">vs normal</th><th className="n">Buns effect</th></tr></thead>
+              <thead><tr><th>Region, week of {wx.data!.latest_week}</th><th className="n">Mean °C</th><th className="n">Normal</th><th className="n">vs normal</th><th className="n">{wx.data!.segment} effect</th></tr></thead>
               <tbody>{latest.map((r) => (
                 <tr key={r.region}><td>{r.region}</td><td className="n">{r.temp_c.toFixed(1)}</td><td className="n">{r.temp_normal_c.toFixed(1)}</td>
                   <td className="n">{r.temp_anomaly_c >= 0 ? "+" : "−"}{Math.abs(r.temp_anomaly_c).toFixed(1)} °C</td>
-                  <td className="n">{r.buns_effect === 0 ? "– (cold season)" : pc(r.buns_effect, 1)}</td></tr>))}</tbody>
+                  <td className="n">{r.effect === 0 ? "– (cold season)" : pc(r.effect, 1)}</td></tr>))}</tbody>
             </table></div>
           )}
           <h3 style={{ fontSize: 15, marginTop: 16 }}>Next two weeks</h3>
           {wx.data && !wx.data.forecast.available && <p className="muted" data-testid="forecast-unavailable">{wx.data.forecast.reason} It loads live when the app runs on a machine that can reach api.open-meteo.com.</p>}
           {wx.data?.forecast.available && (
             <div className="table-wrap"><table data-testid="forecast">
-              <thead><tr><th>Region</th><th>Week ending</th><th className="n">Forecast °C</th><th className="n">vs normal</th><th className="n">Buns effect</th></tr></thead>
+              <thead><tr><th>Region</th><th>Week ending</th><th className="n">Forecast °C</th><th className="n">vs normal</th><th className="n">{wx.data!.segment} effect</th></tr></thead>
               <tbody>{wx.data.forecast.weeks!.map((r) => (
                 <tr key={r.region + r.week_ending}><td>{r.region}</td><td>{r.week_ending.slice(0, 10)}</td><td className="n">{r.temp_c.toFixed(1)}</td>
                   <td className="n">{r.temp_anomaly_c >= 0 ? "+" : "−"}{Math.abs(r.temp_anomaly_c).toFixed(1)} °C</td>
-                  <td className="n">{r.buns_effect === 0 ? "–" : pc(r.buns_effect, 1)}</td></tr>))}</tbody>
+                  <td className="n">{r.effect === 0 ? "–" : pc(r.effect, 1)}</td></tr>))}</tbody>
             </table></div>
           )}
         </Card>

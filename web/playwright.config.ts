@@ -3,6 +3,7 @@ import { defineConfig } from "@playwright/test";
 // `make e2e` starts the API and the web app if they aren't already running.
 export default defineConfig({
   testDir: "./e2e",
+  globalSetup: "./e2e/demo-data-only.ts",
   timeout: 60_000,
   retries: 0,
   reporter: [["list"]],

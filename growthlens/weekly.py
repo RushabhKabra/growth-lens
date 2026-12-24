@@ -5,6 +5,7 @@
 1. Each file in data/inbox/ is matched to a saved column mapping (from the Data hub).
    A file with a new layout is auto-mapped only if every required field matches with
    high confidence; otherwise it stays in the inbox and is listed under "needs mapping".
+   So does a file where no row can be used (growthlens/filecheck.py says why).
 2. Matched files move to data/uploads/<type>/. Overlapping keys: the newest file wins.
 3. The pipeline rebuilds the model, runs the checks and updates the issue register.
 4. The weekly report (PDF + Excel) is built, with a "since the last report" section.
@@ -15,7 +16,19 @@ import json
 import shutil
 from datetime import datetime
 
-from . import config, mapping, pipeline, report
+from . import company, config, filecheck, mapping, pipeline, report
+
+
+def _check(path, proposal: dict) -> dict:
+    """How many of the file's rows the current model could use (all of them if there is no model yet)."""
+    if not config.DB_PATH.exists():
+        return {"rows": 1, "usable": 1, "problems": []}
+    return filecheck.check(mapping.apply_mapping(mapping.read_any(path), proposal), proposal["source_type"])
+
+
+def _unusable(path, proposal: dict, result: dict) -> dict:
+    return {"file": path.name, "reason": "none of its rows can be used: " + " ".join(filecheck.lines(result)[1:]),
+            "best_guess": proposal["source_type"], "missing": []}
 
 
 def sort_inbox() -> dict:
@@ -35,8 +48,17 @@ def sort_inbox() -> dict:
                 waiting.append({"file": p.name, "reason": "new layout; map it once in the Data hub",
                                 "best_guess": guess["source_type"], "missing": guess["missing_required"]})
                 continue
+            result = _check(p, guess)
+            if not result["usable"]:
+                waiting.append(_unusable(p, guess, result))
+                continue
             mapping.save_mapping(cols, guess)
             proposal, how = guess, "auto-mapped with high confidence and saved"
+        if how == "saved mapping":
+            result = _check(p, proposal)
+            if not result["usable"]:
+                waiting.append(_unusable(p, proposal, result))
+                continue
         dest_dir = config.UPLOAD_DIR / proposal["source_type"]
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / f"{datetime.now():%Y%m%d-%H%M%S}_{p.name}"
@@ -47,6 +69,9 @@ def sort_inbox() -> dict:
 
 
 def run() -> dict:
+    if not config.DB_PATH.exists() and not config.IS_DEMO:
+        raise company.NeedsData(f"Nothing is loaded for {company.settings()['name']} yet. Start the app and load the market "
+                                "data on Sources and mapping, then use the inbox")
     inbox = sort_inbox()
     checks = pipeline.run()
     rep = report.run()
@@ -55,5 +80,8 @@ def run() -> dict:
 
 
 if __name__ == "__main__":
-    out = run()
+    try:
+        out = run()
+    except company.NeedsData as e:
+        raise SystemExit(str(e))
     print(json.dumps(out, indent=2, default=str))

@@ -1,23 +1,26 @@
 "use client";
 import { useState } from "react";
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Kpi, Legend, PageHead, Select, Status, TagSelect } from "@/components/ui";
+import { Card, EmptyNote, Kpi, Legend, PageHead, Select, Status, TagSelect } from "@/components/ui";
 import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
+import { useCompany } from "@/lib/company";
 import { AXIS, C, money, num, pct, tone } from "@/lib/format";
 
 type Item = { upc: string; description: string; brand: string; segment: string; is_ours: boolean; dollars_l52: number; yoy_pct: number | null;
   acv: number; per_point: number; per_point_rank: number; items: number; seg_share: number; at_risk: boolean; verdict: string;
   we_keep_pct: number; cut_cost_us: number | null; category_loss: number; gain_if_cut: number | null };
-type Review = { banner: string; banners: string[]; lines: string[]; items: Item[]; method: string;
+type Review = { banner: string; banners: string[]; lines: string[]; items: Item[]; method: string; switching_known: boolean;
   summary: { our_items: number; at_risk: number; defend: number; sales_at_risk: number; cost_if_all_cut: number; openings: number; gain_from_openings: number } };
 
 const VERDICT: Record<string, string> = { defend: "Defend", watch: "Watch: growing", grow: "Grow distribution", keep: "Keep" };
 
 export default function AssortmentPage() {
-  const [banner, setBanner] = useState("ValuMax");
+  const co = useCompany();
+  const [chosen, setBanner] = useState<string | null>(null);
+  const banner = chosen ?? co?.start.banner ?? "";
   const [attr, setAttr] = useState("All");
-  const { data, loading, error } = useApi<Review>(`/api/assortment?${qs({ banner, attr })}`);
+  const { data, loading, error } = useApi<Review>(banner ? `/api/assortment?${qs({ banner, attr })}` : null);
   const s = data?.summary;
   const ours = data?.items.filter((i) => i.is_ours) ?? [];
   const openings = data?.items.filter((i) => !i.is_ours && i.at_risk).sort((a, b) => (b.gain_if_cut ?? 0) - (a.gain_if_cut ?? 0)) ?? [];
@@ -29,13 +32,14 @@ export default function AssortmentPage() {
         <Select label="Retailer" value={banner} options={data?.banners ?? [banner]} onChange={setBanner} />
         <TagSelect value={attr} onChange={setAttr} />
       </PageHead>
+      <EmptyNote />
       <Status loading={loading} error={error} />
       {s && (
         <div className="grid g4">
           <Kpi testId="asst-risk" label="Our items at risk of a cut" value={`${s.at_risk} of ${s.our_items}`} delta={`${s.defend} falling, bottom quarter at ${banner}`} />
           <Kpi label="Their sales, latest 52 weeks" value={money(s.sales_at_risk)} delta="our items at risk" />
-          <Kpi label="Cost to us if all were cut" value={money(s.cost_if_all_cut)} delta="a year, after what our other items keep" />
-          <Kpi testId="asst-openings" label="Weak competitor items" value={num(s.openings)} delta={`about ${money(s.gain_from_openings)} a year to us if cut`} />
+          <Kpi label="Cost to us if all were cut" value={money(s.cost_if_all_cut)} delta={data?.switching_known ? "a year, after what our other items keep" : "a year at most: no brand-switching file is loaded"} />
+          <Kpi testId="asst-openings" label="Weak competitor items" value={num(s.openings)} delta={data?.switching_known ? `about ${money(s.gain_from_openings)} a year to us if cut` : "gain to us not known without a brand-switching file"} />
         </div>
       )}
       {data && (

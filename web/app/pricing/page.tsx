@@ -1,10 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Legend, PageHead, Select, Status } from "@/components/ui";
+import { Card, EmptyNote, Legend, PageHead, Select, Status } from "@/components/ui";
 import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
-import { AXIS, C, colourFor, money, pct, tone } from "@/lib/format";
+import { chartBrands, colourFor, useCompany } from "@/lib/company";
+import { AXIS, C, money, pct, tone } from "@/lib/format";
 
 type Elasticity = { elasticity: number; ci_low: number; ci_high: number; promo_elasticity: number; promo_ci_low: number; promo_ci_high: number; n: number; r2: number };
 type Data = {
@@ -16,9 +17,11 @@ type Data = {
 
 export default function PricingPage() {
   const f = useApi<{ our_segments: string[] }>("/api/filters");
-  const [pick, setPick] = useState("Maple Hearth|White Loaf");
-  const [brand, segment] = pick.split("|");
-  const { data, loading, error } = useApi<Data>(`/api/pricing?${qs({ brand, segment })}`);
+  const co = useCompany();
+  const [chosen, setPick] = useState<string | null>(null);
+  const pick = chosen ?? co?.start.price.join("|") ?? "";
+  const [brand, segment] = pick ? pick.split("|") : ["", ""];
+  const { data, loading, error } = useApi<Data>(pick ? `/api/pricing?${qs({ brand, segment })}` : f.error ? "/api/pricing" : null);
   const brands = useMemo(() => [...new Set((data?.trend ?? []).map((t) => t.brand))], [data]);
   const wide = useMemo(() => {
     const m = new Map<string, Record<string, number | string>>();
@@ -29,6 +32,8 @@ export default function PricingPage() {
     }
     return [...m.values()];
   }, [data]);
+  const noFlag = !!co?.missing.includes("promotions");
+  const charted = [...new Set([...(brands.includes(brand) ? [brand] : []), ...chartBrands(brands, co)])];
   const e = data?.elasticity;
   const gaps = (data?.gaps ?? []).filter((g) => g.segment === segment && g.our_brand === brand);
   return (
@@ -36,10 +41,11 @@ export default function PricingPage() {
       <PageHead title="Pricing" lede="Regular shelf prices, price gaps vs competitors and price elasticity with its confidence interval.">
         <Select label="Our product line" value={pick} options={f.data?.our_segments ?? [pick]} onChange={setPick} />
       </PageHead>
+      <EmptyNote />
       <Status loading={loading} error={error} />
       <div className="grid g3">
-        <Card title={`Regular shelf price, ${segment}`} className="span2" note="Unit-weighted regular (non-promo) price across markets. The step in March 2026 is our list price increase; competitors followed with smaller moves later.">
-          <Legend items={brands.map((b) => ({ name: b, colour: colourFor(b) }))} />
+        <Card title={`${noFlag ? "Average price paid" : "Regular shelf price"}, ${segment}`} className="span2" note={`${noFlag ? "Unit-weighted price across markets. The market data has no promotion flag, so deal weeks are included." : "Unit-weighted regular (non-promo) price across markets."}${co?.demo ? " The step in March 2026 is our list price increase; competitors followed with smaller moves later." : ""}`}>
+          <Legend items={charted.map((b) => ({ name: b, colour: colourFor(b, co) }))} />
           <div style={{ height: 290 }}>
             <ResponsiveContainer>
               <LineChart data={wide} margin={{ top: 8, right: 8 }}>
@@ -47,7 +53,7 @@ export default function PricingPage() {
                 <XAxis dataKey="week_ending" tick={AXIS} minTickGap={40} />
                 <YAxis tick={AXIS} domain={["auto", "auto"]} tickFormatter={(v) => `$${v.toFixed(2)}`} width={54} />
                 <Tooltip formatter={(v: number) => `$${v.toFixed(2)}`} />
-                {brands.map((b) => <Line key={b} dataKey={b} stroke={colourFor(b)} dot={false} isAnimationActive={false} strokeWidth={b === brand ? 2.4 : 1.3} />)}
+                {charted.map((b) => <Line key={b} dataKey={b} stroke={colourFor(b, co)} dot={false} isAnimationActive={false} strokeWidth={b === brand ? 2.4 : 1.3} />)}
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -63,7 +69,7 @@ export default function PricingPage() {
                 <div className="delta muted">95% CI {e.promo_ci_low.toFixed(2)} to {e.promo_ci_high.toFixed(2)}</div></div>
               <p className="small muted" style={{ marginTop: 8 }}>n = {e.n.toLocaleString("en-CA")} weekly observations, R² = {e.r2.toFixed(2)}.</p>
             </div>
-          ) : <p className="muted">Not enough data to fit.</p>}
+          ) : <p className="muted">{noFlag ? "Not measured." : "Not enough data to fit."}</p>}
           <SqlPeek name="elasticity_input" note="SQL builds the model input; the regression is growthlens/metrics.py log_log_elasticity (statsmodels OLS)." />
         </Card>
         <Card title="Did it pay in margin dollars?" note={data?.margin && "method" in data.margin ? data.margin.method : undefined}>
@@ -77,9 +83,9 @@ export default function PricingPage() {
                 <tr><td>Margin $ per week</td><td className={`n ${tone(data.margin.margin_change_per_week)}`}>{money(data.margin.margin_change_per_week)}</td></tr>
               </tbody></table></div>
             </div>
-          ) : <p className="muted">No price change in this line to compare.</p>}
+          ) : <p className="muted">{noFlag ? "Not measured: without a promotion flag, a deal looks like a price change." : "No price change in this line to compare."}</p>}
         </Card>
-        <Card title="Price gaps vs competitors, latest 13 weeks" className="span2" note="Index = our regular price / competitor regular price × 100, same segment and market, averaged across markets. Above 100 = we are dearer.">
+        <Card title="Price gaps vs competitors, latest 13 weeks" className="span2" note={`Index = our ${noFlag ? "average" : "regular"} price / competitor ${noFlag ? "average" : "regular"} price × 100, same segment and market, averaged across markets. Above 100 = we are dearer.`}>
           <div className="table-wrap"><table data-testid="gap-table">
             <thead><tr><th>Competitor</th><th className="n">Our price</th><th className="n">Their price</th><th className="n">Price index</th></tr></thead>
             <tbody>

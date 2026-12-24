@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import { AssumptionsPanel, useAssumptions, type Money } from "@/components/Assumptions";
-import { Card, Kpi, PageHead, Select, Status } from "@/components/ui";
-import { useApi } from "@/lib/api";
+import { Card, EmptyNote, Kpi, PageHead, Select, Status } from "@/components/ui";
+import { NEEDS_DATA, useApi } from "@/lib/api";
+import { useCompany } from "@/lib/company";
 import { money, num, pct, tone } from "@/lib/format";
 
 type Slot = { brand: string; segment: string; market: string; week_ending: string; weeks: number; holiday: string | null;
@@ -13,19 +14,22 @@ type Plan = { year: number; slots: Slot[]; defaults: Money;
     this_year: { events: number; our_net: number; retailer_gain: number; joint_value: number; events_destroying_value: number } };
   levers: { segment: string; break_even_fee: number; best_depth: number; best_weeks: number }[];
   rules: { depths: number[]; lengths: number[]; max_weeks_per_year: number; min_gap_weeks: number }; assumptions: Money;
-  promo_priors?: { week_share: number[]; source: string } };
+  note?: string | null; promo_priors?: { week_share: number[]; source: string } };
 
 export default function PlannerPage() {
-  const [year, setYear] = useState("2027");
+  const next = useCompany()?.next_year;
+  const [chosen, setYear] = useState<string | null>(null);
+  const year = chosen ?? (next ? String(next) : "");
   const asm = useAssumptions();
-  const { data, loading, error } = useApi<Plan>(`/api/plan?year=${year}${asm.query ? `&${asm.query}` : ""}`);
+  const { data, loading, error } = useApi<Plan>(!year ? null : `/api/plan?year=${year}${asm.query ? `&${asm.query}` : ""}`);
   const s = data?.summary;
   return (
     <>
       <PageHead title="Promotion planner"
                 lede="Every week, item and market of the year, at discounts of 15% to 35% and events of 1 to 3 weeks, scored on what they create for us and the retailer together. Only events where both sides come out ahead make the plan." />
-      <div className="toolbar"><Select label="Plan year" value={year} options={["2027", "2028", "2029", "2030"]} onChange={setYear} /></div>
-      <Card title="Assumptions"><AssumptionsPanel defaults={data?.defaults} values={asm.values} setValues={asm.setValues} /></Card>
+      <EmptyNote />
+      <div className="toolbar"><Select label="Plan year" value={year} options={next ? [0, 1, 2, 3].map((n) => String(next + n)) : [year]} onChange={setYear} /></div>
+      {!error?.startsWith(NEEDS_DATA) && <Card title="Assumptions"><AssumptionsPanel defaults={data?.defaults} values={asm.values} setValues={asm.setValues} /></Card>}
       <Status loading={loading} error={error} />
       {loading && <p className="small muted">The first plan after a rebuild takes about 15 seconds.</p>}
       {s && (
@@ -43,7 +47,7 @@ export default function PlannerPage() {
         <div className="grid g2">
           <Card title={`Recommended events, ${year}`} className="span2"
                 note={`Funding: the share of the discount we pay; the retailer pays the rest. Any share in the range leaves both sides ahead; the plan proposes the middle. At most ${data.rules.max_weeks_per_year} promo weeks per item and market, ${data.rules.min_gap_weeks}+ weeks apart. Assumes no competitor promotions and normal weather.${data.promo_priors ? ` Weeks 2 and 3 of an event keep ${pct(data.promo_priors.week_share[1], 0, false)} and ${pct(data.promo_priors.week_share[2], 0, false)} of week 1's lift (${data.promo_priors.source}).` : ""}`}>
-            {data.slots.length === 0 ? <p data-testid="plan-empty">No event creates value for both sides under these assumptions. The table below shows what each product line would need.</p> : (
+            {data.slots.length === 0 ? <p data-testid="plan-empty">{data.note ?? "No event creates value for both sides under these assumptions. The table below shows what each product line would need."}</p> : (
               <div className="table-wrap">
                 <table data-testid="plan-table">
                   <thead><tr><th>Starts (week ending)</th><th className="n">Weeks</th><th>Item</th><th>Market</th><th className="n">Discount</th><th className="n">We fund</th><th className="n">Extra units, net</th><th className="n">Our margin</th><th className="n">Retailer gain</th></tr></thead>

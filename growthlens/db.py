@@ -1,6 +1,9 @@
 """DuckDB connection helpers and the named-SQL loader (all analytics SQL lives in /sql)."""
 from __future__ import annotations
 
+import functools
+import threading
+
 import duckdb
 import pandas as pd
 
@@ -26,6 +29,20 @@ def q(name: str, con=None, **params) -> pd.DataFrame:
     finally:
         if own:
             con.close()
+
+
+_MODEL_LOCK = threading.RLock()
+
+
+def one_at_a_time(fn):
+    """For slow, cached calculations: when several pages ask at once, the first works it out and the rest wait for
+    that answer. Without this a cold start did the same work several times over and the pages timed out. One lock
+    for all of them, because they call each other."""
+    @functools.wraps(fn)
+    def locked(*args, **kwargs):
+        with _MODEL_LOCK:
+            return fn(*args, **kwargs)
+    return locked
 
 
 _SERIES: dict = {}

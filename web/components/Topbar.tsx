@@ -11,7 +11,7 @@ export default function Topbar() {
   const o = useApi<{ latest_week: string }>("/api/overview");
   const q = useApi<{ feeds: Feed[] }>("/api/quality");
   if (path === "/login") return null;
-  const late = (q.data?.feeds ?? []).filter((f) => f.status !== "on time");
+  const late = (q.data?.feeds ?? []).filter((f) => f.status !== "on time" && f.status !== "missing");
   return (
     <header className="topbar">
       <Link href="/ask" className="search" data-testid="topbar-search">

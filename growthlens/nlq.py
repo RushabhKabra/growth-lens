@@ -25,7 +25,7 @@ import re
 import duckdb
 import pandas as pd
 
-from . import attributes, config
+from . import attributes, company, config
 from .analytics import _records
 
 ALLOWED_TABLES = {"v_sales", "dim_product", "dim_market", "dim_week", "dim_store", "fact_market_sales",
@@ -87,7 +87,8 @@ def _vocab() -> dict:
                 "segment": get("SELECT DISTINCT segment FROM dim_product"),
                 "banner": get("SELECT DISTINCT banner FROM dim_market"),
                 "region": get("SELECT DISTINCT region FROM dim_market"),
-                "tag": attributes.names()}
+                "tag": attributes.names(),
+                "year": [int(y) for y in get("SELECT DISTINCT year FROM dim_week ORDER BY 1")]}
     finally:
         con.close()
 
@@ -116,6 +117,16 @@ FOLLOW_UP_CUE = re.compile(r"^\s*(now|and|what about|how about|just|only|instead
 CLEAR = {"brand": r"all brands|every brand|any brand", "segment": r"all segments|every segment|all products|any segment",
          "banner": r"all retailers|all banners|every retailer|any retailer", "region": r"all regions|every region|all of canada|any region|nationally|national",
          "tag": r"all tags|any tag|every tag|no tag|untagged"}
+
+
+def _named(text: str, values: list[str]) -> list[str]:
+    """Which of these names the text uses. The longest name wins, so 'Acme Gold' isn't also 'Acme'."""
+    found = set()
+    for v in sorted(values, key=len, reverse=True):
+        if v.lower() in text:
+            found.add(v)
+            text = text.replace(v.lower(), "\0")
+    return [v for v in values if v in found]
 
 
 def _metric(text: str):
@@ -148,7 +159,7 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
 
     filters = {}
     for field in FIELDS:
-        hits = [v for v in vocab.get(field, []) if v.lower() in text]
+        hits = _named(text, vocab.get(field, []))
         if hits:
             filters[field] = hits
     if filters:
@@ -159,7 +170,7 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
             slots["clear"] = cleared
         if re.search(r"\b(also|plus|add|as well)\b", text):
             slots["add"] = True
-    if re.search(r"\b(our|we|us|maple hearth bakeries)\b", text):
+    if re.search(rf"\b(our|we|us|{re.escape(company.settings()['name'].lower())})\b", text):
         slots["ours"] = True
     if "private label" in text or "store brand" in text:
         slots["pl"] = True
@@ -171,7 +182,7 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
         slots["time"] = {"kind": "weeks", "n": int(m.group(1))}
     elif re.search(r"\b(latest|last|this) week\b", text):
         slots["time"] = {"kind": "latest"}
-    elif y := re.search(r"\b(2025|2026)\b", text):
+    elif (y := re.search(r"\b(20\d\d)\b", text)) and int(y.group(1)) in vocab.get("year", ()):
         slots["time"] = {"kind": "year", "y": int(y.group(1))}
     elif follow_up and re.search(r"\b(all weeks|all time|2 years|two years|whole history)\b", text):
         slots["time"] = {"kind": "all"}
@@ -234,7 +245,7 @@ def clean(context: dict | None, vocab: dict) -> dict:
             out["time"] = {"kind": t["kind"]}
         elif t.get("kind") == "weeks" and isinstance(t.get("n"), int) and 1 <= t["n"] <= 104:
             out["time"] = {"kind": "weeks", "n": t["n"]}
-        elif t.get("kind") == "year" and t.get("y") in (2025, 2026):
+        elif t.get("kind") == "year" and t.get("y") in vocab.get("year", ()):
             out["time"] = {"kind": "year", "y": t["y"]}
     if isinstance(context.get("top"), int) and 1 <= context["top"] <= 500:
         out["top"] = context["top"]

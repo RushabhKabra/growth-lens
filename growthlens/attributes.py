@@ -43,9 +43,9 @@ def products() -> list[dict]:
 
 def _starter() -> dict:
     ps = products()
-    return {"attributes": [{"name": n, "description": d, "starter": True,
-                            "upcs": sorted(p["upc"] for p in ps if p["segment"] in segs)}
-                           for n, d, segs in STARTERS],
+    tags = [{"name": n, "description": d, "starter": True,
+             "upcs": sorted(p["upc"] for p in ps if p["segment"] in segs)} for n, d, segs in STARTERS]
+    return {"attributes": [t for t in tags if t["upcs"]],       # another category: start with no tags
             "updated_at": None, "updated_by": None}
 
 

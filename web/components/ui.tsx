@@ -1,8 +1,10 @@
 "use client";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { sectionFor } from "@/components/Nav";
-import { useApi } from "@/lib/api";
+import { NEEDS_DATA, useApi } from "@/lib/api";
+import { useCompany } from "@/lib/company";
 import { tone } from "@/lib/format";
 
 export function PageHead({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) {
@@ -59,9 +61,22 @@ export function TagSelect({ value, onChange }: { value: string; onChange: (v: st
 }
 
 export function Status({ loading, error }: { loading: boolean; error: string | null }) {
+  if (error?.startsWith(NEEDS_DATA)) {
+    return (
+      <div className="card needs-data" role="status" data-testid="needs-data" style={{ marginBottom: 16 }}>
+        <p>{error.slice(NEEDS_DATA.length)}.</p>
+        <Link className="link-more" href="/hub">Sources and mapping →</Link>
+      </div>
+    );
+  }
   if (error) return <p className="error" role="alert">Could not load: {error}. Is the API running (make dev)?</p>;
   if (loading) return <p className="muted" aria-live="polite">Loading…</p>;
   return null;
+}
+
+/** For pages that ask for nothing until a brand or retailer is picked: with no data there is nothing to pick. */
+export function EmptyNote() {
+  return useCompany(true)?.empty ? <Status loading={false} error={`${NEEDS_DATA}No data is loaded yet. Start on Sources and mapping`} /> : null;
 }
 
 export function Severity({ level }: { level: string }) {

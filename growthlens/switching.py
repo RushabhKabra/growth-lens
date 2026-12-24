@@ -20,21 +20,21 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from . import config, metrics, seasonal
-from .db import connect, promo_series
-
-OUR_BRANDS, SIBLING_GROUP = config.OUR_BRANDS, config.SIBLING_GROUP
+from . import company, config, metrics, seasonal
+from .db import connect, one_at_a_time, promo_series
 
 _CACHE: dict = {}
+EVENT_COLUMNS = ["brand", "segment", "market", "start", "weeks", "group", "incremental", "inc_own", "own_loss",
+                 "inc_comp", "comp_loss", "comp_baseline", "comp_value", "own_value"]
 
 
 def _series() -> pd.DataFrame:
     """Weekly units, seasonal baseline and promo flags for every brand x segment x market."""
     con = connect(read_only=True)
     try:
-        combos = con.execute("SELECT DISTINCT brand, segment, market FROM v_sales").fetchall()
+        combos = con.execute("SELECT brand, segment, market, bool_or(is_ours) FROM v_sales GROUP BY 1, 2, 3").fetchall()
         frames = []
-        for brand, seg, market in combos:
+        for brand, seg, market, ours in combos:
             s = promo_series(brand, seg, market, con)
             ix = seasonal.series_index(seg, market.split(" - ")[-1], s)
             s["units"] = s.units.astype(float)
@@ -43,7 +43,7 @@ def _series() -> pd.DataFrame:
                                              s.competitor_promo.astype(bool) | s.sibling_promo.astype(bool),
                                              index=ix, trend=config.ASSUMPTIONS["baseline_trend"])
             s["post"] = metrics.post_promo_mask(s.on_promo.to_numpy(bool), config.ASSUMPTIONS["post_promo_weeks"])
-            frames.append(s.assign(brand=brand, segment=seg, market=market))
+            frames.append(s.assign(brand=brand, segment=seg, market=market, ours=ours))
     finally:
         con.close()
     return pd.concat(frames, ignore_index=True)
@@ -58,14 +58,18 @@ def _rate(df: pd.DataFrame, y: str, x: str) -> dict:
     return {"rate": b, "low": b - 1.96 * se, "high": b + 1.96 * se, "events": int(len(d))}
 
 
+@one_at_a_time
 def measure() -> dict:
     key = config.DB_PATH.stat().st_mtime
     if key in _CACHE:
         return _CACHE[key]
     s = _series()
     s["dev"] = s.baseline - s.units                                     # shortfall vs baseline
-    s["group"] = s.segment.map(SIBLING_GROUP)
-    s["ours"] = s.brand.isin(OUR_BRANDS)
+    group = company.sibling_groups()
+    # two of our brands in one segment also take sales from each other, named group or not
+    pairs = s[s.ours].groupby("segment").brand.nunique()
+    group = {**{seg: seg for seg, n in pairs.items() if n > 1}, **group}
+    s["group"] = s.segment.map(group).astype(object).where(lambda x: x.notna(), None)
     ok = s.units.notna() & s.baseline.notna() & ~s.post            # an item in its own post-promo dip isn't measurable
     # a week where a brand other than ours promoted in a segment: every item there is hit by it
     third = set(map(tuple, s[~s.ours & s.on_promo][["market", "segment", "week_ending"]].values))
@@ -73,7 +77,7 @@ def measure() -> dict:
     rows = []
     for (brand, seg, market), g in s[s.ours].groupby(["brand", "segment", "market"]):
         g = g.reset_index(drop=True)
-        grp = SIBLING_GROUP.get(seg)
+        grp = group.get(seg)
         sibs = s[(s.market == market) & s.ours & (s.group == grp) & ~((s.brand == brand) & (s.segment == seg))] \
             if grp else s.iloc[0:0]
         comps = s[(s.market == market) & ~s.ours & (s.segment == seg)]
@@ -101,7 +105,7 @@ def measure() -> dict:
                     r["comp_baseline"] += float(cw.baseline.sum())
                     r["comp_value"] += float((cw.dev * cw.base_price).sum())
             rows.append(r)
-    ev = pd.DataFrame(rows)
+    ev = pd.DataFrame(rows, columns=EVENT_COLUMNS)
     own = {grp: _rate(g, "own_loss", "inc_own") for grp, g in ev[ev.group.notna()].groupby("group")}
     comp = {seg: _rate(g, "comp_loss", "inc_comp") for seg, g in ev.groupby("segment")}
     c = ev[ev.comp_baseline > 0]
@@ -110,7 +114,7 @@ def measure() -> dict:
     price = {seg: {"own": float(g.own_value.sum() / g.own_loss.sum()) if g.own_loss.sum() > 0 else np.nan,
                    "comp": float(g.comp_value.sum() / g.comp_loss.sum()) if g.comp_loss.sum() > 0 else np.nan}
              for seg, g in ev.groupby("segment")}
-    out = {"events": ev, "own_rate": own, "competitor_rate": comp, "competitor_loss_per_item": per_item,
+    out = {"events": ev, "groups": group, "own_rate": own, "competitor_rate": comp, "competitor_loss_per_item": per_item,
            "switched_price": price}
     _CACHE.clear()
     _CACHE[key] = out
@@ -120,17 +124,18 @@ def measure() -> dict:
 def rates_for(segment: str) -> tuple[float, float]:
     """(own rate, competitor rate) to apply to one segment's events; rates outside 0-1 are clipped."""
     m = measure()
-    own = m["own_rate"].get(SIBLING_GROUP.get(segment, "-"), {"rate": 0.0})["rate"]
+    own = m["own_rate"].get(m["groups"].get(segment, "-"), {"rate": 0.0})["rate"]
     comp = m["competitor_rate"].get(segment, {"rate": 0.0})["rate"]
     return float(np.clip(own, 0, 1)), float(np.clip(comp, 0, 1))
 
 
 def summary() -> dict:
     m = measure()
+    groups = ", ".join(company.settings().get("sibling_groups") or {}) or "the same segment, unless grouped in company.json"
     return {"own_rate": m["own_rate"], "competitor_rate": m["competitor_rate"],
             "competitor_loss_per_item": m["competitor_loss_per_item"], "events": int(len(m["events"])),
             "method": ("Each of our promo events against every other item's seasonal baseline in the same market and "
-                       "weeks. Own rate: our other items in the same group (buns, loaves, breakfast). Competitor rate: "
+                       f"weeks. Own rate: our other items in the same group ({groups}). Competitor rate: "
                        "other brands in the same segment. Weeks where the losing item was on promo itself, or hit by a "
                        "third brand's promo, are skipped. Rates are the slope of losses on our extra units across "
                        "events, errors clustered by market.")}

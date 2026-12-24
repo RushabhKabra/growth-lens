@@ -176,7 +176,10 @@ def run(write: bool = True) -> dict:
            "candidates": cand.drop(columns="rank_key").sort_values("wape").to_dict("records"),
            "demo_truth_check": {"default": _truth_check(default), "chosen": _truth_check(chosen)}}
     if write:
-        config.TUNED_PATH.write_text(json.dumps(out, indent=2, default=float))
+        # results fitted on anything but the demo data stay in the data folder, not in published config/
+        demo = (config.RAW_DIR / "_generator_truth.json").exists()
+        path = config.TUNED_PATH if demo else config.DATA_DIR / "tuned.json"
+        path.write_text(json.dumps(out, indent=2, default=float))
     return out
 
 

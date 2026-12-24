@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import availability
+from . import availability, company
 from .db import connect, q
 
 LISTING_GAP_CARRY = 0.5      # an item most of the region's stores sell, missing here, is a listing gap
@@ -50,7 +50,10 @@ def _status(r) -> str:
 
 
 def scorecard(banner: str = "All", region: str = "All") -> dict:
-    mk = pd.DataFrame(markets())
+    company.need("pos", "The store view")
+    mk = pd.DataFrame(markets(), columns=["banner", "region"])
+    if mk.empty:
+        raise company.NeedsData("The store view needs the store list (store_master.csv), which is empty")
     if banner != "All" and banner not in set(mk.banner):
         raise ValueError(f"No store POS from {banner}; we have it from {', '.join(sorted(set(mk.banner)))}")
     if region != "All" and region not in set(mk[mk.banner == banner].region if banner != "All" else mk.region):

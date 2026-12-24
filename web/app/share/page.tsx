@@ -4,7 +4,8 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { Card, Legend, PageHead, Select, Status } from "@/components/ui";
 import SqlPeek from "@/components/SqlPeek";
 import { qs, useApi } from "@/lib/api";
-import { AXIS, C, colourFor, money, pts, tone } from "@/lib/format";
+import { chartBrands, colourFor, isLead, useCompany } from "@/lib/company";
+import { AXIS, C, money, pts, tone } from "@/lib/format";
 
 type Trend = { period_4wk: number; period_end: string; brand: string; share: number };
 type Change = { brand: string; manufacturer: string; is_ours: boolean; d_l52: number; share_l52: number; share_p52: number; share_chg_pts: number };
@@ -12,12 +13,15 @@ type Sw = { from_brand: string; to_brand: string; share_pct: number; comparison:
 type Data = { trend: Trend[]; change: Change[]; our_change_pts: number; switching: Sw[]; gainers: { brand: string; gain_pts: number }[]; lfl_excluded_market_weeks: number; method: string };
 
 export default function SharePage() {
+  const co = useCompany();
+  const lead = co?.our_brands[0];
   const f = useApi<{ segments: string[]; regions: string[]; attributes: string[] }>("/api/filters");
   const [attr, setAttr] = useState("All");
   const [segment, setSegment] = useState("All");
   const [region, setRegion] = useState("All");
   const { data, loading, error } = useApi<Data>(`/api/share?${qs({ segment, region, attr })}`);
   const brands = useMemo(() => [...new Set((data?.trend ?? []).map((t) => t.brand))], [data]);
+  const charted = chartBrands(brands, co);
   const wide = useMemo(() => {
     const m = new Map<number, Record<string, number | string>>();
     for (const t of data?.trend ?? []) {
@@ -37,7 +41,7 @@ export default function SharePage() {
       <Status loading={loading} error={error} />
       <div className="grid g3">
         <Card title="Dollar share by 4-week period, %" className="span2">
-          <Legend items={brands.map((b) => ({ name: b, colour: colourFor(b) }))} />
+          <Legend items={charted.map((b) => ({ name: b, colour: colourFor(b, co) }))} />
           <div style={{ height: 300 }}>
             <ResponsiveContainer>
               <LineChart data={wide} margin={{ top: 8, right: 8, left: 0 }}>
@@ -45,9 +49,9 @@ export default function SharePage() {
                 <XAxis dataKey="period_end" tick={AXIS} minTickGap={40} />
                 <YAxis tick={AXIS} unit="%" width={48} />
                 <Tooltip formatter={(v: number) => `${v.toFixed(1)}%`} />
-                {brands.map((b) => (
-                  <Line key={b} dataKey={b} stroke={colourFor(b)} dot={false} isAnimationActive={false}
-                        strokeWidth={b === "Maple Hearth" || b === "Pantry Select" ? 2.4 : 1.4} />
+                {charted.map((b) => (
+                  <Line key={b} dataKey={b} stroke={colourFor(b, co)} dot={false} isAnimationActive={false}
+                        strokeWidth={isLead(b, co) ? 2.4 : 1.4} />
                 ))}
               </LineChart>
             </ResponsiveContainer>
@@ -58,9 +62,10 @@ export default function SharePage() {
             <>
               <p>Our brands moved <strong className={tone(data.our_change_pts)}>{pts(data.our_change_pts)}</strong> of dollar share.
                 {data.gainers.length ? <> Gaining: {data.gainers.map((g) => `${g.brand} ${pts(g.gain_pts)}`).join(", ")}.</> : null}</p>
-              <p className="small" style={{ marginTop: 8 }}>Where Maple Hearth&apos;s lost volume went (household panel):</p>
+              <p className="small" style={{ marginTop: 8 }}>{co?.missing.includes("switching") ? "Where our lost volume went needs a brand-switching file, which hasn't been loaded."
+                : `Where ${lead}'s lost volume went (household panel):`}</p>
               <div className="table-wrap"><table data-testid="who-took">
-                <tbody>{data.switching.filter((w) => w.from_brand === "Maple Hearth").map((w) => (
+                <tbody>{data.switching.filter((w) => w.from_brand === lead).map((w) => (
                   <tr key={w.to_brand}><td>{w.to_brand}</td><td className="n">{w.share_pct.toFixed(0)}%</td></tr>))}</tbody>
               </table></div>
               {data.lfl_excluded_market_weeks > 0 && <p className="small muted" style={{ marginTop: 8 }}>{data.lfl_excluded_market_weeks} market-weeks left out because their prior-year week is missing.</p>}

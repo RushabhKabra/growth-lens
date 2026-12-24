@@ -1,18 +1,22 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, PageHead, Status } from "@/components/ui";
 import { postJSON, useApi } from "@/lib/api";
+import { useCompany } from "@/lib/company";
 import { num } from "@/lib/format";
 
 type Proposal = { source_type: string; mapping: Record<string, { column: string; confidence: number }>; missing_required: string[]; unmapped_columns: string[] };
 type Preview = { upload_id: string; filename: string; rows: number; columns: string[]; sample: Record<string, string>[]; proposal: Proposal; saved_mapping_found: boolean };
+type Check = { rows: number; usable: number; problems: { rows: number; text: string; examples: string[] }[] };
 type Sources = {
+  setup: { company: string; products: number; problem: string | null; product_list: string } | null;
   loads: { file: string; source_type: string; rows: number; reused_saved_mapping: boolean }[];
   mappings: { source_type: string; signature: string; columns: string[]; saved_at: string; mapping: Proposal["mapping"] }[];
   schemas: Record<string, string[]>; required: Record<string, string[]>;
 };
 
 export default function HubPage() {
+  const co = useCompany(true);
   const [nonce, setNonce] = useState(0);
   const src = useApi<Sources>(`/api/hub/sources?n=${nonce}`);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -36,6 +40,20 @@ export default function HubPage() {
     } catch (e) { setErr(String((e as Error).message)); } finally { setBusy(false); }
   };
 
+  // Say what loading would use and leave out, and again whenever a column choice changes.
+  const [check, setCheck] = useState<Check | null>(null);
+  const [checkErr, setCheckErr] = useState<string | null>(null);
+  const ready = !!preview && !!type && (src.data?.required[type] ?? ["?"]).every((f) => map[f]);
+  useEffect(() => {
+    setCheck(null); setCheckErr(null);
+    if (!ready || !preview) return;
+    let live = true;
+    const mapping = Object.fromEntries(Object.entries(map).filter(([, c]) => c));
+    postJSON<Check>("/api/hub/check", { upload_id: preview.upload_id, filename: preview.filename, source_type: type, mapping })
+      .then((r) => { if (live) setCheck(r); }, (e) => { if (live) setCheckErr(String((e as Error).message)); });
+    return () => { live = false; };
+  }, [ready, preview, type, map]);
+
   const commit = async () => {
     if (!preview) return;
     setBusy(true); setErr(null);
@@ -55,8 +73,19 @@ export default function HubPage() {
     <>
       <PageHead title="Sources and mapping" lede="Upload a CSV or Excel file. Growth Lens guesses the source type, maps its columns to one model (product, geography, retailer, week, measures), and remembers the mapping for the next file with the same layout." />
       <Status loading={src.loading} error={src.error} />
-      <div className="grid g2">
-        <Card title="Add a file" note={<>Try <span className="mono">data/samples/lakeshore_on_resend_2025-12-27.csv</span>: the POS week that was missing, resent in a different layout.</>}>
+      {src.data?.setup && (
+        <Card title={`Getting ${src.data.setup.company} started`}>
+          <ol data-testid="hub-setup" style={{ margin: 0, paddingLeft: 20 }}>
+            <li>{src.data.setup.problem ? <span className="error">{src.data.setup.problem}</span>
+              : src.data.setup.products ? <>The product list has {num(src.data.setup.products)} products.</>
+              : <>Fill in the product list: one row per product, yours and the competitors&apos;. It is at <span className="mono">{src.data.setup.product_list}</span>.</>}</li>
+            <li>Load the market data here first. Every page is built on it.</li>
+            <li>Then load whatever else you have: store sales, shipments, household panel, brand switching. Pages that need a missing file say so.</li>
+          </ol>
+        </Card>
+      )}
+      <div className="grid g2" style={{ marginTop: src.data?.setup ? 16 : 0 }}>
+        <Card title="Add a file" note={co?.demo && <>Try <span className="mono">data/samples/lakeshore_on_resend_2025-12-27.csv</span>: the POS week that was missing, resent in a different layout.</>}>
           <label className="field">Choose a .csv or .xlsx file
             <input type="file" accept=".csv,.xlsx" data-testid="hub-file" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />
           </label>
@@ -100,19 +129,31 @@ export default function HubPage() {
                 ))}
               </tbody>
             </table></div>
+            {ready && (
+              <div data-testid="hub-check" role="status" style={{ marginTop: 14 }}>
+                <h2>Before you load</h2>
+                {checkErr ? <p className="error">{checkErr}</p> : !check ? <p className="muted">Checking the rows…</p> : <>
+                  <p className={check.usable === 0 ? "error" : undefined}>
+                    <strong>{num(check.usable)} of {num(check.rows)} rows can be used.</strong>
+                    {check.usable === check.rows ? " Nothing will be left out." : ""}</p>
+                  {check.problems.length > 0 && <ul>{check.problems.map((p) => (
+                    <li key={p.text}>{num(p.rows)} rows {p.text}.{p.examples.length > 0 && <span className="muted"> For example: {p.examples.join(", ")}.</span>}</li>))}</ul>}
+                </>}
+              </div>
+            )}
             <h2 style={{ marginTop: 14 }}>First rows</h2>
             <div className="table-wrap">
               <table><thead><tr>{preview.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
                 <tbody>{preview.sample.map((r, i) => <tr key={i}>{preview.columns.map((c) => <td key={c}>{String(r[c])}</td>)}</tr>)}</tbody></table>
             </div>
             <div className="toolbar" style={{ marginTop: 12 }}>
-              <button onClick={commit} disabled={busy || missing.length > 0} data-testid="hub-commit">Save mapping and load</button>
+              <button onClick={commit} disabled={busy || missing.length > 0 || check?.usable === 0} data-testid="hub-commit">Save mapping and load</button>
               <button className="secondary" onClick={() => setPreview(null)}>Cancel</button>
               {missing.length > 0 && <span className="error">Map the required fields: {missing.join(", ")}</span>}
             </div>
           </Card>
         )}
-        <Card title="Saved mappings" className="span2" note="Stored as JSON in data/mappings/, keyed by a hash of the column names.">
+        <Card title="Saved mappings" className="span2" note="Stored as JSON in the data folder's mappings/, keyed by a hash of the column names.">
           <div className="table-wrap"><table>
             <thead><tr><th>Type</th><th>Layout</th><th>Fields mapped</th><th>Saved</th></tr></thead>
             <tbody>{(src.data?.mappings ?? []).map((m) => (

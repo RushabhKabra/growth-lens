@@ -13,7 +13,7 @@ import shutil
 
 import pandas as pd
 
-from . import config
+from . import company, config
 from .db import connect
 
 TABLES = {
@@ -47,13 +47,26 @@ TABLES = {
 }
 
 
+EVENT_COLUMNS = ["brand", "segment", "market", "start", "weeks", "depth_pct", "baseline", "units", "incremental",
+                 "net_incremental", "category_incremental", "lift_pct", "net_lift_pct", "dip_units", "lift_low", "lift_high",
+                 "spend", "incremental_margin", "roi", "roi_low", "roi_high", "our_net", "our_net_low", "our_net_high",
+                 "our_net_shared", "joint_value", "joint_value_low", "joint_value_high", "breakeven_lift",
+                 "breakeven_funded_pct", "retailer_gain", "retailer_breakeven_funded_pct", "win_win", "own_switch_rate",
+                 "comp_switch_rate"]
+
+
 def _results() -> dict[str, pd.DataFrame]:
     """Tables the app works out in Python, renamed for Power BI."""
     from . import analytics, planner, switching
     ev = analytics.add_roi(analytics._portfolio_events(104))
+    if ev.empty:                                       # no promotions of ours: an empty table, columns kept
+        ev = pd.DataFrame(columns=EVENT_COLUMNS)
     con = connect(read_only=True)
     try:
-        upc = con.execute("SELECT brand, segment, upc FROM dim_product WHERE is_ours").df()
+        # events are per brand and segment; with several items there, they hang on the best seller, once
+        upc = con.execute("""SELECT p.brand, p.segment, arg_max(p.upc, coalesce(s.dollars, 0)) AS upc FROM dim_product p
+                             LEFT JOIN (SELECT upc, sum(dollars) AS dollars FROM fact_market_sales GROUP BY 1) s USING (upc)
+                             WHERE p.is_ours GROUP BY 1, 2""").df()
     finally:
         con.close()
     ev = ev.merge(upc, on=["brand", "segment"], how="left")
@@ -71,7 +84,8 @@ def _results() -> dict[str, pd.DataFrame]:
         "BreakevenLiftPct": ev.breakeven_lift, "BreakevenFundedPct": ev.breakeven_funded_pct,
         "RetailerGain": ev.retailer_gain, "RetailerBreakevenFundedPct": ev.retailer_breakeven_funded_pct,
         "WinWin": ev.win_win, "OwnSwitchRate": ev.own_switch_rate, "CompetitorSwitchRate": ev.comp_switch_rate})
-    p = planner.plan(2027)
+    p = planner.plan()
+    yr = p["year"]
     sl = pd.DataFrame(p["slots"], columns=None if p["slots"] else [        # an empty plan keeps its columns
         "brand", "segment", "market", "week_ending", "weeks", "holiday", "depth", "fair_funded_pct", "f_retailer",
         "f_us", "net_incremental", "our_margin", "retailer_gain", "joint_value"])
@@ -84,7 +98,8 @@ def _results() -> dict[str, pd.DataFrame]:
     sw = switching.summary()
     rates = pd.DataFrame(
         [{"Type": "Own items", "AppliesTo": k, **v} for k, v in sw["own_rate"].items()]
-        + [{"Type": "Competitors", "AppliesTo": k, **v} for k, v in sw["competitor_rate"].items()]
+        + [{"Type": "Competitors", "AppliesTo": k, **v} for k, v in sw["competitor_rate"].items()],
+        columns=["Type", "AppliesTo", "rate", "low", "high", "events"]
     ).rename(columns={"rate": "Rate", "low": "Low95", "high": "High95", "events": "Events"})
     o = analytics.overview()
     pf = analytics.promo_portfolio(52)["summary"]
@@ -92,19 +107,19 @@ def _results() -> dict[str, pd.DataFrame]:
         "LatestWeek": pd.Timestamp(o["latest_week"]), "OurSalesL52": o["our_dollars_l52"], "OurSalesYoY": o["our_yoy"],
         "CategoryYoY": o["cat_yoy"], "OurShare": o["our_share_l52"], "OurShareChgPts": o["our_share_chg_pts"],
         "PrivateLabelShare": o["pl_share_l52"], "PrivateLabelShareChgPts": o["pl_share_chg_pts"],
-        "PromoEventsL52": pf["events"], "TradeSpendL52": pf["total_spend"], "PromoNetL52": pf["net_after_spend"],
-        "PromoNetL52Low95": pf["net_after_spend_low"], "PromoNetL52High95": pf["net_after_spend_high"],
-        "PromoEventsCouldPayBack": pf["events_could_pay_back"],
-        "RetailerGainL52": pf["retailer_gain"], "MedianLift": pf["median_lift_pct"],
-        "MedianNetLift": pf["median_net_lift_pct"], "Plan2027Events": len(plan),
-        "Plan2027OurMargin": float(plan.OurMargin.sum()) if len(plan) else 0.0,
-        "Plan2027RetailerGain": float(plan.RetailerGain.sum()) if len(plan) else 0.0,
+        "PromoEventsL52": pf.get("events", 0), "TradeSpendL52": pf.get("total_spend"), "PromoNetL52": pf.get("net_after_spend"),
+        "PromoNetL52Low95": pf.get("net_after_spend_low"), "PromoNetL52High95": pf.get("net_after_spend_high"),
+        "PromoEventsCouldPayBack": pf.get("events_could_pay_back"),
+        "RetailerGainL52": pf.get("retailer_gain"), "MedianLift": pf.get("median_lift_pct"),
+        "MedianNetLift": pf.get("median_net_lift_pct"), f"Plan{yr}Events": len(plan),
+        f"Plan{yr}OurMargin": float(plan.OurMargin.sum()) if len(plan) else 0.0,
+        f"Plan{yr}RetailerGain": float(plan.RetailerGain.sum()) if len(plan) else 0.0,
         "Basis": "Like-for-like, latest 52 weeks vs prior 52; same figures as the app's landing page"}])
     return {"FactPromoEvent": promo, "FactPromoPlan": plan, "SwitchRates": rates, "KpiOverview": kpi}
 
 
 DAX = """// Growth Lens measures. Paste into a new measure table in Power BI Desktop.
-// Synthetic demo data only.
+// LABEL
 
 Sales $ = SUM ( FactMarketSales[Dollars] )
 Sales Units = SUM ( FactMarketSales[Units] )
@@ -204,9 +219,9 @@ def run() -> dict:
         bc.execute("DETACH bi")
     finally:
         bc.close()
-    (out / "measures.dax").write_text(DAX)
+    (out / "measures.dax").write_text(DAX.replace("LABEL", "Synthetic demo data only." if config.IS_DEMO else company.label()))
     (out / "README.txt").write_text(
-        "Star schema for Power BI. See docs/POWERBI_GUIDE.md.\n" + config.SYNTHETIC_LABEL + "\n"
+        "Star schema for Power BI. See docs/POWERBI_GUIDE.md.\n" + company.label() + "\n"
         "Relationships: Fact*[UPC] -> DimProduct[UPC]; Fact*[Market] -> DimMarket[Market]; "
         "Fact*[WeekEnding] -> DimWeek[WeekEnding] (all many-to-one, single direction). "
         "FactPromoEvent[StartWeek] -> DimWeek[WeekEnding]. FactPromoPlan, DimHoliday, FactWeather and SwitchRates "

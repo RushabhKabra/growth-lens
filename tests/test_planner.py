@@ -68,3 +68,20 @@ def test_plan_endpoint():
     r = c.get("/api/plan?year=2027").json()
     assert r["year"] == 2027 and "levers" in r and "this_year" in r["summary"]
     assert c.get("/api/plan?year=2040").status_code == 400
+
+
+def test_pages_that_ask_at_once_share_one_calculation(monkeypatch):
+    """A cold start used to run the same model once per waiting page, long enough for the web app to give up."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from growthlens import analytics
+    runs, real = [], analytics.add_switching
+    monkeypatch.setattr(analytics, "add_switching", lambda ev, seg: runs.append(seg) or real(ev, seg))
+    monkeypatch.setattr(analytics, "_PORTFOLIO_CACHE", {})
+    analytics._all_events()
+    once = len(runs)
+    analytics._PORTFOLIO_CACHE.clear()
+    runs.clear()
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda _: analytics._all_events(), range(4)))
+    assert len(runs) == once

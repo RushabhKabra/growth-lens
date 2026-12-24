@@ -11,7 +11,7 @@ from datetime import datetime
 
 import pandas as pd
 
-from . import config, register
+from . import company, config, filecheck, register
 
 SEV_ORDER = {"high": 0, "medium": 1, "low": 2}
 
@@ -81,6 +81,7 @@ def check_gaps(con) -> list[dict]:
     pos = con.execute("""
         WITH streams AS (SELECT DISTINCT banner, province FROM stg_pos)
         SELECT s.banner, s.province, w.week_ending FROM streams s CROSS JOIN dim_week w
+        SEMI JOIN dim_market m ON upper(m.banner) = s.banner   -- unknown retailers: check_unused_rows
         ANTI JOIN (SELECT DISTINCT banner, province, week_ending FROM stg_pos) p
           ON p.banner = s.banner AND p.province = s.province AND p.week_ending = w.week_ending
         ORDER BY 1, 2, 3""").df()
@@ -124,6 +125,21 @@ def check_upcs(con) -> list[dict]:
     return out
 
 
+def check_unused_rows(con) -> list[dict]:
+    """Rows that load but join to nothing, so they never reach a page. Codes missing from the
+    product list have their own check (upc_unmatched, sku_unmatched)."""
+    out = []
+    for source in ("pos", "syndicated", "shipments"):
+        table = f"stg_{source}"
+        for p in filecheck.check(con.execute(f"SELECT * FROM {table}").df(), source, con)["problems"]:
+            if "product list" in p["text"] or "readable" in p["text"] or "store number" in p["text"]:
+                continue
+            out.append(_issue("rows_not_used", table, "high", ", ".join(p["examples"]) or "no week",
+                              f"{p['rows']:,} rows {p['text']}. They are not in any page or total.", p["rows"],
+                              action="Not used: fix the file and send it again"))
+    return out
+
+
 # ----------------------------------------------------------------- fixes applied by the model
 def check_fixes(con) -> list[dict]:
     out = []
@@ -149,7 +165,8 @@ def build_reconciliation(con) -> None:
         SELECT m.banner, m.region, f.week_ending, sum(f.units) syn_units
         FROM fact_market_sales f JOIN dim_market m USING (market) JOIN dim_product p USING (upc)
         WHERE p.is_ours GROUP BY ALL),
-    pos AS (SELECT banner, region, week_ending, sum(units) pos_units FROM fact_pos GROUP BY ALL),
+    pos AS (SELECT banner, region, week_ending, sum(units) pos_units FROM fact_pos
+            WHERE upc IN (SELECT upc FROM dim_product WHERE is_ours) GROUP BY ALL),
     pos_streams AS (SELECT DISTINCT banner, region FROM fact_pos),
     shp AS (SELECT banner, region, week_ending, sum(units) ship_units FROM fact_shipments
             WHERE upc IS NOT NULL GROUP BY ALL),
@@ -257,7 +274,7 @@ def run_all(con, load_log: list[dict]) -> dict:
     run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
     build_reconciliation(con)
     issues = (check_nulls(con) + check_duplicates(con) + check_gaps(con) + check_upcs(con)
-              + check_fixes(con) + check_reconciliation(con) + check_feed_levels(con))
+              + check_unused_rows(con) + check_fixes(con) + check_reconciliation(con) + check_feed_levels(con))
     df = pd.DataFrame(issues, columns=["check_name", "source", "severity", "entity", "week_ending",
                                        "detail", "rows_affected", "action"])
     df.insert(0, "run_id", run_id)
@@ -281,11 +298,13 @@ def run_all(con, load_log: list[dict]) -> dict:
 def methods_note(con, run_id: str, issues: pd.DataFrame, load_log: list[dict]) -> str:
     counts = {t: con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
               for t in ("fact_market_sales", "fact_pos", "fact_shipments", "fact_panel")}
+    pos_n, all_n = con.execute("SELECT (SELECT count(DISTINCT banner) FROM fact_pos), "
+                               "(SELECT count(DISTINCT banner) FROM dim_market)").fetchall()[0]
     wk = con.execute("SELECT min(week_ending), max(week_ending), count(*) FROM dim_week").fetchone()
     lines = [
         f"# Methods note, run {run_id}",
         "",
-        f"_{config.SYNTHETIC_LABEL}_",
+        f"_{company.label()}_",
         "",
         "Written automatically by the pipeline. Labels: **[Confirmed]** = measured in this run; "
         "**[Assumption]** = a rule or parameter we chose; **[Unknown]** = cannot be checked from these files.",
@@ -348,6 +367,6 @@ def methods_note(con, run_id: str, issues: pd.DataFrame, load_log: list[dict]) -
         "",
         "- [Unknown] Why the POS feed dropped stores; the tool can show the gap, not its cause.",
         "- [Unknown] Whether syndicated projections cover all outlets in each region.",
-        "- [Assumption] Only two banners share store-level POS, so POS checks cover those banners only.",
+        f"- [Confirmed] {pos_n} of {all_n} retailers send store-level POS, so POS checks cover only those.",
     ]
     return "\n".join(lines) + "\n"

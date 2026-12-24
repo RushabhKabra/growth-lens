@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import attributes, config
+from . import attributes, company
 from .db import connect, q
 
 BOTTOM = 0.25        # bottom quarter of the retailer's items by sales per point = at risk of a cut
@@ -48,7 +48,7 @@ def _where_shoppers_go(brand: str, present: set[str], sw: pd.DataFrame) -> tuple
     dest = s[(s.to_brand != "Left category") & (s.to_brand != brand)]
     near = dest[dest.to_brand.isin(present)]
     dest = near if len(near) and near.share.sum() > 0 else dest
-    ours = float(dest[dest.to_brand.isin(config.OUR_BRANDS)].share.sum()) / float(dest.share.sum() or 1)
+    ours = float(dest[dest.to_brand.isin(company.profile()["our_brands"])].share.sum()) / float(dest.share.sum() or 1)
     return 1 - left, ours
 
 
@@ -68,6 +68,8 @@ def review(banner: str, attr: str = "All") -> dict:
     tagged = None if attr == "All" else set(attributes.members(attr))
     d = q("assortment", banner=banner)
     sw = _switching()
+    company.need("distribution", "The assortment review")
+    known = len(sw) > 0          # without switching data, where a cut item's shoppers go is unknown
     d["at_risk"] = d.per_point_rank > d["items"] * (1 - BOTTOM)
     seg_brands = d.groupby("segment").brand.agg(set)
     stay, ours_share = zip(*[_where_shoppers_go(r.brand, seg_brands[r.segment] - {r.brand}, sw) for r in d.itertuples()])
@@ -77,6 +79,8 @@ def review(banner: str, attr: str = "All") -> dict:
     d["cut_cost_us"] = d.dollars_l52 * (1 - d.we_keep_pct)
     d["category_loss"] = d.dollars_l52 * (1 - d.stays_in_category)
     d["gain_if_cut"] = d.dollars_l52 * d.stays_in_category * d.to_our_brands
+    if not known:                # a cut could cost up to all of the item's sales; the rest can't be split out
+        d["category_loss"] = d["gain_if_cut"] = None
     d["verdict"] = [(_verdict(r) if r.is_ours else ("opening" if r.at_risk else "")) for _, r in d.iterrows()]
     d.loc[~d.is_ours, ["cut_cost_us"]] = None
     d.loc[d.is_ours, ["gain_if_cut"]] = None
@@ -95,15 +99,17 @@ def review(banner: str, attr: str = "All") -> dict:
             f"{r.description} is {r.per_point_rank} of {r.items} at {banner} on sales per point of distribution"
             + (f", but growing {r.yoy_pct:+.0%}: show the trend before the review." if r.verdict == "watch" else
                f" and {r.yoy_pct:+.0%} on a year ago: likely on the list.")
-            + f" A cut would cost us about ${r.cut_cost_us:,.0f} a year after we keep {r.we_keep_pct:.0%} through our other items;"
-            f" the category would lose ${r.category_loss:,.0f}.")
+            + (f" A cut would cost us about ${r.cut_cost_us:,.0f} a year after we keep {r.we_keep_pct:.0%} through our other items;"
+               f" the category would lose ${r.category_loss:,.0f}." if known else
+               f" A cut would cost us up to ${r.cut_cost_us:,.0f} a year, before what moves to our other items."))
     if len(offer):
         o = offer.iloc[0]
         lines.append(f"If the buyer asks us to give up one item, offer {o.description}: about ${o.cut_cost_us:,.0f} a year, "
                      f"the least of our {'falling' if len(falling) else 'at-risk'} items.")
     for r in openings.head(2).itertuples():
-        lines.append(f"{r.description} is {r.per_point_rank} of {r.items}: if {banner} cuts it, we would pick up about "
-                     f"${r.gain_if_cut:,.0f} a year. Its space is worth asking for.")
+        lines.append(f"{r.description} is {r.per_point_rank} of {r.items}: " + (
+            f"if {banner} cuts it, we would pick up about ${r.gain_if_cut:,.0f} a year. Its" if known else "its") +
+            " space is worth asking for.")
     cols = ["upc", "description", "brand", "segment", "is_ours", "dollars_l52", "yoy_pct", "acv", "per_point", "per_point_rank",
             "items", "seg_share", "seg_items", "at_risk", "verdict", "we_keep_pct", "cut_cost_us", "category_loss", "gain_if_cut"]
     rows = d[cols].astype(object).where(d[cols].notna(), None).to_dict("records")
@@ -113,9 +119,10 @@ def review(banner: str, attr: str = "All") -> dict:
         "summary": {"our_items": int(len(ours)), "at_risk": int(len(risk)), "defend": int((ours.verdict == "defend").sum()),
                     "sales_at_risk": float(risk.dollars_l52.sum()), "cost_if_all_cut": float(risk.cut_cost_us.sum()),
                     "openings": int(len(openings)), "gain_from_openings": float(openings.gain_if_cut.sum())},
-        "lines": lines, "items": rows,
+        "lines": lines, "items": rows, "switching_known": known,
         "method": (f"Ranked by sales per point of distribution: dollars a week per %ACV point, latest 52 weeks. The bottom "
                    f"quarter at the retailer is at risk of a cut. A cut's cost moves the item's shoppers where the brand-switching "
                    f"study says that brand's shoppers go, among brands with an item in the segment here (shoppers are assumed to stay in the segment); "
-                   f"the study's 'left category' share is lost. Brand-level switching applied to items, so treat the dollars as estimates."),
+                   f"the study's 'left category' share is lost. Brand-level switching applied to items, so treat the dollars as estimates."
+                   + ("" if known else " No brand-switching data is loaded, so the cost shown is the item's whole sales: the most a cut could cost.")),
     }

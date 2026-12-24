@@ -31,24 +31,30 @@ import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 
-from . import analytics, calendar, config, frat, metrics, seasonal, switching
-from .db import connect, promo_series
+from . import analytics, calendar, company, config, frat, metrics, seasonal, switching
+from .db import connect, one_at_a_time, promo_series
 
 DEPTHS = [0.15, 0.20, 0.25, 0.30, 0.35]
 LENGTHS = [1, 2, 3]            # weeks per event; one fee per event. Week k keeps WEEK_SHARE[k] of the lift
 MAX_PER_YEAR = 6
 MIN_GAP = 4
+MIN_EVENTS = 8                 # fewer clean events than this and no response curve is fitted
 _CACHE: dict = {}
 
 
 def response_curves() -> dict:
     """Per segment: lift vs discount from our single-week events with no other promo around."""
     ev = analytics._portfolio_events(104)
+    if ev.empty:
+        return {}
+    ev = ev[ev.depth_pct > 0.01]                   # no discount recorded: nothing to learn the response from
     ev = ev[(ev.weeks == 1) & (ev.competitor_promo_weeks == 0) & (ev.sibling_promo_weeks == 0) & (ev.lift_pct > -0.9)]
     out = {}
+    if len(ev) < MIN_EVENTS or ev.depth_pct.nunique() < 2:
+        return {}
     pooled = sm.OLS(np.log1p(ev.lift_pct), sm.add_constant(np.log(1 - ev.depth_pct))).fit()
     for seg, g in ev.groupby("segment"):
-        r = sm.OLS(np.log1p(g.lift_pct), sm.add_constant(np.log(1 - g.depth_pct))).fit() if len(g) >= 8 else pooled
+        r = sm.OLS(np.log1p(g.lift_pct), sm.add_constant(np.log(1 - g.depth_pct))).fit() if len(g) >= MIN_EVENTS else pooled
         dip = -g.post_dip_pct.dropna().median() if g.post_dip_pct.notna().any() else 0.0
         out[seg] = {"a": float(r.params.iloc[0]), "b": float(r.params.iloc[1]), "events": int(len(g)),
                     "dip_pct": float(max(dip, 0.0)), "depth_seen": [float(g.depth_pct.min()), float(g.depth_pct.max())]}
@@ -96,7 +102,9 @@ def _candidates(base, curve, price, m_unit, own, comp, p_own, p_comp, a) -> list
     return [b for b in best if b is not None]
 
 
-def plan(year: int = 2027, overrides: dict | None = None) -> dict:
+@one_at_a_time
+def plan(year: int | None = None, overrides: dict | None = None) -> dict:
+    year = year or company.profile()["next_year"]
     a = analytics.assumptions(overrides)
     key = (year, tuple(sorted(a.items())), config.DB_PATH.stat().st_mtime, json.dumps(frat.priors()))
     if key in _CACHE:
@@ -175,7 +183,7 @@ def plan(year: int = 2027, overrides: dict | None = None) -> dict:
     pf = analytics.promo_portfolio(52, overrides)
     actual = pf["summary"]
     ev = pd.DataFrame(pf["events"])
-    ev["joint"] = (ev.incremental_margin - ev.spend) + ev.retailer_gain
+    ev["joint"] = (ev.incremental_margin - ev.spend) + ev.retailer_gain if len(ev) else pd.Series(dtype=float)
     # the most a market could charge per event for this segment's best slot to still create value
     levers = analytics._records(allc.groupby("segment").agg(
         best_value_before_fee=("value_before_fee", "max"),
@@ -198,6 +206,9 @@ def plan(year: int = 2027, overrides: dict | None = None) -> dict:
                              "retailer_gain": actual.get("retailer_gain"), "joint_value": float(ev.joint.sum()),
                              "events_destroying_value": int((ev.joint < 0).sum()),
                              "value_destroyed": float(ev.joint[ev.joint < 0].sum())}},
+           "note": None if curves else (f"There aren't enough clean promotions of ours in the data to plan from: it takes "
+                                        f"at least {MIN_EVENTS} one-week events with a discount and no other promotion "
+                                        "around them."),
            "levers": levers,
            "curves": curves,
            "rules": {"depths": DEPTHS, "lengths": LENGTHS, "max_weeks_per_year": MAX_PER_YEAR, "min_gap_weeks": MIN_GAP},
@@ -212,7 +223,7 @@ if __name__ == "__main__":
     import json
     r = plan()
     print(json.dumps(r["summary"], indent=2, default=float))
-    out = config.ROOT / "exports" / f"promo_plan_{r['year']}.csv"
-    out.parent.mkdir(exist_ok=True)
+    out = config.EXPORT_DIR / f"promo_plan_{r['year']}.csv"
+    out.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(r["slots"]).to_csv(out, index=False)
     print(f"wrote {out}")

@@ -23,17 +23,33 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import alerts, analytics, assortment, audit, availability, forecast, nlq, stores
+from . import alerts, analytics, assortment, audit, availability, company, config, forecast, nlq, stores
 
 SQL_ROWS = 200
+
+def _about() -> str:
+    """Who the data belongs to, for Claude. Names come from the model when there is one."""
+    s = company.settings()
+    head = (f"Growth Lens is {s['name']}' sales analytics for packaged bread in Canada (synthetic demo data). " if config.IS_DEMO
+            else f"Growth Lens is sales analytics for {s['name']}. The figures are confidential to that company. ")
+    try:
+        f = analytics.filters()
+    except Exception:                                  # no model yet, or another program is rebuilding it
+        return head
+    ours = f["company"]["our_brands"]
+    others = [b for b in f["brands"] if b not in ours]
+    return (head + f"Our brands are {_and(ours)}; competitors are {_and(others[:12])}. Retailers: {', '.join(f['banners'][:12])}. ")
+
+
+def _and(xs: list[str]) -> str:
+    return " and ".join([", ".join(xs[:-1]), xs[-1]]) if len(xs) > 1 else "".join(xs)
+
 
 server = MCPServer(
     name="growth-lens",
     title="Growth Lens",
     instructions=(
-        "Growth Lens is Maple Hearth Bakeries' sales analytics for packaged bread in Canada (synthetic demo data). "
-        "Our brands are Maple Hearth and Hearthstone; competitors are Sunfield, Pantry Select and Prairie Oven. "
-        "Retailers: Cedar Market, Lakeshore Foods, Northway Grocers, ValuMax. Start with `filters` for valid names. "
+        _about() + "Start with `filters` for valid names. "
         "Prefer the named tools; use `run_sql` (read `schema` first) only when none fits. "
         "Say which tool and period a number comes from. Dollar figures are retail sales unless a tool says otherwise."
     ),
@@ -112,7 +128,10 @@ def alerts_firing() -> dict:
 @server.tool(annotations=READ)
 def distribution_gaps(limit: int = 15) -> dict:
     """Where our items are under-distributed, ranked by the yearly sales a full listing would add."""
-    return _call("distribution_gaps", lambda: analytics.opportunities(max(1, min(limit, 50))), limit=limit)
+    def run():
+        company.need("distribution", "The distribution gap list")
+        return analytics.opportunities(max(1, min(limit, 50)))
+    return _call("distribution_gaps", run, limit=limit)
 
 
 @server.tool(annotations=READ)

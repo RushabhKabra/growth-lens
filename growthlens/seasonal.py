@@ -60,7 +60,7 @@ def _design(d: pd.DataFrame, groups: list[str], k: int, warm_c: float) -> pd.Dat
     warm = (d.temp_normal_c.fillna(0) >= warm_c).astype(float).values
     X["warm_temp_anomaly"] = warm * d.temp_anomaly_c.fillna(0).values
     X["log_price"] = np.log(d.base_price.astype(float).values)
-    X["log_acv"] = np.log(d.acv.astype(float).clip(lower=1).values)
+    X["log_acv"] = np.log(d.acv.astype(float).clip(lower=1).fillna(1).values)      # none sent: no effect fitted
     X["other_promos"] = d.other_promos.astype(float).values
     return X
 

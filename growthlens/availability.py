@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import attributes, config
+from . import attributes, company, config
 from .db import connect, q
 
 MIN_EXPECTED = 4      # units: below this a zero week can be chance
@@ -82,6 +82,7 @@ def _rec(df: pd.DataFrame) -> list[dict]:
 
 
 def view(banner: str = "All", attr: str = "All") -> dict:
+    company.need("pos", "Availability")
     latest = latest_week()
     cov = coverage()
     if banner != "All" and banner not in cov["retailers"]:
@@ -131,6 +132,8 @@ def alert_metrics(by: str, weeks: int) -> pd.DataFrame:
     """Lost sales to possible out-of-stocks over the latest `weeks`, per retailer or market, for alerts."""
     latest = latest_week()
     d = store_weeks()
+    if d.empty:
+        return pd.DataFrame(columns=["scope", "oos_lost", "store_items", "out_now"])
     d = d[d.week_ending > latest - pd.Timedelta(weeks=weeks)]
     if d.empty:
         return pd.DataFrame(columns=["scope", "oos_lost", "store_items", "out_now"])

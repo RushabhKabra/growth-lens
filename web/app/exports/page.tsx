@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Card, PageHead } from "@/components/ui";
+import { Card, EmptyNote, PageHead } from "@/components/ui";
 import { postJSON } from "@/lib/api";
 import { num } from "@/lib/format";
 
@@ -19,6 +19,7 @@ export default function ExportsPage() {
       <PageHead title="Power BI and exports" lede="A star schema (3 dimensions, 4 facts) as Parquet and CSV, plus a DAX measures file, so the same model can live in Power BI.">
         <button onClick={run} disabled={busy} data-testid="pbi-run">{busy ? "Exporting…" : "Export star schema"}</button>
       </PageHead>
+      <EmptyNote />
       {err && <p className="error" role="alert">{err}</p>}
       <div className="grid g2">
         <Card title="Model" note="All relationships are many-to-one, single direction, from the facts to the dimensions.">

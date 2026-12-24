@@ -8,8 +8,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from . import attributes, calendar, config, frat, metrics, seasonal, switching, weather
-from .db import connect, promo_series, q
+from . import attributes, calendar, company, config, frat, metrics, seasonal, switching, weather
+from .db import connect, one_at_a_time, promo_series, q
 
 A = config.ASSUMPTIONS
 
@@ -19,8 +19,18 @@ def _records(df: pd.DataFrame) -> list[dict]:
     for c in df.columns:
         if pd.api.types.is_datetime64_any_dtype(df[c]):
             df[c] = df[c].dt.strftime("%Y-%m-%d")
-    df = df.replace([np.inf, -np.inf], np.nan).astype(object).where(df.notna(), None)
+    df = df.replace([np.inf, -np.inf], np.nan)
+    df = df.astype(object).where(df.notna(), None)
     return df.to_dict(orient="records")
+
+
+def _num(x) -> float | None:
+    """A float JSON can carry: None for missing."""
+    return None if x is None or pd.isna(x) or np.isinf(x) else float(x)
+
+
+def premium_brand() -> str:
+    return company.profile()["premium_brand"] or ""
 
 
 def filters() -> dict:
@@ -36,6 +46,7 @@ def filters() -> dict:
             "markets": get("SELECT market FROM dim_market ORDER BY 1"),
             "regions": get("SELECT DISTINCT region FROM dim_market ORDER BY 1"),
             "attributes": attributes.names(),
+            "company": company.profile(),
             "latest_week": str(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]),
         }
     finally:
@@ -53,6 +64,7 @@ def overview() -> dict:
         dq_rows = con.execute("SELECT check_name, entity, detail, week_ending FROM dq_issues "
                               "WHERE check_name IN ('feed_level', 'pos_vs_shipments', 'missing_week') "
                               "ORDER BY 1, 2, 4").fetchall()
+        names = [b for (b,) in con.execute("SELECT DISTINCT banner FROM dim_market").fetchall()]
     finally:
         con.close()
     return {
@@ -63,23 +75,24 @@ def overview() -> dict:
         "cat_yoy": metrics.yoy(k.cat_dollars_l52, k.cat_dollars_p52),
         "our_share_l52": float(k.our_share_l52),
         "our_share_chg_pts": metrics.share_change_pts(k.our_share_l52, k.our_share_p52),
-        "pl_share_l52": float(k.pl_share_l52),
-        "pl_share_chg_pts": metrics.share_change_pts(k.pl_share_l52, k.pl_share_p52),
+        "pl_share_l52": _num(k.pl_share_l52),                 # None: no private label in the data
+        "pl_share_chg_pts": _num(metrics.share_change_pts(k.pl_share_l52, k.pl_share_p52)),
         "latest_week_dollars": float(k.our_latest),
         "latest_week_yoy": metrics.yoy(k.our_latest, k.our_latest_ya),
         "dq_high": int(dq[dq.severity == "high"].issues.sum()),
         "dq_total": int(dq.issues.sum()),
         "share_basis": "dollar share",
-        "our_brands": "Maple Hearth + Hearthstone",
-        "do_not_quote": do_not_quote(dq_rows),
+        "our_brands": " + ".join(company.profile()["our_brands"]),
+        "do_not_quote": do_not_quote(dq_rows, names),
         "lfl_excluded_market_weeks": int(lfl[0] or 0),
         "lfl_excluded_markets": lfl[1] or "",
     }
 
 
-def do_not_quote(rows) -> list[str]:
+def do_not_quote(rows, banners=()) -> list[str]:
     """Plain 'don't quote' lines for sales teams, built from the discrepancy log (Council 3)."""
     import re
+    as_written = {b.upper(): b for b in banners}
     out, missing = [], {}
     for check, entity, detail, week in rows:
         if check == "feed_level":
@@ -97,7 +110,8 @@ def do_not_quote(rows) -> list[str]:
         name = entity
         if entity.isupper():                       # POS streams are logged as "BANNER PROV"
             *banner, prov = entity.split()
-            name = f"{' '.join(banner).title()} {prov}"
+            name = " ".join(banner)
+            name = f"{as_written.get(name, name.title())} {prov}"
         out.append(f"{name} {src}, week(s) ending {', '.join(weeks)}: no data received")
     return out
 
@@ -144,7 +158,9 @@ def share(segment: str = "All", region: str = "All", attr: str = "All") -> dict:
 
 
 # ------------------------------------------------------------------ pricing (E)
-def pricing(brand: str = "Maple Hearth", segment: str = "White Loaf") -> dict:
+def pricing(brand: str | None = None, segment: str | None = None) -> dict:
+    lead = company.profile()["start"]["price"]
+    brand, segment = brand or lead[0], segment or lead[1]
     con = connect(read_only=True)
     try:
         trend = q("price_trend", con, segment=segment)
@@ -152,21 +168,28 @@ def pricing(brand: str = "Maple Hearth", segment: str = "White Loaf") -> dict:
         inp = q("elasticity_input", con, brand=brand, segment=segment)
     finally:
         con.close()
-    est = metrics.log_log_elasticity(inp) if len(inp) > 30 else None
+    # without a promotion flag, deals and regular prices can't be told apart, so no elasticity
+    est = metrics.log_log_elasticity(inp) if len(inp) > 30 and not company.lacks("promotions") else None
     return {"trend": _records(trend), "gaps": _records(gaps), "elasticity": est,
             "margin": price_margin(brand, segment),
             "brand": brand, "segment": segment,
-            "method": "OLS on logs, one row per UPC x market x week, with series fixed effects, "
+            "method": "The market data has no promotion flag, so the effect of regular price can't be told apart from deals."
+                      if company.lacks("promotions") else
+                      "OLS on logs, one row per UPC x market x week, with series fixed effects, "
                       "promo terms, two seasonal harmonics and a linear trend. 95% CI from Newey-West (HAC) errors, 4 lags, within each series."}
 
 
-def price_margin(brand: str = "Maple Hearth", segment: str = "White Loaf", change_week: str = "2026-03-07") -> dict:
+def price_margin(brand: str, segment: str, change_week: str | None = None) -> dict:
     """Did the price increase pay in margin dollars? (Council 3, finance director.)
 
     Compares regular (non-promo) weeks in the 26 weeks before and after the list-price change.
     Our net price = shelf price x (1 - retailer margin). Unit cost is held at its pre-increase
     level: cost = pre-increase list price x (1 - retailer margin) x (1 - gross margin).
+    Empty when our regular price never went up, or the product list has no price.
     """
+    change_week = change_week or company.price_change_week(brand, segment)
+    if change_week is None:
+        return {}
     con = connect(read_only=True)
     try:
         d = q("price_margin_input", con, brand=brand, segment=segment, change_week=change_week)
@@ -174,7 +197,7 @@ def price_margin(brand: str = "Maple Hearth", segment: str = "White Loaf", chang
                             [brand, segment]).fetchone()[0]
     finally:
         con.close()
-    if d.empty or d.period.nunique() < 2:
+    if d.empty or d.period.nunique() < 2 or list0 is None:
         return {}
     keep = 1 - A["retailer_margin_pct"]
     unit_cost = list0 * keep * (1 - A["gross_margin_pct"])
@@ -396,9 +419,10 @@ def _money(a: dict) -> dict:
     return {k: a[k] for k in MONEY_KEYS}
 
 
-def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
-               market: str = "Northway Grocers - Ontario", overrides: dict | None = None,
-               seasonal_on: bool = True) -> dict:
+def promotions(brand: str | None = None, segment: str | None = None, market: str | None = None,
+               overrides: dict | None = None, seasonal_on: bool = True) -> dict:
+    lead = company.profile()["start"]["promo"]
+    brand, segment, market = brand or lead[0], segment or lead[1], market or lead[2]
     a = assumptions(overrides)
     con = connect(read_only=True)
     try:
@@ -423,9 +447,9 @@ def promotions(brand: str = "Maple Hearth", segment: str = "Hamburger Buns",
                    "avg_post_dip_pct": float(ev.post_dip_pct.dropna().mean()) if ev.post_dip_pct.notna().any() else None,
                    "total_incremental": float(ev.incremental.sum()),
                    "total_spend": float(ev.spend.sum()),
-                   "avg_roi": float((ev.incremental_margin.sum() - ev.spend.sum()) / ev.spend.sum()),
+                   "avg_roi": _num((ev.incremental_margin.sum() - ev.spend.sum()) / (ev.spend.sum() or np.nan)),
                    "events_paying_back": int((ev.roi > 0).sum()),
-                   "median_breakeven_lift": float(ev.breakeven_lift.replace(np.inf, np.nan).median()),
+                   "median_breakeven_lift": _num(ev.breakeven_lift.replace(np.inf, np.nan).median()),
                    "median_breakeven_funded_pct": float(ev.breakeven_funded_pct.median()),
                    "own_switch_rate": float(ev.own_switch_rate.iloc[0]),
                    "comp_switch_rate": float(ev.comp_switch_rate.iloc[0]),
@@ -451,10 +475,11 @@ def _portfolio_events(weeks: int, seasonal_on: bool = True) -> pd.DataFrame:
     ev = _all_events(seasonal_on)
     if ev.empty:
         return ev
-    latest = pd.Timestamp(config.LAST_WEEK) if "latest" not in ev.attrs else ev.attrs["latest"]
+    latest = pd.Timestamp(company.profile()["latest_week"])
     return ev[pd.to_datetime(ev.start) > latest - pd.Timedelta(weeks=weeks)].reset_index(drop=True)
 
 
+@one_at_a_time
 def _all_events(seasonal_on: bool = True) -> pd.DataFrame:
     """Volume side of every promo event for our items in every market (slow: ~4 s), cached
     per model build. Money assumptions are applied afterwards, so what-ifs are instant."""
@@ -466,7 +491,6 @@ def _all_events(seasonal_on: bool = True) -> pd.DataFrame:
     try:
         lp = con.execute("SELECT s.brand, s.segment, s.market, sum(p.list_price * s.units) / sum(s.units) "
                          "FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL").fetchall()
-        latest = pd.Timestamp(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0])
         frames = []
         for brand, seg, market, price in lp:
             ser = promo_series(brand, seg, market, con)
@@ -478,7 +502,6 @@ def _all_events(seasonal_on: bool = True) -> pd.DataFrame:
     finally:
         con.close()
     ev = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-    ev.attrs["latest"] = latest
     if len(_PORTFOLIO_CACHE) > 4:
         _PORTFOLIO_CACHE.clear()
     _PORTFOLIO_CACHE[key] = ev
@@ -522,7 +545,7 @@ def promo_portfolio(weeks: int = 52, overrides: dict | None = None, attr: str = 
                              f"Our items tagged {attr}, all markets, latest {weeks} weeks"), "events": int(len(ev)),
                    "events_paying_back": int((ev.roi > 0).sum()),
                    "median_lift_pct": float(ev.lift_pct.median()),
-                   "median_breakeven_lift": float(be.median()),
+                   "median_breakeven_lift": _num(be.median()),
                    "median_breakeven_funded_pct": float(ev.breakeven_funded_pct.median()),
                    "total_spend": float(ev.spend.sum()),
                    "total_incremental_margin": float(ev.incremental_margin.sum()),
@@ -624,17 +647,20 @@ def opportunities(limit: int = 25) -> dict:
 
 # ------------------------------------------------------------------ sales and growth views (Council 3)
 def premium() -> dict:
-    """Hearthstone, the premium brand: the part of our business that is growing."""
-    d = q("premium")
+    """Our premium brand, by segment and region."""
+    brand = premium_brand()
+    if not brand:
+        raise company.NeedsData('No premium brand is set. Add "premium_brand" to company.json to use this page')
+    d = q("premium", brand=brand)
     by_seg = d.groupby("segment").agg(l52=("l52", "first"), yoy=("yoy", "first")).reset_index()
     acv = d.pivot_table(index="segment", columns="region", values="acv").reset_index()
-    return {"segments": _records(by_seg), "acv_by_region": _records(acv),
+    return {"brand": brand, "segments": _records(by_seg), "acv_by_region": _records(acv),
             "regions": [c for c in acv.columns if c != "segment"]}
 
 
 def talking_points() -> dict:
     """What a sales account manager can say to each retailer this week, in plain sentences."""
-    sc = q("banner_scorecard")
+    sc = q("banner_scorecard", premium=premium_brand())
     opps = pd.DataFrame(opportunities(100)["rows"])
     pf = pd.DataFrame(promo_portfolio(52)["events"])
     dnq = overview()["do_not_quote"]
@@ -645,7 +671,7 @@ def talking_points() -> dict:
         if r.pl_share_chg_pts > 0.5:
             pts.append(f"Private label gained {r.pl_share_chg_pts:.1f} pts here.")
         if pd.notna(r.premium_yoy) and r.premium_yoy > 0:
-            pts.append(f"Hearthstone (premium) grew {r.premium_yoy * 100:+.0f}% here: lead with it.")
+            pts.append(f"{premium_brand()} (premium) grew {r.premium_yoy * 100:+.0f}% here: lead with it.")
         o = opps[(opps.banner == r.banner) & (opps.year1_net_margin > 0)] if len(opps) else opps
         if len(o):
             top = o.iloc[0]
@@ -659,7 +685,8 @@ def talking_points() -> dict:
         warn = [x for x in dnq if x.lower().startswith(r.banner.lower())]
         out.append({"banner": r.banner, "points": pts, "do_not_quote": warn,
                     "our_l52": float(r.our_l52), "our_yoy": float(r.our_yoy), "our_share": float(r.our_share)})
-    return {"banners": out, "note": "Built from the same numbers as the rest of the app; synthetic demo data."}
+    return {"banners": out, "note": "Built from the same numbers as the rest of the app"
+                                    + ("; synthetic demo data." if config.IS_DEMO else ".")}
 
 
 def money(x: float) -> str:
@@ -675,9 +702,11 @@ def _our_segments() -> list[str]:
         con.close()
 
 
-def planning_calendar(region: str = "Ontario", year: int = 2027) -> dict:
+def planning_calendar(region: str | None = None, year: int | None = None) -> dict:
     """Holiday weeks for one region and year, with the expected effect on each of our segments:
     fitted on our own sales, or the M5 prior where our history is too thin. Any year 2024-2035."""
+    region = region or company.profile()["start"]["region"]
+    year = year or company.profile()["next_year"]
     t = calendar.holidays_table()
     t = t[(t.region == region) & (t.week_ending.dt.year == year)]
     segs = _our_segments()
@@ -706,26 +735,27 @@ def planning_calendar(region: str = "Ontario", year: int = 2027) -> dict:
                      "(2 years) by holiday group; future years assume the same effect.")}
 
 
-def weather_view(weeks: int = 13) -> dict:
-    """Recent weeks vs normal per region, what that did to buns, and the live forecast."""
+def weather_view(weeks: int = 13, segment: str | None = None) -> dict:
+    """Recent weeks vs normal per region, what that did to one segment (buns in the demo), and the live forecast."""
+    segment = segment or company.profile()["start"]["segment"]
     con = connect(read_only=True)
     try:
         latest = con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]
         wx = con.execute("SELECT * FROM fact_weather").df()
     finally:
         con.close()
-    bm = seasonal.fit("Hamburger Buns")
-    buns = bm["weather_per_degree"]
+    bm = seasonal.fit(segment)
+    per_degree = bm["weather_per_degree"]
     source = wx.source.iloc[0] if len(wx) else "none"
     wx["week_ending"] = pd.to_datetime(wx.week_ending)
     recent = wx[(wx.week_ending <= pd.Timestamp(latest)) &
                 (wx.week_ending > pd.Timestamp(latest) - pd.Timedelta(weeks=weeks))].copy()
     warm = recent.temp_normal_c >= bm["warm_c"]
-    recent["buns_effect"] = np.where(warm, (1 + buns["effect"]) ** recent.temp_anomaly_c - 1, 0.0)
+    recent["effect"] = np.where(warm, (1 + per_degree["effect"]) ** recent.temp_anomaly_c - 1, 0.0)
     out = {"source": source, "synthetic": source.startswith("SYNTHETIC"), "latest_week": str(latest),
-           "buns_per_degree": buns, "recent": _records(recent.sort_values(["region", "week_ending"])
+           "segment": segment, "per_degree": per_degree, "recent": _records(recent.sort_values(["region", "week_ending"])
                                                        [["region", "week_ending", "temp_c", "temp_normal_c",
-                                                         "temp_anomaly_c", "precip_mm", "buns_effect"]])}
+                                                         "temp_anomaly_c", "precip_mm", "effect"]])}
     f = weather.forecast()
     if f["available"]:
         d = f["daily"]
@@ -740,23 +770,24 @@ def weather_view(weeks: int = 13) -> dict:
         fw["temp_normal_c"] = [normal.get((r, int(w.isocalendar().week)), np.nan) for r, w in zip(fw.region, fw.week_ending)]
         fw["temp_anomaly_c"] = fw.temp_c - fw.temp_normal_c
         warm = fw.temp_normal_c >= bm["warm_c"]
-        fw["buns_effect"] = np.where(warm, (1 + buns["effect"]) ** fw.temp_anomaly_c - 1, 0.0)
+        fw["effect"] = np.where(warm, (1 + per_degree["effect"]) ** fw.temp_anomaly_c - 1, 0.0)
         out["forecast"] = {"available": True, "source": f["source"], "weeks": _records(fw)}
     else:
         out["forecast"] = {"available": False, "reason": f["reason"]}
     return out
 
 
-def drivers(segment: str = "Hamburger Buns") -> dict:
+def drivers(segment: str | None = None) -> dict:
     """What moves this segment when nothing is on promo: the fitted season, holidays and weather."""
+    segment = segment or company.profile()["start"]["segment"]
     m = seasonal.fit(segment)
-    weeks = pd.date_range("2027-01-02", periods=52, freq="W-SAT")
+    weeks = pd.date_range(f"{company.profile()['next_year']}-01-01", periods=52, freq="W-SAT")
     curve = seasonal.season_curve(m, weeks)
     hol = sorted(({"group": g, **h} for g, h in m["holidays"].items()), key=lambda r: -r["multiplier"])
     return {"segment": segment, "segments": _our_segments(),
             "season": [{"week_ending": w.date().isoformat(), "index": float(v)} for w, v in zip(weeks, curve)],
             "holidays": hol, "weather_per_degree": m["weather_per_degree"],
-            "price_elasticity": m["price_elasticity"], "other_promo_effect": m["other_promo_effect"],
+            "price_elasticity": _num(m["price_elasticity"]), "other_promo_effect": m["other_promo_effect"],
             "n_weeks": m["n_weeks"], "r2_within": m["r2_within"],
             "method": (f"Fitted on every brand's clean weeks (no promo, not the {A['post_promo_weeks']} week(s) after one) "
                        "in all markets: log units on a level and trend per item and market, "
