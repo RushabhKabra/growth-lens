@@ -163,7 +163,9 @@ LIMITATIONS = [
     "[Assumption] The price-increase margin check compares regular weeks 26 weeks before and after, with unit cost "
     "held flat. It is not adjusted for trend or season.",
     "[Confirmed] Missing weeks are not imputed (see Data quality). Totals for those weeks are understated.",
-    "[Unknown] Retailer-specific actions (shelf changes, out-of-stocks) are not in the data.",
+    "[Estimate] Out-of-stocks are inferred from store POS (an item that stopped selling in a store that kept selling "
+    "everything else), only for the retailers that send it; there are no inventory feeds. Lost sales are expected "
+    "minus actual units at the store's recent price. Shelf changes are not in the data.",
 ]
 
 

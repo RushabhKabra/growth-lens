@@ -1,5 +1,5 @@
 {
-  "_help": "KPI alert rules, read by growthlens/alerts.py on every check. metric: sales_yoy (share, -0.05 = down 5%), share_chg_pts (points), price_index (our average price per unit / the category's x 100), price_index_chg (points vs a year ago), promo_net (C$ of promotion margin after trade spend). by: banner, segment, region or total (promo_net: segment or market). op: < or >. threshold fires the alert; high (optional) makes it high severity. min_dollars_ya skips scopes too small to judge.",
+  "_help": "KPI alert rules, read by growthlens/alerts.py on every check. metric: sales_yoy (share, -0.05 = down 5%), share_chg_pts (points), price_index (our average price per unit / the category's x 100), price_index_chg (points vs a year ago), promo_net (C$ of promotion margin after trade spend), oos_lost (C$ of sales lost to possible out-of-stocks, from store POS). by: banner, segment, region or total (promo_net: segment or market; oos_lost: banner or market). op: < or >. threshold fires the alert; high (optional) makes it high severity. min_dollars_ya skips scopes too small to judge.",
   "rules": [
     {"id": "sales-drop-retailer", "label": "Our sales down against a year ago, by retailer",
      "metric": "sales_yoy", "by": "banner", "weeks": 4, "op": "<", "threshold": -0.05, "high": -0.10, "min_dollars_ya": 5000},
@@ -12,6 +12,8 @@
     {"id": "price-index-jump", "label": "Our price rising faster than the category's, by segment",
      "metric": "price_index_chg", "by": "segment", "weeks": 4, "op": ">", "threshold": 5.0, "high": 10.0, "min_dollars_ya": 5000},
     {"id": "promo-losing-money", "label": "Promotions losing money after trade spend, by segment",
-     "metric": "promo_net", "by": "segment", "weeks": 13, "op": "<", "threshold": -10000, "high": -25000}
+     "metric": "promo_net", "by": "segment", "weeks": 13, "op": "<", "threshold": -10000, "high": -25000},
+    {"id": "oos-lost-sales", "label": "Sales lost to empty shelves, by retailer (store POS)",
+     "metric": "oos_lost", "by": "banner", "weeks": 4, "op": ">", "threshold": 100, "high": 1000}
   ]
 }

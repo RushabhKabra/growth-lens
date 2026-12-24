@@ -15,6 +15,7 @@ export const GROUPS: { name: string; links: NavItem[] }[] = [
   { name: "Monitor", links: [
     { href: "/alerts", label: "Alerts", count: "alerts" },
     { href: "/quality", label: "Data health", count: "issues" },
+    { href: "/availability", label: "Availability" },
   ] },
   { name: "Performance", links: [
     { href: "/sales", label: "Sales" },

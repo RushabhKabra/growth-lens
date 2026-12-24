@@ -37,9 +37,11 @@ METRICS = {
     "price_index": "our price index against the category (100 = same price)",
     "price_index_chg": "our price index change against a year ago, pts",
     "promo_net": "promotion margin after trade spend",
+    "oos_lost": "sales lost to possible out-of-stocks (store POS)",
 }
 SALES_BY = {"banner", "segment", "region", "total"}
 PROMO_BY = {"segment", "market"}
+OOS_BY = {"banner", "market"}
 _LOCK = threading.Lock()
 
 
@@ -52,7 +54,7 @@ def validate(rule: dict) -> dict:
         raise ValueError("Every alert rule needs an id")
     if r.get("metric") not in METRICS:
         raise ValueError(f"Rule {rid}: metric must be one of {', '.join(METRICS)}")
-    allowed = PROMO_BY if r["metric"] == "promo_net" else SALES_BY
+    allowed = {"promo_net": PROMO_BY, "oos_lost": OOS_BY}.get(r["metric"], SALES_BY)
     if r.get("by") not in allowed:
         raise ValueError(f"Rule {rid}: by must be one of {', '.join(sorted(allowed))} for {r['metric']}")
     if r.get("op") not in ("<", ">"):
@@ -126,6 +128,11 @@ def _fmt(metric: str, v: float) -> str:
     return f"{'-' if v < 0 else ''}${abs(v):,.0f}"
 
 
+def oos_metrics(by: str, weeks: int) -> pd.DataFrame:
+    from . import availability
+    return availability.alert_metrics(by, weeks)
+
+
 def _message(rule: dict, row: dict) -> str:
     m, w = rule["metric"], rule["weeks"]
     scope = "All banners" if row["scope"] == "All" else row["scope"]
@@ -139,6 +146,11 @@ def _message(rule: dict, row: dict) -> str:
     if m == "price_index_chg":
         return (f"{scope}: our price index against the category moved {v} to {row['price_index']:.0f} "
                 f"against the same {w} weeks a year ago. Part of this can be mix, not shelf price.")
+    if m == "oos_lost":
+        n, now = int(row.get("store_items", 0)), int(row.get("out_now", 0))
+        still = f"; {now} still out in the latest week" if now else ""
+        return (f"{scope}: about {v} of sales lost to empty or near-empty shelves in the latest {w} weeks, "
+                f"{n} store-item{'s' if n != 1 else ''}{still}. See Availability.")
     return f"{scope}: promotions in the latest {w} weeks made {v} after trade spend over {int(row.get('events', 0))} events."
 
 
@@ -149,11 +161,14 @@ def check(rules: list[dict] | None = None) -> tuple[str | None, list[dict]]:
     con = db.connect(read_only=True)
     try:
         for r in rules:
-            k = (r["metric"] == "promo_net", r["by"], r["weeks"])
+            kind = r["metric"] if r["metric"] in ("promo_net", "oos_lost") else "sales"
+            k = (kind, r["by"], r["weeks"])
             if k not in cache:
-                cache[k] = promo_metrics(r["by"], r["weeks"]) if k[0] else sales_metrics(r["by"], r["weeks"], con)
+                cache[k] = (promo_metrics(r["by"], r["weeks"]) if kind == "promo_net"
+                            else oos_metrics(r["by"], r["weeks"]) if kind == "oos_lost"
+                            else sales_metrics(r["by"], r["weeks"], con))
             df = cache[k]
-            if not k[0] and len(df):
+            if kind == "sales" and len(df):
                 latest = latest or df.latest_week.iloc[0]
             for row in df.to_dict("records"):
                 if r["min_dollars_ya"] and not (row.get("our_dollars_ya", math.inf) >= r["min_dollars_ya"]):

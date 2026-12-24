@@ -17,7 +17,7 @@ Key item ranking,analysis,could,yes,partial,niq,Product breakdowns exist; no ded
 Assortment optimization,analysis,should,yes,partial,both,/opportunities ranks listing gaps; no delisting or SKU rationalization
 Distribution gaps and voids,analysis,should,yes,yes,crisp,/opportunities SKU by retailer gaps; %ACV in metrics.py
 Store-level drill-down,analysis,should,yes,partial,crisp,store ids used in quality checks; no store screen
-Out-of-stock detection and root cause,analysis,should,yes,no,crisp,report.py says out-of-stocks are not in the data
+Out-of-stock detection and root cause,analysis,should,yes,partial,crisp,Availability page: possible out-of-stocks from store POS with lost sales; repeat problems; an alert rule. No inventory feeds so no root cause; ValuMax and Cedar Market send no store POS
 Inventory monitoring,analysis,could,yes,no,crisp,No inventory data in the model
 Sales forecasting,analysis,should,yes,yes,both,"/forecast: 13 weeks by retailer, region or segment with ranges set from a backtest; beats same-week-last-year. No weather or store-level forecast"
 Event impact from weather and holidays,analysis,should,yes,yes,crisp,/calendar and make weather

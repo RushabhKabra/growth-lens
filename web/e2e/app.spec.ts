@@ -25,6 +25,7 @@ const PAGES: [string, string, RegExp][] = [
   ["/alerts", "kpi-alerts", /^Alerts$/],
   ["/forecast", "forecast", /^Forecast$/],
   ["/products", "product-tags", /^Products and tags$/],
+  ["/availability", "availability", /^Availability$/],
 ];
 
 for (const [url, name, heading] of PAGES) {
@@ -148,6 +149,18 @@ test("home shows premium growth and the listing tile", async ({ page }) => {
 test("talking points read as sentences", async ({ page }) => {
   await page.goto("/talking-points");
   await expect(page.getByTestId("talking-points")).toContainText("our dollar share");
+});
+
+test("availability shows what is out now and repeat problems", async ({ page }) => {
+  await page.goto("/availability");
+  await expect(page.getByTestId("oos-coverage")).toContainText("ValuMax");
+  await expect(page.getByTestId("oos-out-now")).toContainText("NON011");
+  await expect(page.getByTestId("oos-chronic")).toContainText("NAB005");
+  await expect(page.getByTestId("oos-events")).toContainText("still out");
+  await page.getByLabel("Retailer").selectOption("Lakeshore Foods");
+  await expect(page.getByText("Nothing is out in the latest week.")).toBeVisible();
+  await page.goto("/alerts");
+  await expect(page.getByText(/lost to empty or near-empty shelves/)).toBeVisible();
 });
 
 test("a new product tag filters Sales and Market share", async ({ page }) => {

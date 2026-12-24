@@ -23,6 +23,7 @@ from growthlens import (
     analytics,
     attributes,
     audit,
+    availability,
     auth,
     config,
     deck,
@@ -412,6 +413,15 @@ def scorecard(by: str = "banner", weeks: int = 4):
         raise HTTPException(400, "weeks must be between 1 and 52")
     df = alerts.sales_metrics(by, weeks)
     return {"by": by, "weeks": weeks, "rows": json.loads(df.to_json(orient="records", date_format="iso"))}
+
+
+@app.get("/api/availability")
+def out_of_stocks(banner: str = "All"):
+    """Possible out-of-stocks from store POS: out now, lost sales, repeat problems, every outage."""
+    try:
+        return availability.view(banner)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/forecast")

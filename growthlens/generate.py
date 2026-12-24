@@ -435,8 +435,63 @@ def write_pos(truth: pd.DataFrame, products: pd.DataFrame, acv_frame: dict) -> p
     idx = pos[(pos.STORE_NBR == "NAB004") & (pos.WK_END_DT == "2026-02-14")].index[:1]
     pos.loc[idx, "POS_QTY"] = pos.loc[idx, "POS_QTY"] * 100
     pos.loc[idx, "POS_AMT"] = pos.loc[idx, "POS_AMT"] * 100
+    pos = plant_out_of_stocks(pos, avoid_weeks={"2025-12-27", "2026-06-13", "2026-02-14", *gap_weeks})
     pos = pos.sort_values(["BANNER", "PROVINCE", "WK_END_DT", "STORE_NBR"]).reset_index(drop=True)
     pos.to_csv(config.RAW_DIR / "pos_store_weekly.csv", index=False)
+    return pos
+
+
+def plant_out_of_stocks(pos: pd.DataFrame, avoid_weeks: set) -> pd.DataFrame:
+    """PLANTED: shelf outages in store POS. An empty shelf scans nothing, so the item's row is
+    simply missing that week while the store still sends its other items; a near-empty shelf
+    scans a fraction of normal. Uses its own random stream so the rest of the data is unchanged.
+    The answer key goes to _generator_oos.csv (tests only)."""
+    r = np.random.default_rng(config.SEED + 404)
+    weeks = sorted(pos.WK_END_DT.unique())
+    last = weeks[-1]
+
+    def start(n: int, lo: int = 13, hi: int | None = None) -> int:
+        """A run of n back-to-back weeks after the first quarter, before the latest week, clear of avoid_weeks."""
+        hi = hi or len(weeks) - n - 1
+        while True:
+            i = int(r.integers(lo, hi))
+            if not avoid_weeks & set(weeks[i:i + n]):
+                return i
+    pairs = pos[["BANNER", "STORE_NBR", "ITEM_UPC"]].drop_duplicates()
+    sizes = pos.groupby(["STORE_NBR", "ITEM_UPC"]).POS_QTY.median()
+    pairs = pairs[[sizes[(x.STORE_NBR, x.ITEM_UPC)] >= 8 for x in pairs.itertuples()]].reset_index(drop=True)
+    pick = pairs.iloc[r.choice(len(pairs), 14, replace=False)].itertuples()
+    plan = []                                                       # (pair, start index in ok_weeks, length, kind)
+    for i, x in enumerate(pick):
+        if i < 9:
+            n = int(r.integers(1, 5))
+            plan.append((x, start(n), n, "empty"))
+        elif i < 12:
+            n = int(r.integers(2, 4))
+            plan.append((x, start(n), n, "low"))
+        elif i == 12:                                               # chronic: three outages, months apart
+            for lo, hi in ((55, 68), (72, 84), (88, 100)):     # all in the latest year
+                n = int(r.integers(1, 3))
+                plan.append((x, start(n, lo, hi), n, "empty"))
+        else:                                                       # still out in the latest weeks
+            plan.append((x, None, 2, "empty"))
+    key = []
+    for x, i0, n, kind in plan:
+        wks = weeks[-n:] if i0 is None else weeks[i0:i0 + n]
+        m = (pos.STORE_NBR == x.STORE_NBR) & (pos.ITEM_UPC == x.ITEM_UPC) & pos.WK_END_DT.isin(wks)
+        lost = pos.loc[m]
+        if kind == "empty":
+            pos = pos[~m]
+            lost_units = lost.POS_QTY.sum()
+        else:
+            kept = np.round(lost.POS_QTY * 0.15)
+            lost_units = (lost.POS_QTY - kept).sum()
+            pos.loc[m, "POS_AMT"] = np.round(pos.loc[m, "POS_AMT"] * kept / lost.POS_QTY.clip(lower=1), 2)
+            pos.loc[m, "POS_QTY"] = kept.astype(int)
+        key.append({"banner": x.BANNER, "store": x.STORE_NBR, "upc_as_sent": x.ITEM_UPC, "kind": kind,
+                    "first_week": wks[0], "last_week": wks[-1], "weeks": len(wks),
+                    "units_lost": int(lost_units), "still_out": wks[-1] == last})
+    pd.DataFrame(key).to_csv(config.RAW_DIR / "_generator_oos.csv", index=False)   # tests only
     return pos
 
 
