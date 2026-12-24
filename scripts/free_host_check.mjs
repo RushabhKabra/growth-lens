@@ -40,6 +40,19 @@ async function timed(name, work) {
   if (s > LIMIT_S) problems.push(`${name}: ${s.toFixed(0)} s`);
 }
 
+// COLD_ONLY: just the first page after a start, when nothing is worked out yet
+if (process.env.COLD_ONLY) {
+  const { page } = await signIn("check-viewer");
+  const failed = [];
+  page.on("response", (r) => { if (r.url().includes("/api/") && r.status() >= 400) failed.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  const t = Date.now();
+  await page.goto("/", { timeout: 120_000 });
+  await page.waitForLoadState("networkidle", { timeout: 120_000 }).catch(() => failed.push("never finished loading"));
+  say("/ after a start", since(t), failed.join("; "));
+  await browser.close();
+  process.exit(failed.length || since(t) > LIMIT_S ? 1 : 0);
+}
+
 // who gets in
 expect((await fetch(`${SITE}/api/overview`)).status === 401, "the site refuses data without signing in");
 expect((await fetch(`${API}/api/overview`)).status === 401, "the API refuses calls without its key");

@@ -22,6 +22,10 @@ memory() {   # the most the server itself used, and whether the limit was ever h
   docker exec fh-api sh -c 'echo "API memory, highest: $(awk "/VmHWM/ {print int(\$2/1024)}" /proc/1/status) MB of 512"; grep oom_kill /sys/fs/cgroup/memory.events || true'
   docker exec fh-web sh -c 'cat /proc/[0-9]*/status 2>/dev/null | awk "/VmHWM/ {s+=\$2} END {print \"Web memory, highest: \" int(s/1024) \" MB of 512\"}"'
 }
+errors() {   # what the servers themselves said
+  echo "--- web server errors"; docker logs fh-web 2>&1 | grep -iE -A12 "failed to proxy|error" | head -60 || true
+  echo "--- API errors"; docker logs fh-api 2>&1 | grep -E -B2 -A45 "Traceback|\" 5[0-9][0-9] " | tail -120 || true
+}
 wait_for() {   # name, address
   local t=$SECONDS
   until curl -sf -m 5 "$2" >/dev/null; do
@@ -46,13 +50,12 @@ result=0
 memory || result=1
 echo "API restarts: $(docker inspect -f '{{.RestartCount}}, out of memory: {{.State.OOMKilled}}, running: {{.State.Running}}' fh-api)"
 
-echo "--- waking up: both servers start again, and the accounts still work"
-docker restart fh-api fh-web >/dev/null
-wait_for "API" http://localhost:8000/api/health fh-api
-wait_for "Web" http://localhost:3000/login fh-web
-code=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -H 'content-type: application/json' \
-  -d "{\"username\":\"check-viewer\",\"password\":\"$CHECK_PASSWORD\"}" http://localhost:3000/api/auth/login)
-echo "sign in after restart: $code"
-[ "$code" = 200 ] || result=1
-[ $result = 0 ] || docker logs --tail 60 fh-api
+echo "--- waking up: both servers start again, the accounts still work, and the first page opens"
+for _ in 1 2 3 4 5; do
+  docker restart fh-api fh-web >/dev/null
+  wait_for "API" http://localhost:8000/api/health fh-api
+  wait_for "Web" http://localhost:3000/login fh-web
+  (cd web && COLD_ONLY=1 node ../scripts/free_host_check.mjs) || result=1
+done
+[ $result = 0 ] || errors
 exit $result
