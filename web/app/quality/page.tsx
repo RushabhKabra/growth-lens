@@ -5,6 +5,7 @@ import { Card, Legend, PageHead, Select, Severity, Status } from "@/components/u
 import SqlPeek from "@/components/SqlPeek";
 import { useCompany } from "@/lib/company";
 import { postJSON, qs, useApi } from "@/lib/api";
+import { useCanEdit } from "@/lib/me";
 import { AXIS, C, num } from "@/lib/format";
 
 type Issue = { issue_key: string; check_name: string; source: string; severity: string; entity: string; week_ending: string | null; detail: string; rows_affected: number; action: string; status: string; owner: string | null; note: string | null; first_seen: string };
@@ -14,12 +15,13 @@ type Stream = { banner: string; region: string; has_pos_feed: boolean; pos_flags
 type Point = { week_ending: string; syn_units: number | null; pos_units: number | null; ship_units: number | null; flag_pos_vs_ship: boolean | null; flag_syn_vs_pos: boolean | null };
 type Data = { issues: Issue[]; streams: Stream[]; methods_note: string; run: { run_id: string }[]; loads: { file: string; source_type: string; rows: number }[]; feeds: Feed[]; register: Record<string, number>; resolved: Resolved[]; as_of: string };
 
-function AckForm({ issue, onDone }: { issue: Issue; onDone: () => void }) {
+function AckForm({ issue, canEdit, onDone }: { issue: Issue; canEdit: boolean | null; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [owner, setOwner] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
   if (issue.status === "acknowledged") return <div className="small"><strong>{issue.owner}</strong>{issue.note && <div className="muted">{issue.note}</div>}</div>;
+  if (!canEdit) return null;
   if (!open) return <button className="secondary" style={{ minHeight: 28, padding: "2px 8px", fontSize: 12 }} onClick={() => setOpen(true)}>Acknowledge</button>;
   return (
     <form className="stack" style={{ minWidth: 160 }} onSubmit={async (e) => {
@@ -35,6 +37,7 @@ function AckForm({ issue, onDone }: { issue: Issue; onDone: () => void }) {
 }
 
 export default function QualityPage() {
+  const canEdit = useCanEdit();
   const [nonce, setNonce] = useState(0);
   const { data, loading, error } = useApi<Data>(`/api/quality?n=${nonce}`);
   const [sev, setSev] = useState("All");
@@ -58,7 +61,7 @@ export default function QualityPage() {
     <>
       <PageHead title="Data health"
                 lede="Every load is checked (nulls, duplicates, gaps, UPC and SKU matching, outliers, units vs cases) and POS, syndicated and shipments are cross-checked weekly before any number reaches a report.">
-        <button onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>
+        {canEdit && <button onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>}
       </PageHead>
       {failed && <p className="error" role="alert">{failed}</p>}
       <Status loading={loading} error={error} />
@@ -87,7 +90,7 @@ export default function QualityPage() {
                   <tr key={k}><td><Severity level={i.severity} /></td><td><span className="chip">{i.status}</span><div className="small muted">since {i.first_seen?.slice(0, 10)}</div></td>
                     <td className="mono">{i.check_name}</td><td className="lead">{i.entity}<div className="small muted">{i.source}</div></td>
                     <td data-label={i.week_ending ? "Week" : undefined}>{i.week_ending ?? ""}</td><td className="lead">{i.detail}</td><td className="lead small" data-label="Action">{i.action}</td>
-                    <td className="lead"><AckForm issue={i} onDone={() => setNonce((n) => n + 1)} /></td></tr>
+                    <td className="lead"><AckForm issue={i} canEdit={canEdit} onDone={() => setNonce((n) => n + 1)} /></td></tr>
                 ))}
               </tbody>
             </table>

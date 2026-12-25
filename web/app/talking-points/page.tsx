@@ -1,10 +1,12 @@
 "use client";
 import { Card, PageHead, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
+import { useCanEdit } from "@/lib/me";
 
 type Banner = { banner: string; points: string[]; do_not_quote: string[] };
 
 export default function TalkingPointsPage() {
+  const canEdit = useCanEdit();
   const { data, loading, error } = useApi<{ banners: Banner[]; note: string }>("/api/talking-points");
   return (
     <>
@@ -16,11 +18,11 @@ export default function TalkingPointsPage() {
           <Card key={b.banner} title={b.banner}
                 note={b.do_not_quote.length ? <><strong>Don&apos;t quote:</strong> {b.do_not_quote.join("; ")}</> : "Nothing from this retailer is on the don't-quote list this week."}>
             <ul>{b.points.map((p) => <li key={p} style={{ marginBottom: 6 }}>{p}</li>)}</ul>
-            <p style={{ marginTop: 12 }}>
+            {canEdit && <p style={{ marginTop: 12 }}>
               <a className="btn secondary" data-testid="deck-download" download
                  href={`/api/deck?banner=${encodeURIComponent(b.banner)}`}>Download buyer deck (.pptx)</a>
               <span className="small muted" style={{ marginLeft: 10 }}>9 slides, opens in Keynote. Buyer-safe numbers only.</span>
-            </p>
+            </p>}
           </Card>
         ))}
       </div>

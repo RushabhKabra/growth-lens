@@ -87,7 +87,7 @@ Other commands:
 
 ```bash
 make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (291 tests)
-make e2e      # Playwright: all 17 screens and the key flows (54 tests), refreshes docs/screenshots
+make e2e      # Playwright: all 17 screens and the key flows (56 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
 make plan     # next year's promo plan into exports/promo_plan_2027.csv
@@ -166,6 +166,6 @@ Three llm-council runs (5 independent advisors, anonymous peer review, a chairma
 - [Assumption] Promo ROI and opportunity $ depend on margin, funding, fee and target assumptions in `growthlens/config.py`. They're printed wherever they're used, can be changed on the promotions and trade-spend pages, and METRICS.md has a sensitivity table for ROI.
 - [Confirmed] Two public sources sit beside the synthetic data, labelled where used: M5 Walmart sales (CC BY 4.0, derived numbers only, see docs/M5_CALIBRATION.md) and Open-Meteo weather (CC BY 4.0). Weather history is real (fetched 2026-12-20); a weekly GitHub workflow can refresh it.
 - [Unknown] The Indeed posting could not be fetched; the requirements come from its summary.
-- Not deployed. [docs/FREE_HOSTING.md](docs/FREE_HOSTING.md) is the plan for hosting the demo free, with sign-in. The app is ready for it and fits the free limits; the accounts and the Render sign-up are still to do.
+- The demo is online on Render's free plan, with sign-in. [docs/FREE_HOSTING.md](docs/FREE_HOSTING.md) says how it is set up, what was checked and how to update it.
 
 More: [DECISIONS.md](DECISIONS.md), [METRICS.md](METRICS.md), [REPORT.md](REPORT.md), [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md), [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md), [docs/POWERBI_GUIDE.md](docs/POWERBI_GUIDE.md).

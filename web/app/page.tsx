@@ -4,6 +4,7 @@ import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip,
 import { Kpi, Legend, PageHead, Severity, Status } from "@/components/ui";
 import { NEEDS_DATA, useApi } from "@/lib/api";
 import { colourFor, useCompany, withoutBrand } from "@/lib/company";
+import { useCanEdit } from "@/lib/me";
 import { AXIS, C, money, pct, pts, tone } from "@/lib/format";
 
 type Overview = {
@@ -21,6 +22,7 @@ type Gap = { description: string; market: string; acv: number; year1_net_margin:
 
 export default function HomePage() {
   const co = useCompany();
+  const canEdit = useCanEdit();
   const o = useApi<Overview>("/api/overview");
   const s = useApi<{ trend: Trend[] }>("/api/sales?scope=ours");
   const sh = useApi<{ change: ShareRow[] }>("/api/share");
@@ -64,7 +66,7 @@ export default function HomePage() {
     <>
       <PageHead title="Home"
                 lede={d && co ? `All tracked banners · latest 52 weeks against the prior 52, like-for-like · our brand${co.our_brands.length > 1 ? "s" : ""} ${co.our_brands.join(" and ")}` : undefined}>
-        <Link className="btn" href="/reports">Build weekly report</Link>
+        {canEdit && <Link className="btn" href="/reports">Build weekly report</Link>}
       </PageHead>
       <Status loading={o.loading} error={o.error} />
 

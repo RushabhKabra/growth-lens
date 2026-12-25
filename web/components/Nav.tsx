@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useCompany } from "@/lib/company";
+import type { Me } from "@/lib/me";
 
 type NavItem = { href: string; label: string; count?: "alerts" | "issues" };
 
@@ -49,8 +50,6 @@ export function sectionFor(path: string): string | null {
   for (const g of GROUPS) if (g.links.some((l) => l.href === path)) return g.name;
   return null;
 }
-
-type Me = { mode: string; user: string | null; role: string | null };
 
 /** Who is signed in, with a sign-out button. Shows nothing when accounts are off (local use). */
 function Account({ path }: { path: string }) {

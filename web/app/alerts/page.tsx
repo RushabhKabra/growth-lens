@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Card, PageHead, Severity, Status } from "@/components/ui";
 import { postJSON, useApi } from "@/lib/api";
+import { useCanEdit } from "@/lib/me";
 
 type Alert = {
   alert_key: string; rule_id: string; label: string; metric: string; by: string; scope: string;
@@ -28,13 +29,14 @@ const NEXT: Record<string, { href: string; label: string }> = {
 
 type Tab = "all" | "high" | "new" | "acknowledged";
 
-function AckForm({ alert, onDone }: { alert: Alert; onDone: () => void }) {
+function AckForm({ alert, canEdit, onDone }: { alert: Alert; canEdit: boolean | null; onDone: () => void }) {
   const [owner, setOwner] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (alert.status === "acknowledged")
     return <div className="small" data-testid="ack-done"><div className="muted">Acknowledged by</div><strong>{alert.owner}</strong>{alert.note && <div>{alert.note}</div>}</div>;
+  if (!canEdit) return canEdit === false ? <p className="small muted">Nobody has picked this up yet. An analyst or admin can.</p> : null;
   return (
     <form className="stack" data-testid="ack-form" onSubmit={async (e) => {
       e.preventDefault(); setBusy(true); setErr(null);
@@ -50,6 +52,7 @@ function AckForm({ alert, onDone }: { alert: Alert; onDone: () => void }) {
 }
 
 export default function AlertsPage() {
+  const canEdit = useCanEdit();
   const [nonce, setNonce] = useState(0);
   const { data, loading, error } = useApi<AlertsData>(`/api/alerts?n=${nonce}`);
   const [tab, setTab] = useState<Tab>("all");
@@ -125,7 +128,7 @@ export default function AlertsPage() {
             </div>
             <p className="small muted">{sel.label}{rule ? ` · ${rule.weeks} weeks against a year ago` : ""}{sel.first_week ? ` · first fired week ending ${sel.first_week}` : ""}</p>
             <div style={{ borderTop: "1px solid var(--c-line)", paddingTop: 14 }}>
-              <AckForm key={sel.alert_key} alert={sel} onDone={() => setNonce((n) => n + 1)} />
+              <AckForm key={sel.alert_key} alert={sel} canEdit={canEdit} onDone={() => setNonce((n) => n + 1)} />
             </div>
             <div className="chips">
               {NEXT[sel.metric] && <Link className="btn secondary" href={NEXT[sel.metric].href}>{NEXT[sel.metric].label}</Link>}
