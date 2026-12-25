@@ -7,6 +7,7 @@ import { NextResponse, type NextRequest } from "next/server";
  *  - GL_BASIC_AUTH="user:password"  one shared browser sign-in for the whole site (simpler, older).
  *  - GL_API_KEY                     added here to /api/* requests on their way to FastAPI, so the
  *                                   key stays on the server and never reaches the page.
+ *  - GL_CLIENT_IP_HEADER            the header in which this host gives the visitor's real address.
  */
 const OPEN = new Set(["/login", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/health",
   "/api/auth/sso/start", "/api/auth/sso/callback"]);
@@ -36,7 +37,7 @@ export function middleware(req: NextRequest) {
   if (req.nextUrl.pathname.startsWith("/api/")) {
     const headers = new Headers(req.headers);
     headers.delete("x-gl-client");
-    const visitor = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+    const visitor = visitorAddress(req);
     if (visitor) headers.set("x-gl-client", visitor);   // failed sign-ins are counted per visitor
     headers.delete("x-gl-user");                       // never trust a user name sent by the browser
     if (process.env.GL_API_KEY) headers.set("x-api-key", process.env.GL_API_KEY);
@@ -44,6 +45,17 @@ export function middleware(req: NextRequest) {
     return NextResponse.next({ request: { headers } });
   }
   return NextResponse.next();
+}
+
+/**
+ * A visitor can send any x-forwarded-for they like, and hosts add to it rather than replace it, so its first entry
+ * can be made up. With GL_CLIENT_IP_HEADER set, only that header counts: if it is missing, the address is left out and
+ * the API counts everyone together, which is stricter.
+ */
+function visitorAddress(req: NextRequest): string {
+  const trusted = process.env.GL_CLIENT_IP_HEADER;
+  if (trusted) return (req.headers.get(trusted) ?? "").trim();
+  return (req.headers.get("x-forwarded-for") ?? "").split(",").pop()!.trim();   // the last entry is the nearest proxy's
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
