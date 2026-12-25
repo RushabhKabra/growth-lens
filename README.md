@@ -87,7 +87,7 @@ Other commands:
 
 ```bash
 make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (291 tests)
-make e2e      # Playwright: all 17 screens and the key flows (56 tests), refreshes docs/screenshots
+make e2e      # Playwright: all 17 screens and the key flows (57 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
 make plan     # next year's promo plan into exports/promo_plan_2027.csv
