@@ -52,3 +52,7 @@ services:
         fromService: { type: web, name: growth-lens-api, envVarKey: GL_API_KEY }
       - key: GL_AUTH
         value: accounts
+      # Render runs behind Cloudflare, which sets this and refuses requests that bring their own. Wrong passwords are
+      # counted per visitor by it; x-forwarded-for can be made up.
+      - key: GL_CLIENT_IP_HEADER
+        value: cf-connecting-ip
