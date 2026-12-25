@@ -4,7 +4,7 @@
 
 This is for the made-up demo company only. Real retailer data should not go on a free public host.
 
-Nothing here is online yet. Limits below were read from each provider's own pages on 23 December 2026 and can change.
+The demo is online at `https://growth-lens-web.onrender.com`. Limits below were read from each provider's own pages on 23 December 2026 and can change.
 
 ## Why Render
 
@@ -40,7 +40,7 @@ If Render turns out too slow, Cloud Run is the fallback. It has enough memory, b
 
 ## What visitors will notice
 
-- After 15 quiet minutes the app sleeps. Render says waking takes about a minute, and there are two services to wake.
+- After 15 quiet minutes the app sleeps. Waking both services took 77 seconds when tried.
 - Uploads, tags, saved reports and the activity log are lost whenever it sleeps, restarts or updates. The demo data and accounts come back.
 - The free allowance is 750 running hours a month, shared by both services. That is about 375 hours of use. Don't use a "keep awake" service: it would run out mid-month and suspend the app.
 
@@ -58,7 +58,7 @@ If Render turns out too slow, Cloud Run is the fallback. It has enough memory, b
 | The API's own documentation page is hidden | It lists every address to anyone |
 | Deploys happen only when asked | The free plan includes 500 build minutes a month |
 
-## Step 2: Create the accounts (you)
+## Step 2: Create the accounts (done)
 
 Passwords never go through chat or GitHub. This asks for one, and saves only a scrambled version in a file on your Mac:
 
@@ -68,32 +68,39 @@ GL_USERS_FILE=~/growth-lens-accounts/users.json .venv/bin/python -m growthlens.a
 
 Repeat for each person, with `--role viewer` for most. Viewers can see every page and ask questions. Building decks and reports needs `analyst`. Only you need `admin`.
 
-## Step 3: Put it on Render (you, with Claude guiding)
+## Step 3: Put it on Render (done)
 
 1. Sign up at render.com. Choose the free Hobby workspace and skip the payment card. If it insists on one, stop and decide again.
-2. Connect GitHub and give access to the `growth-lens` repository only.
-3. Merge this branch first, then create a Blueprint from the repository. It reads `render.yaml` and makes two free services. The keys are generated for you.
+2. Merge the branch first. Don't connect GitHub: the repository is public, so Render needs no access to it.
+3. Create a Blueprint from the repository's public address. It reads `render.yaml` and makes two free services. The keys are generated for you.
 4. It asks for one setting, `API_URL`. Enter `https://growth-lens-api.onrender.com`.
 5. On the API service, add a secret file named `users.json`, paste in the file from step 2, and deploy the API again.
 6. Compare the API service's real address with the one you entered. Render may add letters to it if the name is taken. If it differs, correct `API_URL` on the web service and deploy the web service again.
 
-## Step 4: Check it before sharing (Claude, then you)
+## Step 4: Check it before sharing (Claude's checks done)
 
-- Without signing in, every page leads to the sign-in page and the API refuses.
-- The API's own address refuses calls without the key.
-- A viewer can't build decks, load files or read the activity log.
-- Wrong passwords lock only the person typing them. Render's pages don't say how it passes on a visitor's address, so this has to be tried there.
-- After sleeping, it wakes, and accounts still work.
-- You sign in and look at it on a phone.
+Tried on the live site on 24 December 2026:
 
-Then send people the address, and give each person their password separately.
+| Check | Result |
+|---|---|
+| Without signing in | Every page leads to the sign-in page, and the API refuses, also at its own address |
+| A viewer builds decks, loads files or reads the activity log | Refused, like every other restricted action tried |
+| Wrong passwords | Lock only the visitor typing them: a second address could still try the same name |
+| A visitor who sends a made-up address | Still locked. This failed at first. The web server now reads the visitor's address from `cf-connecting-ip` (`GL_CLIENT_IP_HEADER` in `render.yaml`), which visitors can't set on Render |
+| Waking up | It slept after about 15 quiet minutes. The sign-in page came back in 14 seconds, and the rest after 77 |
+| Accounts after sleeping | Still there, and a person who was signed in stayed signed in |
+
+Still to do: the owner looks at it on a real phone.
+
+Then send people the address, `https://growth-lens-web.onrender.com`, and give each person their password separately.
 
 ## Afterwards
 
 | To do this | Do this |
 |---|---|
 | Add or remove a person, or change a password | Run the command in step 2 (`add`, `remove`, `passwd`), replace the secret file, and deploy again |
-| Update the app | Merge the change, wait for GitHub's checks, then press Deploy on both services |
+| Update the app | Merge the change, wait for GitHub's checks, then press Manual Deploy on both services. Render doesn't pick up changes by itself |
+| Change a setting in `render.yaml` | Merge the change, then press Manual sync on the blueprint and approve it |
 | Sign everyone out | Change `GL_SESSION_SECRET` and deploy again |
 | Take it offline | Suspend or delete both services in Render |
 

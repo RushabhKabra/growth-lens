@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Card, PageHead, Status } from "@/components/ui";
 import { postJSON, useApi } from "@/lib/api";
+import { useCanEdit } from "@/lib/me";
 import { useCompany } from "@/lib/company";
 import { num } from "@/lib/format";
 
@@ -18,6 +19,7 @@ type Sources = {
 
 export default function HubPage() {
   const co = useCompany(true);
+  const canEdit = useCanEdit();
   const [nonce, setNonce] = useState(0);
   const src = useApi<Sources>(`/api/hub/sources?n=${nonce}`);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -88,6 +90,8 @@ export default function HubPage() {
       <div className="grid g2" style={{ marginTop: src.data?.setup ? 16 : 0 }}>
         {src.data?.uploads === false ? (
           <Card title="Add a file"><p data-testid="uploads-off">Loading files is switched off in the online demo. Run Growth Lens on your own computer to load yours.</p></Card>
+        ) : canEdit === false ? (
+          <Card title="Add a file"><p>Only an analyst or admin can load files.</p></Card>
         ) : <Card title="Add a file" note={co?.demo && <>Try <span className="mono">data/samples/lakeshore_on_resend_2025-12-27.csv</span>: the POS week that was missing, resent in a different layout.</>}>
           <label className="field">Choose a .csv or .xlsx file
             <input type="file" accept=".csv,.xlsx" data-testid="hub-file" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />

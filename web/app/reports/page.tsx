@@ -2,10 +2,12 @@
 import { useState } from "react";
 import { Card, EmptyNote, PageHead } from "@/components/ui";
 import { postJSON, useApi } from "@/lib/api";
+import { useCanEdit } from "@/lib/me";
 
 type Meta = { week?: string; pdf?: string; xlsx?: string; sales_pdf?: string; headlines?: string[]; commentary?: string; generated_at?: string };
 
 export default function ReportsPage() {
+  const canEdit = useCanEdit();
   const [nonce, setNonce] = useState(0);
   const latest = useApi<Meta>(`/api/report/latest?n=${nonce}`);
   const [busy, setBusy] = useState(false);
@@ -18,13 +20,13 @@ export default function ReportsPage() {
   return (
     <>
       <PageHead title="Weekly report" lede="One click (or a schedule) builds the PDF and Excel report: headline insights, charts, promo scorecard, opportunities, data quality, and a required Assumptions & limitations section.">
-        <button onClick={run} disabled={busy} data-testid="report-run">{busy ? "Building…" : "Build this week's report"}</button>
+        {canEdit && <button onClick={run} disabled={busy} data-testid="report-run">{busy ? "Building…" : "Build this week's report"}</button>}
       </PageHead>
       <EmptyNote />
       {err && <p className="error" role="alert">{err}</p>}
       <div className="grid g3">
         <Card title={m?.week ? `Week ending ${m.week}` : "No report yet"} className="span2" note={m?.generated_at ? `Generated ${m.generated_at.replace("T", " ")}. ${m.commentary}` : undefined}>
-          {m?.headlines ? <ul className="list-clean" data-testid="report-headlines">{m.headlines.map((h) => <li key={h}>{h}</li>)}</ul> : <p className="muted">Build the report to see headlines.</p>}
+          {m?.headlines ? <ul className="list-clean" data-testid="report-headlines">{m.headlines.map((h) => <li key={h}>{h}</li>)}</ul> : <p className="muted">{canEdit === false ? "Nobody has built this week's report yet. An analyst or admin can." : "Build the report to see headlines."}</p>}
           {m?.pdf && (
             <div className="toolbar" style={{ marginTop: 14 }}>
               <a className="btn" href={`/api/files/${m.pdf}`}>Download PDF</a>

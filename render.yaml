@@ -1,5 +1,6 @@
 # Render.com blueprint: the made-up demo on the free plan, with sign-in. The steps are in docs/FREE_HOSTING.md.
-# NOT deployed. Deploying needs the owner's go-ahead.
+# Online since 24 December 2026. The blueprint uses the public repository address, so nothing here reaches Render by
+# itself: press Manual sync on the blueprint, then Manual Deploy on the services. Deploying needs the owner's go-ahead.
 # The API builds the synthetic data and works out the slow models at build time. GL_PUBLIC_DEMO makes it refuse to
 # start without sign-in or its key, and refuse uploaded files.
 services:
