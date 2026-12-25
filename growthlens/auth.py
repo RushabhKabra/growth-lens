@@ -46,7 +46,7 @@ from . import config
 ROLES = ("viewer", "analyst", "admin")
 COOKIE = "gl_session"
 SESSION_HOURS = 12
-MIN_PASSWORD = 12
+MIN_PASSWORD = 6
 MAX_FAILS, FAIL_WINDOW_S = 5, 15 * 60            # one visitor on one user name
 MAX_FAILS_WIDE = 50                              # one user name from anywhere, or one address on any names
 USERS_PATH = Path(os.getenv("GL_USERS_FILE") or config.DATA_DIR / "users.json")      # an empty value means the default

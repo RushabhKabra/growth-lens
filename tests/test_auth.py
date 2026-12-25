@@ -43,7 +43,7 @@ def test_passwords_are_hashed_with_their_own_salt(accounts):
 
 def test_rules_for_new_accounts(accounts):
     with pytest.raises(ValueError):
-        auth.add_user("short", "tooshort", "viewer")
+        auth.add_user("short", "five5", "viewer")                    # under six characters
     with pytest.raises(ValueError):
         auth.add_user("Bad Name", PW, "viewer")
     with pytest.raises(ValueError):
