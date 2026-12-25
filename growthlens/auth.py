@@ -46,8 +46,9 @@ from . import config
 ROLES = ("viewer", "analyst", "admin")
 COOKIE = "gl_session"
 SESSION_HOURS = 12
-MIN_PASSWORD = 12
-MAX_FAILS, FAIL_WINDOW_S = 5, 15 * 60            # per user name and per client address
+MIN_PASSWORD = 6
+MAX_FAILS, FAIL_WINDOW_S = 5, 15 * 60            # one visitor on one user name
+MAX_FAILS_WIDE = 50                              # one user name from anywhere, or one address on any names
 USERS_PATH = Path(os.getenv("GL_USERS_FILE") or config.DATA_DIR / "users.json")      # an empty value means the default
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,39}$")
 _SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1}
@@ -167,16 +168,27 @@ def remove_user(name: str) -> None:
 
 
 # ------------------------------------------------------------------ sign-in
-def _too_many(*keys: str) -> bool:
+def _keys(name: str, client: str) -> dict[str, int]:
+    """What a failed sign-in counts against, and how many each allows. The tight limit is for one visitor on one
+    name, so a stranger's guesses don't lock the owner out. The wide ones stop guessing from many addresses, and
+    still hold if the host doesn't pass on the visitor's address."""
+    return {f"pair:{name}|{client}": MAX_FAILS, f"user:{name}": MAX_FAILS_WIDE, f"addr:{client}": MAX_FAILS_WIDE}
+
+
+def _too_many(keys: dict[str, int]) -> bool:
     now = time.time()
     with _LOCK:
         for k in keys:
             _FAILS[k] = [t for t in _FAILS.get(k, []) if now - t < FAIL_WINDOW_S]
-        return any(len(_FAILS[k]) >= MAX_FAILS for k in keys)
+        return any(len(_FAILS[k]) >= most for k, most in keys.items())
 
 
-def _failed(*keys: str) -> None:
+def _failed(keys: dict[str, int]) -> None:
     with _LOCK:
+        if len(_FAILS) > 10_000:                     # made-up names and addresses mustn't fill the memory
+            old = time.time() - FAIL_WINDOW_S
+            for k in [k for k, t in _FAILS.items() if not t or t[-1] < old]:
+                del _FAILS[k]
         for k in keys:
             _FAILS.setdefault(k, []).append(time.time())
 
@@ -185,17 +197,17 @@ def check_password(name: str, password: str, client: str = "") -> dict:
     """{"ok": True, "user", "role"} or {"ok": False, "reason": "wrong" | "locked"}. Same answer for an
     unknown name and a wrong password."""
     name = (name or "").strip().lower()
-    keys = (f"user:{name}", f"addr:{client}")
-    if _too_many(*keys):
+    keys = _keys(name, client)
+    if _too_many(keys):
         return {"ok": False, "reason": "locked"}
     u = load_users().get(name)
     stored = u["hash"] if u and u.get("hash") else _DUMMY            # same work for single-sign-on-only accounts
     good = _verify(password or "", stored) and u is not None and bool(u.get("hash"))
     if not good:
-        _failed(*keys)
+        _failed(keys)
         return {"ok": False, "reason": "wrong"}
     with _LOCK:
-        _FAILS.pop(f"user:{name}", None)
+        _FAILS.pop(f"pair:{name}|{client}", None)
     return {"ok": True, "user": name, "role": u["role"]}
 
 

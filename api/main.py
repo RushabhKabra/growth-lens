@@ -18,6 +18,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
+from api import answers
 from growthlens import (
     assortment,
     alerts,
@@ -28,6 +29,7 @@ from growthlens import (
     auth,
     company,
     config,
+    db,
     deck,
     forecast,
     filecheck,
@@ -36,25 +38,45 @@ from growthlens import (
     pipeline,
     planner,
     powerbi,
+    prebuild,
     report,
     sso,
     stores,
 )
 
 
+def _check_public_demo() -> None:
+    """On a public address, a missing setting must stop the app, not leave it open."""
+    problems = [text for wrong, text in (
+        (not auth.enabled(), "GL_AUTH must be 'accounts', so people have to sign in"),
+        (len(API_KEY) < 24, "GL_API_KEY must be set, to 24 characters or more"),
+        (not config.IS_DEMO, "a real company's data can't be served as the public demo"),
+    ) if wrong]
+    if problems:
+        raise RuntimeError("Not starting. GL_PUBLIC_DEMO is on, and " + "; ".join(problems) + ". See docs/FREE_HOSTING.md")
+
+
 @asynccontextmanager
 async def lifespan(_app):
+    if config.PUBLIC_DEMO:
+        _check_public_demo()
+        answers.SAVED.update(prebuild.load_answers())
     if auth.enabled():
         auth.secret()                 # fail at start, not at the first sign-in, if the secret is missing
     if not config.DB_PATH.exists() and company.ready():   # first start: build the model from the files
         pipeline.run()
-    if os.getenv("GL_WARM", "1") == "1" and config.DB_PATH.exists():  # fill the model caches in the background (planner: ~15 s cold)
+    if not prebuild.load() and os.getenv("GL_WARM", "1") == "1" and config.DB_PATH.exists():  # fill the model caches in the background (planner: ~15 s cold)
         import threading
         threading.Thread(target=planner.plan, daemon=True).start()
+    # The public demo keeps the database open: opening the file each time is a quarter of a report's work.
+    kept = db.connect(read_only=True) if config.PUBLIC_DEMO and config.DB_PATH.exists() else None
     yield
+    if kept:
+        kept.close()
 
 
 app = FastAPI(title="Growth Lens API", version="0.4.0", lifespan=lifespan,
+              **({"docs_url": None, "redoc_url": None, "openapi_url": None} if config.PUBLIC_DEMO else {}),
               description=f"{company.label()} All endpoints are read-only except the pipeline, "
                           "report and export runners.")
 
@@ -76,6 +98,23 @@ async def needs_data(_request: Request, e: company.NeedsData):
 
 # What still answers before any data is loaded: signing in, and the pages that load it.
 NO_MODEL_NEEDED = ("/api/health", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run")
+
+
+@app.middleware("http")
+async def saved_answers(request: Request, call_next):        # first here, so it runs inside all the checks below
+    return await (answers.serve(request, call_next) if config.PUBLIC_DEMO else call_next(request))
+
+
+# The public demo takes no files, so nobody can put a real retailer's data on it. A rebuild would also undo the
+# prebuilt models, and take minutes on a free server.
+OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run")
+
+
+@app.middleware("http")
+async def no_files_in_public_demo(request: Request, call_next):
+    if config.PUBLIC_DEMO and request.url.path.rstrip("/") in OFF_IN_PUBLIC_DEMO:
+        return JSONResponse({"detail": "Loading files is switched off in the online demo"}, status_code=403)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -136,6 +175,13 @@ class Login(BaseModel):
     password: str
 
 
+def visitor(request: Request) -> str:
+    """The visitor's address. Behind the web server every request comes from the web server's own address, so it
+    passes the visitor's on (web/middleware.ts). Believed only with an API key: without one, anyone could send it."""
+    passed_on = request.headers.get("x-gl-client", "")[:64] if API_KEY else ""
+    return passed_on or (request.client.host if request.client else "")
+
+
 def _secure_cookie(request: Request) -> bool:
     flag = os.getenv("GL_COOKIE_SECURE", "auto").lower()
     if flag in ("1", "true", "yes"):
@@ -149,8 +195,7 @@ def _secure_cookie(request: Request) -> bool:
 def login(body: Login, request: Request):
     if not auth.enabled():
         raise HTTPException(404, "Sign-in is off (GL_AUTH is not 'accounts')")
-    client = request.client.host if request.client else ""
-    r = auth.check_password(body.username, body.password, client)
+    r = auth.check_password(body.username, body.password, visitor(request))
     if not r["ok"]:
         audit.log("sign_in_failed", (body.username or "")[:40].lower(), reason=r["reason"])
         if r["reason"] == "locked":
@@ -216,7 +261,7 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
 
 
 @app.get("/api/health")
-def health():
+async def health():                    # async: answers at once, however busy the rest is
     return {"ok": True, "db": config.DB_PATH.exists(), "label": company.label()}
 
 
@@ -611,7 +656,7 @@ def download(path: str):
 def hub_sources():
     saved = [json.loads(p.read_text()) for p in sorted(config.MAPPING_DIR.glob("*.json"))]
     loads = analytics.quality()["loads"] if config.DB_PATH.exists() else []
-    return {"loads": loads, "setup": _setup(), "mappings": [{"source_type": m["source_type"], "signature": m["signature"],
+    return {"loads": loads, "setup": _setup(), "uploads": not config.PUBLIC_DEMO, "mappings": [{"source_type": m["source_type"], "signature": m["signature"],
                                                "columns": m["columns"], "saved_at": m.get("saved_at"),
                                                "mapping": m["mapping"]} for m in saved],
             "schemas": {k: list(v) for k, v in mapping.SCHEMAS.items()}, "required": mapping.REQUIRED}

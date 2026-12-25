@@ -35,6 +35,9 @@ export function middleware(req: NextRequest) {
   }
   if (req.nextUrl.pathname.startsWith("/api/")) {
     const headers = new Headers(req.headers);
+    headers.delete("x-gl-client");
+    const visitor = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim();
+    if (visitor) headers.set("x-gl-client", visitor);   // failed sign-ins are counted per visitor
     headers.delete("x-gl-user");                       // never trust a user name sent by the browser
     if (process.env.GL_API_KEY) headers.set("x-api-key", process.env.GL_API_KEY);
     if (user) headers.set("x-gl-user", user);

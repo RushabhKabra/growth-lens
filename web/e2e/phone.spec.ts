@@ -42,6 +42,8 @@ test("the phone menu opens, goes to a page and closes", async ({ page }) => {
   await expect(link).toBeHidden();
   // The last column used to be cut off with no way to reach it.
   const change = page.getByTestId("share-table").getByRole("columnheader", { name: "Change" });
-  await change.scrollIntoViewIfNeeded();
-  await expect(change).toBeInViewport({ ratio: 0.9 });
+  await expect(async () => {                       // again if the page was still filling in and moved it
+    await change.scrollIntoViewIfNeeded();
+    await expect(change).toBeInViewport({ ratio: 0.9, timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
 });

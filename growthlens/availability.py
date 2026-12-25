@@ -15,7 +15,7 @@ from __future__ import annotations
 import pandas as pd
 
 from . import attributes, company, config
-from .db import connect, q
+from .db import connect, one_at_a_time_alone, q
 
 MIN_EXPECTED = 4      # units: below this a zero week can be chance
 MAX_RATIO = 0.30      # sold under 30% of expected
@@ -23,6 +23,7 @@ CHRONIC = 3           # outages in 52 weeks that make a store-item a repeat prob
 _CACHE: dict = {}
 
 
+@one_at_a_time_alone
 def store_weeks() -> pd.DataFrame:
     key = config.DB_PATH.stat().st_mtime
     if key not in _CACHE:

@@ -2,9 +2,22 @@
 import { useEffect, useState } from "react";
 
 export const NEEDS_DATA = "needs-data: ";
+export const SERVER_TROUBLE = "gl-server-trouble";       // <Waking> listens, and checks whether the server is asleep
+
+/** fetch, telling <Waking> when the server doesn't answer properly. */
+export async function call(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    const r = await fetch(path, init);
+    if (r.status >= 500) window.dispatchEvent(new Event(SERVER_TROUBLE));
+    return r;
+  } catch (e) {
+    window.dispatchEvent(new Event(SERVER_TROUBLE));
+    throw e;
+  }
+}
 
 export async function getJSON<T>(path: string): Promise<T> {
-  const r = await fetch(path, { cache: "no-store" });
+  const r = await call(path, { cache: "no-store" });
   // 409: the page works, but a file it needs hasn't been loaded. <Status> shows that as a note, not a failure.
   if (r.status === 409) throw new Error(NEEDS_DATA + ((await r.json().catch(() => ({}))).detail ?? "No data yet"));
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
@@ -12,7 +25,7 @@ export async function getJSON<T>(path: string): Promise<T> {
 }
 
 export async function postJSON<T>(path: string, body?: unknown): Promise<T> {
-  const r = await fetch(path, {
+  const r = await call(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),

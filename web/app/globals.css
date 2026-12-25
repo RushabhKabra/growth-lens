@@ -246,3 +246,7 @@ tr.selected { background: var(--c-accent-bg); }
   .phone-cards td:empty { display: none; }
   .phone-cards td[data-label]::before { content: attr(data-label) ": "; color: var(--c-muted); }
 }
+
+/* the server is asleep: cover the page, which would only show errors */
+.waking { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(243, 242, 238, 0.94); }
+.waking .card { max-width: 420px; }
