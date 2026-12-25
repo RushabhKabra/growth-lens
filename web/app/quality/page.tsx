@@ -38,6 +38,9 @@ function AckForm({ issue, canEdit, onDone }: { issue: Issue; canEdit: boolean | 
 
 export default function QualityPage() {
   const canEdit = useCanEdit();
+  // The online demo refuses a rebuild, for admins too (OFF_IN_PUBLIC_DEMO in api/main.py).
+  const hub = useApi<{ uploads: boolean }>(canEdit ? "/api/hub/sources" : null);
+  const canRun = canEdit && (hub.data?.uploads || !!hub.error);
   const [nonce, setNonce] = useState(0);
   const { data, loading, error } = useApi<Data>(`/api/quality?n=${nonce}`);
   const [sev, setSev] = useState("All");
@@ -61,7 +64,7 @@ export default function QualityPage() {
     <>
       <PageHead title="Data health"
                 lede="Every load is checked (nulls, duplicates, gaps, UPC and SKU matching, outliers, units vs cases) and POS, syndicated and shipments are cross-checked weekly before any number reaches a report.">
-        {canEdit && <button onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>}
+        {canRun && <button onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>}
       </PageHead>
       {failed && <p className="error" role="alert">{failed}</p>}
       <Status loading={loading} error={error} />

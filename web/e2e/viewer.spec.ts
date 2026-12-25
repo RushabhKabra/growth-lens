@@ -28,3 +28,16 @@ for (const role of ["viewer", "analyst"]) {
     }
   });
 }
+
+test("the online demo doesn't offer an admin a rebuild it would refuse", async ({ page }) => {
+  await page.route("**/api/auth/me", (r) => r.fulfill({ json: { mode: "accounts", user: "sam", role: "admin", sso: null } }));
+  await page.route("**/api/hub/sources", async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({ response, json: { ...(await response.json()), uploads: false } });
+  });
+  const asked = page.waitForResponse("**/api/hub/sources");
+  await page.goto("/quality");
+  await asked;
+  await expect(page.locator("button", { hasText: "Acknowledge" }).first()).toBeVisible();   // the rest of an admin's page is there
+  await expect(page.locator("button", { hasText: "Re-run" })).toHaveCount(0);
+});
