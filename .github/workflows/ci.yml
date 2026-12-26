@@ -49,6 +49,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -f Dockerfile.api -t growth-lens-api .
       - run: docker build -f Dockerfile.web -t growth-lens-web .
+      - name: Uploads, tags and reports survive a new container
+        run: scripts/compose_keeps_data.sh
 
   # The free-hosting go or no-go test (docs/FREE_HOSTING.md): 512 MB and a tenth of a processor for each server.
   free-host:

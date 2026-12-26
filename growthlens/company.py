@@ -25,7 +25,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import config
-from .db import one_at_a_time_alone
+from .db import model, model_key, one_at_a_time_alone
 
 DEMO = {
     "name": "Maple Hearth Bakeries",
@@ -84,7 +84,7 @@ _CACHE: dict = {}
 @one_at_a_time_alone
 def profile() -> dict:
     """Everything the pages and reports need to know about the company, cached per model build."""
-    key = (str(config.DB_PATH), config.DB_PATH.stat().st_mtime)
+    key = (str(model()), model_key())
     if key not in _CACHE:
         _CACHE.clear()
         _CACHE[key] = _read()

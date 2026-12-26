@@ -1,2 +1,11 @@
-# Weekly report every Monday at 07:00. Install with: crontab -e (replace /Users/YOU).
-0 7 * * 1 cd /Users/YOU/growth-lens && make report >> reports/cron.log 2>&1
+# The Monday run at 07:00: loads data/inbox/, rebuilds, checks, reports. Install with: crontab -e (replace /Users/YOU).
+0 7 * * 1 cd /Users/YOU/growth-lens && make weekly >> reports/cron.log 2>&1
+
+# Every night at 01:30: back up, then restore the backup into a temporary folder and compare. Set GL_BACKUP_DIR first.
+30 1 * * * cd /Users/YOU/growth-lens && GL_BACKUP_DIR=/Volumes/Backup/growth-lens make backup >> reports/cron.log 2>&1
+# Every morning at 08:00: is the Monday report there, did the last load work, is the backup recent? Posts to
+# GL_ALERT_WEBHOOK if not. The computer has to be on for this to run.
+0 8 * * * cd /Users/YOU/growth-lens && GL_BACKUP_DIR=/Volumes/Backup/growth-lens GL_ALERT_WEBHOOK=https://hooks.example.com/... make watch >> reports/cron.log 2>&1
+
+# With Docker Compose, run them inside the container and copy the backup out of it:
+# 30 1 * * * cd /srv/growth-lens && docker compose exec -T -e GL_BACKUP_DIR=/tmp/backup api python -m growthlens.backup && docker compose cp api:/tmp/backup/. /mnt/backup/growth-lens/

@@ -32,7 +32,7 @@ import pandas as pd
 import statsmodels.api as sm
 
 from . import analytics, calendar, company, config, frat, metrics, seasonal, switching
-from .db import connect, one_at_a_time, promo_series
+from .db import connect, model_key, one_at_a_time, promo_series
 
 DEPTHS = [0.15, 0.20, 0.25, 0.30, 0.35]
 LENGTHS = [1, 2, 3]            # weeks per event; one fee per event. Week k keeps WEEK_SHARE[k] of the lift
@@ -107,7 +107,7 @@ def _candidates(base, curve, price, m_unit, own, comp, p_own, p_comp, a) -> list
 def plan(year: int | None = None, overrides: dict | None = None) -> dict:
     year = year or company.profile()["next_year"]
     a = analytics.assumptions(overrides)
-    key = (year, tuple(sorted(a.items())), config.DB_PATH.stat().st_mtime, json.dumps(frat.priors()))
+    key = (year, tuple(sorted(a.items())), model_key(), json.dumps(frat.priors()))
     if key in _CACHE:
         return _CACHE[key]
     curves = response_curves()
@@ -136,7 +136,7 @@ def plan(year: int | None = None, overrides: dict | None = None) -> dict:
         if len(recent) < 4:
             continue
         level = float(recent.median())
-        k = (seg, region, year, config.DB_PATH.stat().st_mtime)
+        k = (seg, region, year, model_key())
         if k not in _NORMAL:
             _NORMAL[k] = seasonal.index(seg, region, weeks, weather_df=normal)
         ix = _NORMAL[k]

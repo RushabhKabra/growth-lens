@@ -63,7 +63,7 @@ Restart the app after changing it.
 GL_DATA_DIR=~/growth-lens-data/acme .venv/bin/python -m growthlens.filecheck ~/Documents/your-file.csv
 ```
 
-It says how the columns were read, how many rows the app could use, and why the rest would be left out. It changes nothing, and it prints names and codes from the file but never sales figures. The **Sources and mapping** page shows the same check before you load. A file with no usable rows isn't loaded.
+It says how the columns were read, how many rows the app could use, and why the rest would be left out. It changes nothing, and it prints names and codes from the file but never sales figures. The **Sources and mapping** page shows the same check before you load. A file with no usable rows isn't loaded. Nor is one with a date in the future, because the market data's last week decides what "latest 52 weeks" means. Market data that would leave more than 4 weeks empty is loaded only after you confirm the dates.
 
 ## What each file needs
 
@@ -87,6 +87,33 @@ Two lists sit behind everything, in the company folder's `raw/`:
 
 - `product_master.csv`: upc, sku, description, brand, manufacturer, segment, category, units_per_case, is_private_label, is_ours, base_price. The app needs upc, description, brand, segment, is_private_label and is_ours. Shipments also need sku and units_per_case, and the price-increase check needs base_price
 - `store_master.csv`: banner, region, store, acv_weight (the store's share of the retailer's sales in that region). Only store sales use it
+
+## While a load runs
+
+The page shows each step. You can leave it: the load carries on, and every page shows the current numbers until the new ones are ready. One load runs at a time. If a load stops halfway, nothing changes and the page says so. Details are in `runs/last_load.log` in the company's folder.
+
+## If a load looks wrong
+
+New numbers are compared with the live ones first. If they look wrong, the old ones stay and the app says why. When the new ones are right, for example because the vendor restated its history, give a reason and publish them.
+
+To undo a load, open **Data health**, find **Versions**, and choose **Go back to this**. The last five are kept. Files loaded since then move to `held/` in the company's folder, so the next rebuild doesn't bring them back.
+
+## Back it up
+
+```bash
+GL_BACKUP_DIR=/Volumes/Backup/acme GL_BACKUP_PASSWORD='a long password' make backup DATA=~/growth-lens-data/acme
+```
+
+It saves the files, mappings, tags, activity log and reports, then restores them into a temporary folder and rebuilds, to prove the backup works. Use another disk. With a password the backup is encrypted and includes the accounts. Keep the password somewhere else, because nobody can open the backup without it. The last 14 are kept.
+
+To restore, use a new, empty folder:
+
+```bash
+GL_BACKUP_PASSWORD='a long password' .venv/bin/python -m growthlens.backup restore BACKUP_FILE ~/growth-lens-data/acme-restored
+make real DATA=~/growth-lens-data/acme-restored
+```
+
+`ops/crontab.example` runs this every night, and checks each morning that the backup and the Monday report exist.
 
 ## Keep it private
 

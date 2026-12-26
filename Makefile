@@ -13,7 +13,7 @@ else
 DEMO_DATA := data/raw/syndicated_market.csv
 endif
 
-.PHONY: help setup data model dev real demo-only api web test e2e report powerbi weekly weather calibrate frat tune plan bi bi-dev
+.PHONY: backup watch help setup data model dev real demo-only api web test e2e report powerbi weekly weather calibrate frat tune plan bi bi-dev
 
 help:
 	@echo "make setup   install Python and Node dependencies (once)"
@@ -23,6 +23,8 @@ help:
 	@echo "make e2e     Playwright end-to-end tests + screenshots into docs/screenshots"
 	@echo "make report  build this week's PDF + Excel report into reports/"
 	@echo "make weekly  the Monday run: load data/inbox/, rebuild, check, report"
+	@echo "make backup  back up what can't be rebuilt into GL_BACKUP_DIR, and test that it restores"
+	@echo "make watch   say what is wrong: no Monday report, a load that failed, an old backup"
 	@echo "make powerbi export the star schema + DAX measures into exports/powerbi/"
 	@echo "make weather fetch real weather history (Open-Meteo, free, no key), then regenerate and rebuild"
 	@echo "make tune    choose model settings on held-out weeks, write config/tuned.json (~1 min)"
@@ -88,6 +90,12 @@ powerbi: model
 
 weekly: data
 	$(PY) -m growthlens.weekly
+
+backup:
+	$(PY) -m growthlens.backup
+
+watch:
+	@$(PY) -m growthlens.watch
 
 weather: demo-only
 	$(PY) -m growthlens.weather

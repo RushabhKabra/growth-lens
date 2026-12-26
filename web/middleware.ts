@@ -9,7 +9,7 @@ import { NextResponse, type NextRequest } from "next/server";
  *                                   key stays on the server and never reaches the page.
  *  - GL_CLIENT_IP_HEADER            the header in which this host gives the visitor's real address.
  */
-const OPEN = new Set(["/login", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/health",
+const OPEN = new Set(["/login", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/health", "/api/ready",
   "/api/auth/sso/start", "/api/auth/sso/callback"]);
 
 export function middleware(req: NextRequest) {

@@ -5,7 +5,7 @@
 1. Each file in data/inbox/ is matched to a saved column mapping (from the Data hub).
    A file with a new layout is auto-mapped only if every required field matches with
    high confidence; otherwise it stays in the inbox and is listed under "needs mapping".
-   So does a file where no row can be used (growthlens/filecheck.py says why).
+   So does a file where no row can be used, or with dates that can't be right (growthlens/filecheck.py says why).
 2. Matched files move to data/uploads/<type>/. Overlapping keys: the newest file wins.
 3. The pipeline rebuilds the model, runs the checks and updates the issue register.
 4. The weekly report (PDF + Excel) is built, with a "since the last report" section.
@@ -13,10 +13,9 @@
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import datetime
 
-from . import company, config, filecheck, mapping, pipeline, report
+from . import company, config, filecheck, mapping, pipeline, report, snapshots
 
 
 def _check(path, proposal: dict) -> dict:
@@ -32,8 +31,18 @@ def _unusable(path, proposal: dict, result: dict) -> dict:
 
 
 def sort_inbox() -> dict:
+    """Which files can be loaded, and where each will be kept. Moves nothing: pipeline.run does."""
     config.INBOX_DIR.mkdir(parents=True, exist_ok=True)
     moved, waiting = [], []
+
+    def held(p, proposal: dict) -> bool:
+        h = filecheck.holds(mapping.apply_mapping(mapping.read_any(p), proposal), proposal["source_type"])
+        if h["hold"]:
+            fix = ". If they are right, load it on Sources and mapping and confirm there" if h["approvable"] else ""
+            waiting.append({"file": p.name, "reason": "held: " + ". ".join(h["hold"]) + fix,
+                            "best_guess": proposal["source_type"], "missing": []})
+        return bool(h["hold"])
+
     for p in sorted(config.INBOX_DIR.iterdir()):
         if p.name.startswith(".") or p.suffix.lower() not in (".csv", ".xlsx"):
             continue
@@ -52,6 +61,8 @@ def sort_inbox() -> dict:
             if not result["usable"]:
                 waiting.append(_unusable(p, guess, result))
                 continue
+            if held(p, guess):
+                continue
             mapping.save_mapping(cols, guess)
             proposal, how = guess, "auto-mapped with high confidence and saved"
         if how == "saved mapping":
@@ -59,10 +70,9 @@ def sort_inbox() -> dict:
             if not result["usable"]:
                 waiting.append(_unusable(p, proposal, result))
                 continue
-        dest_dir = config.UPLOAD_DIR / proposal["source_type"]
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / f"{datetime.now():%Y%m%d-%H%M%S}_{p.name}"
-        shutil.move(p, dest)
+            if held(p, proposal):
+                continue
+        dest = config.UPLOAD_DIR / proposal["source_type"] / f"{datetime.now():%Y%m%d-%H%M%S}_{p.name}"
         moved.append({"file": p.name, "source_type": proposal["source_type"], "mapping": how,
                       "saved_to": config.rel(dest)})
     return {"loaded": moved, "needs_mapping": waiting}
@@ -73,7 +83,8 @@ def run() -> dict:
         raise company.NeedsData(f"Nothing is loaded for {company.settings()['name']} yet. Start the app and load the market "
                                 "data on Sources and mapping, then use the inbox")
     inbox = sort_inbox()
-    checks = pipeline.run()
+    # if this fails the files go back to the inbox, so a bad one can't spoil the next run too
+    checks = pipeline.run(who="weekly run", add=[(config.INBOX_DIR / f["file"], config.OUT_ROOT / f["saved_to"]) for f in inbox["loaded"]])
     rep = report.run()
     return {"inbox": inbox, "checks": checks,
             "report": {k: rep[k] for k in ("week", "pdf", "xlsx", "since_last", "alerts")}}
@@ -82,6 +93,9 @@ def run() -> dict:
 if __name__ == "__main__":
     try:
         out = run()
-    except company.NeedsData as e:
-        raise SystemExit(str(e))
+    except snapshots.Held as e:
+        raise SystemExit(f"Not published, because the numbers look wrong. {e}.\nThe old numbers are still live and the files are "
+                         "back in the inbox. If they are right, load them on Sources and mapping and confirm there") from None
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
     print(json.dumps(out, indent=2, default=str))

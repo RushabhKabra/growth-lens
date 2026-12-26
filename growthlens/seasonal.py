@@ -22,7 +22,7 @@ import pandas as pd
 import statsmodels.api as sm
 
 from . import calendar, config
-from .db import connect
+from .db import connect, model_key
 
 MIN_OCCURRENCES = 3            # holiday groups seen fewer times (region x year) fall back to the M5 prior
 
@@ -80,7 +80,7 @@ def fit(segment: str, k: int | None = None, warm_c: float | None = None, cutoff=
     """`cutoff` (a week-ending date) fits on earlier weeks only, for out-of-sample tests."""
     k = k or config.SEASONAL["fourier_k"]
     warm_c = config.SEASONAL["warm_normal_c"] if warm_c is None else warm_c
-    key = (segment, k, warm_c, str(cutoff), config.DB_PATH.stat().st_mtime)
+    key = (segment, k, warm_c, str(cutoff), model_key())
     if key in _CACHE:
         return _CACHE[key]
     con = connect(read_only=True)
@@ -149,7 +149,7 @@ def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | No
     cacheable = weather_df is None and model is None
     m = model or fit(segment)
     we_key = tuple(pd.to_datetime(pd.Series(week_endings)).astype("int64"))
-    key = (segment, region, we_key, m["k"], m["warm_c"], config.DB_PATH.stat().st_mtime)
+    key = (segment, region, we_key, m["k"], m["warm_c"], model_key())
     if cacheable and key in _INDEX:
         return _INDEX[key].copy()
     we = pd.to_datetime(pd.Series(week_endings)).reset_index(drop=True)

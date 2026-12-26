@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from growthlens import alerts, assortment, audit, config
+from growthlens import alerts, assortment, audit, config, state
 from growthlens.mcp_server import _plain, server
 
 EXPECTED = {"filters", "overview", "sales", "market_share", "forecast_sales", "alerts_firing", "distribution_gaps",
@@ -77,12 +77,13 @@ def test_results_are_json_safe():
 
 
 def test_calls_are_audited_and_nothing_is_written():
-    watched = [p for p in (config.DB_PATH, alerts.REGISTER_PATH) if p.exists()]
+    watched = [p for p in (config.DB_PATH,) if p.exists()]
+    register = state.get("alerts")
     before = {p: p.stat().st_mtime for p in watched}
     call("filters")
     call("alerts_firing")
     call("run_sql", sql="select count(*) n from dim_store")
-    assert {p: p.stat().st_mtime for p in watched} == before
+    assert {p: p.stat().st_mtime for p in watched} == before and state.get("alerts") == register
     recent = [e["action"] for e in audit.recent(5) if e["actor"] == "mcp"]
     assert {"mcp_run_sql", "mcp_alerts_firing", "mcp_filters"} <= set(recent)
 

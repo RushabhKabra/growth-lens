@@ -10,11 +10,13 @@ with, so it can't show old numbers. Local use doesn't need it.
 from __future__ import annotations
 
 import hashlib
+import os
 import pickle
+import subprocess
+import sys
 
-from . import analytics, config, db, planner, seasonal, switching
+from . import analytics, company, config, db, planner, seasonal, switching
 
-PATH = config.DATA_DIR / "prebuilt_models.pkl"        # written by us and never uploaded, so safe to unpickle
 ANSWERS = config.DATA_DIR / "prebuilt_answers.pkl"
 # What the pages ask for when they open. One that is missing here still works; it is just slower the first time.
 FIRST = """alerts attributes filters overview forecast hub/sources opportunities opportunities?limit=25 panel premium
@@ -27,8 +29,18 @@ sales?scope=ours sales?dim=banner&scope=ours sales?dim=banner&scope=ours&attr=Al
 scorecard?by=banner&weeks=4 scorecard?by=total&weeks=4""".split()
 
 
+def path_for_model():
+    """Beside the model it belongs to. Written by us and never uploaded, so safe to unpickle."""
+    return db.model().with_suffix(".models.pkl")
+
+
 def _fingerprint() -> str:
-    h = hashlib.sha256(config.DB_PATH.read_bytes())
+    return hashlib.sha256(db.model().read_bytes() + code_version().encode()).hexdigest()
+
+
+def code_version() -> str:
+    """The code and settings, whatever the data."""
+    h = hashlib.sha256()
     files = [p for d in ("api", "growthlens", "sql", "config") for p in (config.ROOT / d).rglob("*")
              if p.suffix in (".py", ".sql", ".json", ".csv")]
     for p in sorted({*files, config.TUNED_PATH}):
@@ -51,16 +63,14 @@ def _caches() -> dict:
 
 def save() -> None:
     planner.plan()
-    mtime = config.DB_PATH.stat().st_mtime
-    tmp = PATH.with_suffix(".tmp")
+    path, mtime = path_for_model(), db.model_key()
+    tmp = path.with_suffix(".tmp")
     tmp.write_bytes(pickle.dumps({"fingerprint": _fingerprint(), "mtime": mtime, "caches": _caches()}))
-    tmp.replace(PATH)
+    tmp.replace(path)
 
 
 def save_answers() -> None:
     """Ask for each page's first requests the way the web server would, and keep the replies."""
-    import os
-
     from fastapi.testclient import TestClient
     os.environ["GL_AUTH"] = "off"                          # this process only: nobody is signed in during a build
     config.PUBLIC_DEMO = True
@@ -85,15 +95,22 @@ def forget_answers() -> None:
     ANSWERS.unlink(missing_ok=True)
 
 
+_LOADED: dict = {}                   # the version whose models were last looked for
+
+
 def load() -> bool:
     """True when the saved models match this data and code and are now in use."""
-    if not PATH.exists() or not config.DB_PATH.exists():
+    if db.model().exists():
+        _LOADED.clear()
+        _LOADED[(str(db.model()), db.model_key())] = True
+    path = path_for_model()
+    if not path.exists():
         return False
     try:
-        d = pickle.loads(PATH.read_bytes())
+        d = pickle.loads(path.read_bytes())
         if d["fingerprint"] != _fingerprint():
             return False
-        ready = _swap(d["caches"], d["mtime"], config.DB_PATH.stat().st_mtime)
+        ready = _swap(d["caches"], d["mtime"], db.model_key())
     except Exception:                         # another library version, or a half-written file: work it out again
         return False
     for name, cache in _caches().items():
@@ -101,8 +118,34 @@ def load() -> bool:
     return True
 
 
+@db.one_at_a_time_alone
+def load_once() -> None:
+    """Pick up the models that came with a version another program, or a rebuild, just made live."""
+    key = (str(db.model()), db.model_key())
+    if key not in _LOADED:
+        load()
+
+
+def ahead(model) -> str | None:
+    """Work out the planner for a model that isn't live yet, so nobody waits for it later. It runs in a program of its
+    own, so people using the app now aren't held up. Returns what went wrong, if anything; the model is fine without it."""
+    if os.getenv("GL_WARM", "1") != "1":
+        return None
+    try:
+        r = subprocess.run([sys.executable, "-W", "ignore", "-m", "growthlens.prebuild", "--models-only"], cwd=config.ROOT, text=True,
+                           capture_output=True, timeout=900, env={**os.environ, "GL_DB_PATH": str(model)})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return type(e).__name__
+    return None if r.returncode == 0 else (r.stderr.strip().splitlines() or ["no message"])[-1]
+
+
 if __name__ == "__main__":
-    save()
-    save_answers()
-    from . import report                      # noqa: F401  matplotlib lists the fonts once, which is slow on a small server
-    print(f"Saved {config.rel(PATH)} ({PATH.stat().st_size / 1e6:.1f} MB)")
+    if not load():                            # the pipeline normally did this part already
+        try:
+            save()
+        except company.NeedsData:             # no promotions in this company's data: nothing to work out
+            raise SystemExit(0) from None
+    if "--models-only" not in sys.argv:
+        save_answers()
+        from . import report                  # noqa: F401  matplotlib lists the fonts once, which is slow on a small server
+        print(f"Saved {config.rel(path_for_model())} ({path_for_model().stat().st_size / 1e6:.1f} MB)")

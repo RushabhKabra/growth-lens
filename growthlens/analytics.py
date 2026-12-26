@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from . import attributes, calendar, company, config, frat, metrics, seasonal, switching, weather
-from .db import connect, one_at_a_time, promo_series, q
+from .db import connect, model_key, one_at_a_time, promo_series, q
 
 A = config.ASSUMPTIONS
 
@@ -483,7 +483,7 @@ def _portfolio_events(weeks: int, seasonal_on: bool = True) -> pd.DataFrame:
 def _all_events(seasonal_on: bool = True) -> pd.DataFrame:
     """Volume side of every promo event for our items in every market (slow: ~4 s), cached
     per model build. Money assumptions are applied afterwards, so what-ifs are instant."""
-    key = (config.DB_PATH.stat().st_mtime, A["baseline_window_weeks"], A["post_promo_weeks"], A["baseline_trend"],
+    key = (model_key(), A["baseline_window_weeks"], A["post_promo_weeks"], A["baseline_trend"],
            config.SEASONAL["fourier_k"], config.SEASONAL["warm_normal_c"], seasonal_on)
     if key in _PORTFOLIO_CACHE:
         return _PORTFOLIO_CACHE[key]
@@ -581,7 +581,8 @@ def quality() -> dict:
     finally:
         con.close()
     from . import feeds, register
-    note_path = config.RUNS_DIR / "latest_methods.md"
+    issues = register.with_status(issues)                  # somebody may have acknowledged one since
+    note_path = config.RUNS_DIR / f"{run.run_id[0]}_methods.md"
     return {"summary": _records(q("quality_summary")), "issues": _records(issues),
             "streams": _records(streams), "run": _records(run), "loads": _records(loads),
             "feeds": feeds.status(loads), "register": register.counts(), "resolved": register.resolved(),

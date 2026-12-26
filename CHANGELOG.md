@@ -2,6 +2,35 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.19.0: loads in the background (2026-12-26)
+Phase 3 of docs/SYSTEM_DESIGN.md.
+- Loading a file or re-running the pipeline happens in a separate program. The page shows the step, the time so far and how long the last one took. You can leave the page and come back, and other analysts see the same progress.
+- A load that is held or fails stays on Sources and mapping and Data health until somebody answers or closes it. The uploaded file is kept while it waits.
+- If a load dies, for example because memory runs out, the live numbers don't change, the file goes back to where it was, and the page and `make watch` say so. Before, the file stayed in `uploads/` and went into the next rebuild.
+- Two Power BI exports at once no longer break each other.
+- API: `background: true` on `/api/hub/commit` and `/api/pipeline/run` answers 202 at once, and `GET /api/loads/current` says how far it is. Without it they wait for the result, as before.
+
+## 0.18.0: versions, backups and alerts (2026-12-26)
+Phase 2 of docs/SYSTEM_DESIGN.md.
+- New numbers are checked before they go live. If weeks already loaded move by more than 20%, a new week is far from the retailer's usual one, the latest week goes backwards or data issues more than triple, the old numbers stay until a person says why the new ones are right.
+- Each load is a version and the last five are kept. Go back to one on Data health, or with `python -m growthlens.snapshots`. Files loaded since then are put aside in `held/`.
+- The planner is worked out before a version goes live, in its own process. A load takes about 15 s longer, and nobody waits 13 s for the first promotion page after it.
+- A page reads one version from start to end.
+- Tags, acknowledgements, alert history and the activity log are in `data/state.db` (SQLite), so programs saving together don't lose changes. The old JSON files are read in once and renamed to `*.imported`.
+- `make backup` saves what can't be rebuilt and tests it by restoring and rebuilding. `make watch` says when the Monday report, a load or a backup didn't happen, and can post to a webhook. `/api/ready` is for an outside monitor.
+- Pages with weather no longer wait two minutes when the forecast service can't be reached.
+- A wrong file no longer gives a bare error 500 from the re-run button.
+
+## 0.17.0: safer loading (2026-12-26)
+Phase 1 of docs/SYSTEM_DESIGN.md.
+- A file with a date in the future isn't loaded, from the Data hub, the inbox or the folder itself. Before, one row a year ahead took 52-week sales from $25.9M to $775. Market data that would leave more than 4 weeks empty waits until a person confirms it on Sources and mapping.
+- Assistant and MCP questions stop after 10 seconds (`GL_ASK_SECONDS`) or 512 MB, and two run at once.
+- Rebuilds wait for each other across programs, so a scheduled job and the app no longer collide.
+- Docker Compose keeps uploads, mappings, tags, acknowledgements, the activity log and reports when the container is replaced, and rebuilds the model at each start.
+- Reading a big upload no longer stops the app for everybody else.
+- The schedule examples in `ops/` run `make weekly`, which loads the inbox. They ran `make report`, which doesn't. If you installed one, copy it again.
+- If the Monday rebuild fails, its files go back to the inbox.
+
 ## 0.16.2: fitted promotion results stay private
 - `make frat` writes its summary beside the fitted file (growthlens/priors/promo_calibration.md) instead of over docs/PROMO_CALIBRATION.md, and both are in .gitignore: dunnhumby's terms don't say whether derived numbers may be published.
 

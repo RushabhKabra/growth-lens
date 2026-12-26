@@ -4,7 +4,7 @@ Rules live in config/alert_rules.json (edit the thresholds there). Each rule loo
 metric for every member of one dimension (every retailer, every segment...) over the latest
 N weeks against the same weeks a year earlier, like-for-like (v_sales_lfl).
 
-Alerts keep a memory across checks in data/alert_register.json, keyed by rule and scope.
+Alerts keep a memory across checks in data/state.db, keyed by rule and scope.
 Status is tied to the data week, not to how often someone checks, so checking twice in a
 week changes nothing:
 
@@ -21,15 +21,12 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import threading
-from datetime import datetime
 
 import pandas as pd
 
-from . import company, config, db
+from . import company, config, db, state
 
 RULES_PATH = config.rules_path()
-REGISTER_PATH = config.DATA_DIR / "alert_register.json"
 
 METRICS = {
     "sales_yoy": "our sales against a year ago",
@@ -42,7 +39,6 @@ METRICS = {
 SALES_BY = {"banner", "segment", "region", "total"}
 PROMO_BY = {"segment", "market"}
 OOS_BY = {"banner", "market"}
-_LOCK = threading.Lock()
 
 
 # ------------------------------------------------------------------ rules
@@ -197,20 +193,12 @@ def alert_key(rule_id: str, scope: str) -> str:
 
 
 def _load() -> dict:
-    return json.loads(REGISTER_PATH.read_text()) if REGISTER_PATH.exists() else {}
-
-
-def _save(reg: dict) -> None:
-    REGISTER_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = REGISTER_PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(reg, indent=1, sort_keys=True))
-    tmp.replace(REGISTER_PATH)
+    return state.get("alerts")
 
 
 def sync(latest: str | None, firing: list[dict]) -> list[dict]:
     """Record this check in the register; return the firing alerts with status columns added."""
-    with _LOCK:
-        reg = _load()
+    with state.edit("alerts") as reg:
         present = set()
         for a in firing:
             k = a["alert_key"]
@@ -226,7 +214,6 @@ def sync(latest: str | None, firing: list[dict]) -> list[dict]:
         for k, e in reg.items():
             if k not in present and e.get("status") != "cleared":
                 e.update(status="cleared", cleared_week=latest)
-        _save(reg)
     keep = ("status", "first_week", "owner", "note", "acknowledged_at", "fired_before")
     return [{**a, **{c: reg[a["alert_key"]].get(c) for c in keep}} for a in firing]
 
@@ -235,15 +222,13 @@ def acknowledge(key: str, owner: str, note: str = "") -> dict:
     owner = (owner or "").strip()[:80]
     if not owner:
         raise ValueError("Owner is required")
-    with _LOCK:
-        reg = _load()
+    with state.edit("alerts") as reg:
         if key not in reg:
             raise KeyError(key)
         if reg[key]["status"] == "cleared":
             raise ValueError("This alert has cleared; there is nothing to acknowledge")
         reg[key].update(status="acknowledged", owner=owner, note=(note or "").strip()[:300] or None,
-                        acknowledged_at=datetime.now().isoformat(timespec="seconds"))
-        _save(reg)
+                        acknowledged_at=state.now())
     return {"alert_key": key, **reg[key]}
 
 

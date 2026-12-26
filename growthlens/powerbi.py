@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import shutil
+import uuid
+from pathlib import Path
 
 import pandas as pd
 
@@ -189,9 +191,29 @@ Temp vs Normal C = AVERAGE ( FactWeather[TempVsNormalC] )
 
 
 def run() -> dict:
-    out = config.EXPORT_DIR / "powerbi"
-    if out.exists():
-        shutil.rmtree(out)
+    """Export beside the old folder, then swap: two people exporting at once each get a whole one."""
+    final = config.EXPORT_DIR / "powerbi"
+    out = config.EXPORT_DIR / f".powerbi-{uuid.uuid4().hex[:8]}"
+    old = out.with_name(out.name + "-old")
+    try:
+        counts = _write(out)
+        for attempt in range(20):
+            try:
+                if final.exists():
+                    final.rename(old)
+                out.rename(final)
+                break
+            except OSError:                                # somebody else swapped theirs in at the same moment
+                shutil.rmtree(old, ignore_errors=True)
+                if attempt == 19:
+                    raise
+    finally:
+        for p in (out, old):
+            shutil.rmtree(p, ignore_errors=True)
+    return {"folder": config.rel(final), "tables": counts}
+
+
+def _write(out: Path) -> dict[str, int]:
     (out / "parquet").mkdir(parents=True)
     (out / "csv").mkdir()
     con = connect(read_only=True)
@@ -227,7 +249,7 @@ def run() -> dict:
         "FactPromoEvent[StartWeek] -> DimWeek[WeekEnding]. FactPromoPlan, DimHoliday, FactWeather and SwitchRates "
         "stand alone: they reach beyond the weeks in DimWeek or sit at another grain.\n")
     (out / "manifest.json").write_text(json.dumps(counts, indent=2))
-    return {"folder": config.rel(out), "tables": counts}
+    return counts
 
 
 if __name__ == "__main__":

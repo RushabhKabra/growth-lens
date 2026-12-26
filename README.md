@@ -86,8 +86,8 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (291 tests)
-make e2e      # Playwright: all 17 screens and the key flows (57 tests), refreshes docs/screenshots
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (343 tests)
+make e2e      # Playwright: all 17 screens and the key flows (61 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
 make plan     # next year's promo plan into exports/promo_plan_2027.csv
@@ -95,11 +95,13 @@ make bi       # Evidence dashboards (open source, SQL + Markdown) into bi/eviden
 make calibrate # re-run the M5 (Walmart) calibration: downloads the public data, ~50 MB
 make frat FRAT=~/Downloads/frat  # fit multi-week lift and store traffic on dunnhumby's Breakfast at the Frat (you download it; see docs/PROMO_CALIBRATION.md)
 make weekly   # Monday routine: sort data/inbox, rebuild, write the report with "since the last report"
+make backup   # back up what can't be rebuilt into GL_BACKUP_DIR, and test that it restores
+make watch    # say if the Monday report, the last load or the backup didn't happen
 make report   # this week's PDF, Excel and sales edition into reports/<week>/
 make powerbi  # star schema + measures.dax into exports/powerbi/
 ```
 
-To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header, which the web server adds) and turn on per-person sign-in: `GL_AUTH=accounts` with a `GL_SESSION_SECRET` of 32+ characters, then `python -m growthlens.auth add NAME --role viewer|analyst|admin` for each person. Viewers read and ask questions; analysts also load files, run the pipeline and build reports; admins also read the audit log, which records each action under the person's name. Passwords are stored as salted scrypt hashes in `data/users.json` (never committed); five wrong passwords lock a name for 15 minutes. People can also sign in through Microsoft Entra ID or Google (single sign-on, docs/SSO_SETUP.md). The older `GL_BASIC_AUTH=user:password` (one shared login) still works. All of these are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services; CI is in `.github/workflows/ci.yml`.
+To lock it down before hosting, set `GL_API_KEY` (the API then needs an `x-api-key` header, which the web server adds) and turn on per-person sign-in: `GL_AUTH=accounts` with a `GL_SESSION_SECRET` of 32+ characters, then `python -m growthlens.auth add NAME --role viewer|analyst|admin` for each person. Viewers read and ask questions; analysts also load files, run the pipeline and build reports; admins also read the audit log, which records each action under the person's name. Passwords are stored as salted scrypt hashes in `data/users.json` (never committed); five wrong passwords lock a name for 15 minutes. People can also sign in through Microsoft Entra ID or Google (single sign-on, docs/SSO_SETUP.md). The older `GL_BASIC_AUTH=user:password` (one shared login) still works. All of these are in `.env.example`; uploads are capped by `GL_MAX_UPLOAD_MB`. `docker compose up` runs both services and keeps uploads, tags and reports in volumes (`docker compose down -v` deletes them); CI is in `.github/workflows/ci.yml`.
 
 ### Real data
 
@@ -128,7 +130,7 @@ Only a product list and market data are required; pages that need another file s
 
 Run `make dev` (or the pipeline) once first so the model exists. Then try: "Which of our items might ValuMax cut, and what would it cost us?"
 
-To schedule the report, see `ops/crontab.example` or `ops/com.growthlens.weeklyreport.plist` (launchd).
+To schedule the Monday run, see `ops/crontab.example` or `ops/com.growthlens.weeklyreport.plist` (launchd).
 
 ## How it works
 
@@ -168,4 +170,4 @@ Three llm-council runs (5 independent advisors, anonymous peer review, a chairma
 - [Unknown] The Indeed posting could not be fetched; the requirements come from its summary.
 - The demo is online on Render's free plan, with sign-in. [docs/FREE_HOSTING.md](docs/FREE_HOSTING.md) says how it is set up, what was checked and how to update it.
 
-More: [DECISIONS.md](DECISIONS.md), [METRICS.md](METRICS.md), [REPORT.md](REPORT.md), [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md), [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md), [docs/POWERBI_GUIDE.md](docs/POWERBI_GUIDE.md).
+More: [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md), [DECISIONS.md](DECISIONS.md), [METRICS.md](METRICS.md), [REPORT.md](REPORT.md), [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md), [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md), [docs/POWERBI_GUIDE.md](docs/POWERBI_GUIDE.md).

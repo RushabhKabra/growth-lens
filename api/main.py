@@ -7,7 +7,6 @@ from __future__ import annotations
 import hmac
 import json
 import os
-import shutil
 import time
 import urllib.parse
 import uuid
@@ -15,6 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
@@ -33,6 +33,7 @@ from growthlens import (
     deck,
     forecast,
     filecheck,
+    loads,
     mapping,
     nlq,
     pipeline,
@@ -40,8 +41,10 @@ from growthlens import (
     powerbi,
     prebuild,
     report,
+    snapshots,
     sso,
     stores,
+    watch,
 )
 
 
@@ -96,8 +99,20 @@ async def needs_data(_request: Request, e: company.NeedsData):
     return JSONResponse({"detail": str(e)}, status_code=409)
 
 
+@app.exception_handler(snapshots.Held)
+async def held(_request: Request, e: snapshots.Held):
+    """Built but not live. `approvable` lets the page offer to publish it anyway, with a note."""
+    return JSONResponse({"detail": loads.HELD.format(e),
+                         "approvable": True}, status_code=422)
+
+
+@app.exception_handler(loads.AlreadyRunning)
+async def already_running(_request: Request, e: loads.AlreadyRunning):
+    return JSONResponse({"detail": str(e)}, status_code=423)
+
+
 # What still answers before any data is loaded: signing in, and the pages that load it.
-NO_MODEL_NEEDED = ("/api/health", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run")
+NO_MODEL_NEEDED = ("/api/health", "/api/ready", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run", "/api/loads/")
 
 
 @app.middleware("http")
@@ -107,7 +122,7 @@ async def saved_answers(request: Request, call_next):        # first here, so it
 
 # The public demo takes no files, so nobody can put a real retailer's data on it. A rebuild would also undo the
 # prebuilt models, and take minutes on a free server.
-OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run")
+OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run", "/api/versions/use", "/api/loads/approve")
 
 
 @app.middleware("http")
@@ -127,9 +142,9 @@ async def require_model(request: Request, call_next):
 
 @app.middleware("http")
 async def require_api_key(request: Request, call_next):
-    """If GL_API_KEY is set, every /api route except /api/health needs the X-API-Key header.
+    """If GL_API_KEY is set, every /api route except /api/health and /api/ready needs the X-API-Key header.
     The Next.js server adds it for the browser (web/middleware.ts), so the key never reaches the page."""
-    if API_KEY and request.url.path.startswith("/api") and request.url.path != "/api/health":
+    if API_KEY and request.url.path.startswith("/api") and request.url.path not in ("/api/health", "/api/ready"):
         sent = request.headers.get("x-api-key", "")
         if not hmac.compare_digest(sent, API_KEY):
             return JSONResponse({"detail": "Missing or wrong API key"}, status_code=401)
@@ -137,13 +152,13 @@ async def require_api_key(request: Request, call_next):
 
 
 # With GL_AUTH=accounts: which role each route needs. Every other /api route needs "viewer".
-OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
+OPEN_PATHS = {"/api/health", "/api/ready", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
               "/api/auth/sso/start", "/api/auth/sso/callback"}
 ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api/pipeline/run": "analyst", "/api/report": "analyst", "/api/deck": "analyst",
                "/api/attributes/create": "analyst", "/api/attributes/assign": "analyst", "/api/attributes/delete": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/check": "analyst",
                "/api/hub/commit": "analyst",
-               "/api/audit": "admin"}
+               "/api/versions/use": "analyst", "/api/loads/approve": "analyst", "/api/loads/dismiss": "analyst", "/api/audit": "admin"}
 
 
 @app.middleware("http")
@@ -160,6 +175,17 @@ async def require_session(request: Request, call_next):
             return JSONResponse({"detail": f"Your role ({who['role']}) can't do this; ask an admin"}, status_code=403)
         request.state.user, request.state.role = who["user"], who["role"]
     return await call_next(request)
+
+
+@app.middleware("http")
+async def one_model_per_request(request: Request, call_next):        # last here, so it runs around everything above
+    """A page reads one version of the model from start to end, even if a new one goes live halfway."""
+    if not request.url.path.startswith("/api") or request.url.path in ("/api/health", "/api/ready"):
+        return await call_next(request)
+    with db.pinned():
+        if config.DB_PATH.exists():
+            await run_in_threadpool(prebuild.load_once)
+        return await call_next(request)
 
 
 def actor(request: Request) -> str:
@@ -263,6 +289,13 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
 @app.get("/api/health")
 async def health():                    # async: answers at once, however busy the rest is
     return {"ok": True, "db": config.DB_PATH.exists(), "label": company.label()}
+
+
+@app.get("/api/ready")
+def ready():
+    """For a monitor: 200 with the age of the numbers and whether the Monday report is late, 503 if pages can't work."""
+    r = watch.ready()
+    return JSONResponse(r, status_code=200 if r["ready"] else 503)
 
 
 @app.get("/api/filters")
@@ -568,11 +601,76 @@ def sql_source(name: str):
     return {"name": name, "path": str(path.relative_to(config.ROOT)), "sql": path.read_text()}
 
 
+class Publish(BaseModel):
+    approve_note: str = ""     # why numbers that look wrong are right (growthlens/snapshots.py)
+    background: bool = False   # answer 202 at once; GET /api/loads/current then says how far it is (growthlens/loads.py)
+
+
 @app.post("/api/pipeline/run")
-def run_pipeline(request: Request):
-    out = pipeline.run()
-    audit.log("pipeline_run", actor(request), run_id=out["run_id"], issues=out["issues"])
-    return out
+def run_pipeline(request: Request, body: Publish | None = None):
+    body = body or Publish()
+    job = {"kind": "rebuild", "who": actor(request), "note": body.approve_note}
+    if body.background:
+        return JSONResponse(loads.start(**job), status_code=202)
+    try:
+        return loads.perform(job)
+    except snapshots.Held:
+        raise
+    except ValueError as e:
+        raise bad(e)
+
+
+@app.get("/api/loads/current")
+def current_load():
+    """The load that is running, or the last one: its step, and why it was held or failed. Null if there is none."""
+    return loads.current()
+
+
+class HeldLoad(BaseModel):
+    id: str
+    note: str = ""
+
+
+@app.post("/api/loads/approve", status_code=202)
+def approve_load(body: HeldLoad, request: Request):
+    """Publish a held load after all. Runs in the background too."""
+    try:
+        return loads.approve(body.id, body.note, actor(request))
+    except KeyError:
+        raise HTTPException(404, "That load is no longer waiting. Load the file again")
+    except loads.AlreadyRunning:
+        raise
+    except ValueError as e:
+        raise bad(e)
+
+
+@app.post("/api/loads/dismiss")
+def dismiss_load(body: HeldLoad):
+    loads.dismiss(body.id)
+    return {"ok": True}
+
+
+@app.get("/api/versions")
+def versions():
+    return snapshots.listing()
+
+
+class UseVersion(BaseModel):
+    id: str
+    note: str
+
+
+@app.post("/api/versions/use")
+def use_version(body: UseVersion, request: Request):
+    """Go back to a kept version. Files loaded after it are put aside, not deleted."""
+    if loads.running():
+        raise loads.AlreadyRunning("New data is being loaded. Wait for that to finish, then try again")
+    try:
+        return snapshots.use(body.id, body.note, actor(request))
+    except KeyError:
+        raise HTTPException(404, "That version is no longer kept")
+    except ValueError as e:
+        raise bad(e)
 
 
 @app.get("/api/panel")
@@ -610,6 +708,8 @@ def ask(body: Ask, request: Request):
         return out
     except nlq.UnsafeSQL as e:
         raise HTTPException(400, f"Blocked: {e}")
+    except nlq.Busy as e:
+        raise HTTPException(429, str(e))
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception as e:  # bad SQL from a user edit
@@ -677,9 +777,9 @@ def _setup() -> dict | None:
 def _clean_pending() -> None:
     """Delete uploads nobody committed within an hour."""
     if PENDING.exists():
-        cutoff = time.time() - PENDING_TTL_SECONDS
+        cutoff, needed = time.time() - PENDING_TTL_SECONDS, loads.waiting_upload()
         for p in PENDING.iterdir():
-            if p.is_file() and p.stat().st_mtime < cutoff:
+            if p.is_file() and p.name != needed and p.stat().st_mtime < cutoff:
                 p.unlink(missing_ok=True)
 
 
@@ -702,7 +802,7 @@ async def hub_preview(request: Request, file: UploadFile = File(...)):
                 raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
             fh.write(chunk)
     try:
-        df = mapping.read_any(dest)
+        df = await run_in_threadpool(mapping.read_any, dest)       # a big Excel file takes seconds; others carry on
     except Exception as e:
         dest.unlink(missing_ok=True)
         raise HTTPException(400, f"Could not read the file: {e}")
@@ -729,6 +829,9 @@ class Commit(BaseModel):
     filename: str
     source_type: str
     mapping: dict[str, str]   # canonical field -> file column
+    approve_note: str = ""     # as in Publish
+    background: bool = False   # as in Publish
+    approve_gap: bool = False  # "the missing weeks are right" (growthlens/filecheck.py, holds)
 
 
 def _hub_check(body: Commit, src: Path) -> tuple[dict, list[str], dict]:
@@ -746,7 +849,7 @@ def _hub_check(body: Commit, src: Path) -> tuple[dict, list[str], dict]:
                 "mapping": {f: {"column": c, "confidence": 1.0} for f, c in body.mapping.items()}, "score": 1.0}
     mapped = mapping.apply_mapping(df, proposal)
     try:
-        return filecheck.check_or_first(mapped, body.source_type), cols, proposal
+        return {**filecheck.check_or_first(mapped, body.source_type), **filecheck.holds(mapped, body.source_type)}, cols, proposal
     except ValueError as e:
         raise bad(e)
 
@@ -760,6 +863,8 @@ def hub_check(body: Commit):
 
 @app.post("/api/hub/commit")
 def hub_commit(body: Commit, request: Request):
+    if body.background and loads.running():               # its own file is away while it loads: say so, not "expired"
+        raise loads.AlreadyRunning("Data is being loaded already. Wait for that to finish, then try again")
     src = _hub_file(body.upload_id)
     checked, cols, proposal = _hub_check(body, src)
     if not checked["usable"]:
@@ -767,17 +872,17 @@ def hub_commit(body: Commit, request: Request):
                                  + " ".join(filecheck.lines(checked)[1:])
                                  + (" This is the demo. A real company's files go in a folder of their own: see "
                                     "docs/REAL_DATA.md." if config.IS_DEMO else ""))
+    if checked["hold"] and not (checked["approvable"] and body.approve_gap):
+        raise HTTPException(400, "Nothing was loaded. " + ". ".join(checked["hold"]))
     mapping.save_mapping(cols, proposal)
-    dest_dir = config.UPLOAD_DIR / body.source_type
-    dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = "".join(ch for ch in Path(body.filename).stem if ch.isalnum() or ch in "-_")[:40] or "upload"
-    dest = dest_dir / f"{safe_name}_{body.upload_id}{src.suffix}"
-    shutil.move(src, dest)
+    job = {"kind": "file", "who": actor(request), "note": body.approve_note, "file": body.filename, "source_type": body.source_type,
+           "upload": str(src), "save_as": f"{safe_name}_{body.upload_id}{src.suffix}", "gap": checked["hold"]}
+    if body.background:
+        return JSONResponse(loads.start(**job), status_code=202)
     try:
-        result = pipeline.run()
+        return loads.perform(job)
+    except snapshots.Held:
+        raise
     except Exception as e:
-        shutil.move(dest, src)  # roll back: the file stays pending, the model is untouched
         raise HTTPException(400, f"Load failed, nothing changed: {e}")
-    audit.log("file_loaded", actor(request), file=body.filename, source_type=body.source_type,
-              saved_to=config.rel(dest), run_id=result["run_id"])
-    return {"saved_to": config.rel(dest), "pipeline": result}

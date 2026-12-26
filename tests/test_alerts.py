@@ -1,12 +1,13 @@
 """KPI alerts (growthlens/alerts.py): the rules find the planted problems, keep their status
 across checks, and only analysts can take ownership of one."""
+
 import json
 
 import pytest
 from fastapi.testclient import TestClient
 
 import api.main as main
-from growthlens import alerts, auth
+from growthlens import alerts, auth, state
 
 PW = "correct horse battery"
 
@@ -14,8 +15,8 @@ PW = "correct horse battery"
 @pytest.fixture
 def register(monkeypatch, tmp_path):
     """Each test gets its own alert register, so the demo's register is never touched."""
-    monkeypatch.setattr(alerts, "REGISTER_PATH", tmp_path / "alert_register.json")
-    return tmp_path / "alert_register.json"
+    monkeypatch.setattr(state, "PATH", tmp_path / "state.db")
+    return lambda: state.get("alerts")
 
 
 @pytest.fixture(scope="module")
@@ -116,7 +117,7 @@ def test_cleared_then_fires_again_as_new(register):
     alerts.sync("2026-12-05", [_alert()])
     alerts.acknowledge("k1", "Priya")
     alerts.sync("2026-12-12", [])
-    reg = json.loads(register.read_text())
+    reg = register()
     assert reg["k1"]["status"] == "cleared" and reg["k1"]["cleared_week"] == "2026-12-12"
     back = alerts.sync("2026-12-19", [_alert()])[0]
     assert back["status"] == "new" and back["owner"] is None and back["fired_before"] is True

@@ -182,11 +182,7 @@ def run_sql(sql: str) -> dict:
     Writes, file access, settings and unknown tables are refused."""
     def run():
         safe = nlq.guard(sql)
-        con = nlq.sandboxed_connection()
-        try:
-            df = con.execute(f"SELECT * FROM ({safe}) LIMIT {SQL_ROWS + 1}").df()
-        finally:
-            con.close()
+        df = nlq.run_limited(safe, SQL_ROWS + 1)
         return {"sql": safe, "columns": list(df.columns), "rows": df.head(SQL_ROWS),
                 "truncated": len(df) > SQL_ROWS}
     return _call("run_sql", run, sql=sql)
