@@ -367,10 +367,8 @@ test("a load that failed says so until somebody closes it", async ({ page }) => 
 });
 
 test("the versions list shows the live one and asks why before going back", async ({ page }) => {
-  await page.route("**/api/versions?*", async (route) => {
-    const real = await (await route.fetch()).json();
-    await route.fulfill({ json: [real[0], { ...real[0], id: "older", live: false }] });
-  });
+  const real = await (await page.request.get("/api/versions")).json();      // once: the page asks again just as the test ends
+  await page.route("**/api/versions?*", (route) => route.fulfill({ json: [real[0], { ...real[0], id: "older", live: false }] }));
   let asked: unknown = null;
   await page.route("**/api/versions/use", async (route) => {
     asked = route.request().postDataJSON();
