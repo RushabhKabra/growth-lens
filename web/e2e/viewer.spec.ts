@@ -6,7 +6,7 @@ const PAGES: [string, string, string][] = [       // page, something everyone se
   ["/reports", "text=How the numbers stay honest", "[data-testid=report-run]"],
   ["/exports", "text=docs/POWERBI_GUIDE.md", "[data-testid=pbi-run]"],
   ["/talking-points", "[data-testid=talking-points] li", "[data-testid=deck-download]"],
-  ["/quality", "td.lead", "button:text-matches('Re-run|Acknowledge')"],
+  ["/quality", "td.lead", "button:text-matches('Re-run|Acknowledge|Go back')"],
   ["/alerts", "[data-testid=alert-detail]", "[data-testid=ack-form]"],
   ["/products", "[data-testid=tag-grid] input", "button:text-matches('Delete|Add tag')"],
   ["/hub", "text=Loaded in the current model", "[data-testid=hub-file]"],

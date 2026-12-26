@@ -16,7 +16,7 @@ import json
 import shutil
 from datetime import datetime
 
-from . import company, config, filecheck, mapping, pipeline, report
+from . import company, config, filecheck, mapping, pipeline, report, snapshots
 
 
 def _check(path, proposal: dict) -> dict:
@@ -100,6 +100,9 @@ def run() -> dict:
 if __name__ == "__main__":
     try:
         out = run()
-    except company.NeedsData as e:
-        raise SystemExit(str(e))
+    except snapshots.Held as e:
+        raise SystemExit(f"Not published, because the numbers look wrong. {e}.\nThe old numbers are still live and the files are "
+                         "back in the inbox. If they are right, load them on Sources and mapping and confirm there") from None
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
     print(json.dumps(out, indent=2, default=str))

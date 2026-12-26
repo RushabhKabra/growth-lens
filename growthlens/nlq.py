@@ -26,7 +26,7 @@ import threading
 import duckdb
 import pandas as pd
 
-from . import attributes, company, config, db
+from . import attributes, company, db
 from .analytics import _records
 
 ALLOWED_TABLES = {"v_sales", "dim_product", "dim_market", "dim_week", "dim_store", "fact_market_sales",
@@ -84,7 +84,7 @@ def guard(sql: str) -> str:
 def sandboxed_connection() -> duckdb.DuckDBPyConnection:
     """In-memory DuckDB with the model attached read-only, no file access, settings locked."""
     con = db.limit(duckdb.connect(":memory:"))
-    path = str(config.DB_PATH).replace("'", "''")
+    path = str(db.model()).replace("'", "''")
     con.execute(f"ATTACH '{path}' AS gl (READ_ONLY)")
     con.execute("USE gl")
     if not os.getenv("GL_DB_MEMORY_MB"):

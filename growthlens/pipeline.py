@@ -4,22 +4,18 @@ Run:  python -m growthlens.pipeline
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
-import threading
-from contextlib import contextmanager
+import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
-
-from . import calendar, company, weather, config, db, filecheck, mapping, quality
+from . import audit, calendar, company, weather, config, db, filecheck, mapping, prebuild, quality, snapshots, state
 
 DEFAULT_FILES = {
     "syndicated": "syndicated_market.csv",
@@ -69,37 +65,48 @@ def _week_span(mapped: pd.DataFrame) -> tuple[str | None, str | None]:
     return str(mapped[col].min()), str(mapped[col].max())
 
 
-_LOCK = threading.Lock()
-
-
-@contextmanager
-def _one_build():
-    """One rebuild at a time, whichever program asks: the app, `make weekly` or a scheduled job. The others wait.
-    The system frees the lock if its holder dies, so a crash can't leave it stuck."""
-    with _LOCK:
-        if fcntl is None:                                  # Windows: one program at a time is up to the user
-            yield
-            return
-        config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with config.DB_PATH.with_suffix(".lock").open("w") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
-            yield
-
-
-def run() -> dict:
-    """Builds into a side file, then swaps it in, so readers never see a half-built model."""
-    with _one_build():
+def run(approve: str = "", who: str = "command line") -> dict:
+    """Build beside the live model, check it, work out the slow parts, then make it live in one step. If the check
+    fails, snapshots.Held says why and the live model stays, unless `approve` gives a person's reason to go ahead."""
+    with snapshots.one_at_a_time():
         if not collect_files()["syndicated"]:
             raise company.NeedsData("Load the market data first: every page is built on it")
-        building = config.DB_PATH.with_suffix(".building.duckdb")
+        folder, started = snapshots.folder(), time.time()
+        folder.mkdir(parents=True, exist_ok=True)
+        building = folder / ".building.duckdb"
         building.unlink(missing_ok=True)
         try:
             result = _build(building)
-        except BaseException:
+            why = snapshots.problems(building)
+            if why and not approve.strip():
+                raise snapshots.Held(". ".join(why))
+            new = folder / f"{result['run_id']}.duckdb"
+            os.replace(building, new)
+        except BaseException as e:
             building.unlink(missing_ok=True)
+            _record("held" if isinstance(e, snapshots.Held) else "failed", started)
             raise
-        os.replace(building, config.DB_PATH)
+        if slow := prebuild.ahead(new):
+            print(f"The planner wasn't worked out ahead ({slow}); its page does it when opened", file=sys.stderr)
+        approved = {"approved": {"by": who, "note": approve.strip()[:300], "why": why}} if why else {}
+        snapshots.publish(new, code=prebuild.code_version(), **approved)
+        _record("published", started)
+        if approved:
+            audit.log("published_anyway", who, run_id=result["run_id"], note=approve.strip()[:300], why=why)
         return result
+
+
+def _record(result: str, started: float) -> None:
+    with state.edit("last_load") as doc:
+        doc.clear()
+        doc.update(at=state.now(), result=result, seconds=round(time.time() - started, 1))
+
+
+def needed() -> bool:
+    """False when the live model was made by this version of the code, so a restart needn't build it again."""
+    if not config.DB_PATH.exists():
+        return True
+    return next((s.get("code") for s in snapshots.listing() if s["live"]), None) != prebuild.code_version()
 
 
 def load_lists(con) -> None:
@@ -181,7 +188,17 @@ def _build(path: Path) -> dict:
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser(prog="python -m growthlens.pipeline", description="Rebuild the model from the files")
+    ap.add_argument("--approve", metavar="REASON", default="", help="publish even if the check before publishing finds something")
+    ap.add_argument("--if-needed", action="store_true", help="only if there is no model, or another version of the code made it")
+    args = ap.parse_args()
     try:
-        print(json.dumps(run(), indent=2))
+        if args.if_needed and not needed():
+            print("The model is up to date")
+        else:
+            print(json.dumps(run(args.approve), indent=2))
+    except snapshots.Held as e:
+        raise SystemExit(f"Built, but not published, because the numbers look wrong. {e}.\nThe old numbers are still live. "
+                         'If the new ones are right: python -m growthlens.pipeline --approve "why"') from None
     except ValueError as e:                    # a problem with the files, in plain words
         raise SystemExit(str(e))

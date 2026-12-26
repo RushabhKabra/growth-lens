@@ -1,6 +1,6 @@
 # System design: Growth Lens
 
-_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **Phase 1 is built (0.17.0). The rest of the target design is a proposal.** Sections 1 to 3 describe the app before phase 1._
+_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **Phases 1 and 2 are built (0.17.0 and 0.18.0). Phases 3 to 5 are proposals.** Sections 1 to 3 describe the app before phase 1._
 
 ## Summary
 
@@ -118,8 +118,8 @@ Same services, same languages, no new server. Three ideas are new: **check befor
 |---|---|---|---|
 | Vendor files, product and store lists | No | Files, never edited | Nightly |
 | Column mappings, company settings, aliases | No | Files | Nightly |
-| Tags, acknowledgements, alert history, audit log | No | SQLite, `state.db` (JSON files until phase 2) | Nightly |
-| Accounts | No | Current accounts file | Nightly, encrypted |
+| Tags, acknowledgements, alert history, audit log | No | SQLite, `state.db` | Nightly |
+| Accounts | No | Current accounts file | Nightly, only when the backup is encrypted |
 | Model and caches | Yes | Snapshot folder, last 5 kept | Not needed |
 | Reports and decks | Mostly | Files | Nightly, as a record of what was sent |
 
@@ -130,17 +130,17 @@ Same services, same languages, no new server. Three ideas are new: **check befor
 1. **Check the file.** Hold a file with any week in the future, or one that jumps more than 4 weeks past the data already loaded. Someone can approve a real gap. _Built (`growthlens/filecheck.py`, `holds`). The week in progress is allowed, and only market data is checked for gaps. A future date also stops the rebuild itself, so a file put straight in the folder can't get through._
 2. **Take a lock that every process respects:** an operating-system file lock on `.build.lock`. It frees itself if the job dies. _Built, as `growth_lens.lock` beside the model. With the lock, one temporary name is enough._
 3. **Build** the model exactly as now.
-4. **Check the result before publishing.** Stop if the latest week is in the future, if sales for weeks already loaded move by more than 20%, or if issues more than triple. An analyst can override with a note in the audit log. [Assumption] The limits need tuning on real restatements.
+4. **Check the result before publishing.** Stop if the latest week is in the future, if sales for weeks already loaded move by more than 20%, or if issues more than triple. An analyst can override with a note in the audit log. [Assumption] The limits need tuning on real restatements. _Built (`growthlens/snapshots.py`, `problems`), with three additions: the latest week can't go backwards, a new week must be within a third to three times the retailer's usual week, and the issue count is ignored when a first file of a new kind arrives. Only items and retailers already loaded count as "moved"._
 5. **Work out the planner,** then publish by switching `current` to the new snapshot in one step.
-6. **If anything fails,** the old snapshot stays live and the new file is held, not left in `uploads/` where it would spoil the next rebuild too.
+6. **If anything fails,** the old snapshot stays live and the new file goes back to where it came from, not left in `uploads/` where it would spoil the next rebuild too.
 
-Rolling back means pointing `current` at an earlier snapshot, and holding the file that caused it.
+Rolling back means pointing `current` at an earlier snapshot, and holding the file that caused it. _Built: `growth_lens.duckdb` is the pointer, a link into `snapshots/`. Going back is on Data health, or `python -m growthlens.snapshots`. Files loaded since then move to `held/`, and return if you go forward again. It can't undo a change to a file in `raw/`._
 
 **Cost:** a load takes 13 to 23 s longer, because the planner runs before publishing instead of when the first person opens the page. That makes a load about 15 to 20 s at today's size, which one request can carry. Past 30 s, move it to the background (phase 3).
 
 ### Caches
 
-Caches are keyed today by the database file's modified time. Key them by snapshot number instead. Each request picks its snapshot once at the start, so a page can't mix old and new numbers when a load finishes halfway through.
+Caches are keyed today by the database file's modified time. Key them by snapshot number instead. Each request picks its snapshot once at the start, so a page can't mix old and new numbers when a load finishes halfway through. _Built (`growthlens/db.py`, `pinned`)._
 
 No Redis: there is one API process, and the caches are a few megabytes.
 
@@ -171,7 +171,7 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 
 ## 6. When things go wrong
 
-"Before" is before phase 1. Rows marked * are now as in the last column; the others wait for phase 2.
+"Before" is before phase 1. Rows marked * are now as in the last column; the others were fixed in phase 2, except the last. The backup and the alert only happen once the jobs in `ops/crontab.example` are scheduled.
 
 | Failure | Before | Target |
 |---|---|---|
@@ -185,7 +185,7 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 | Monday job never runs | Nobody is told | Alert by 08:00 if there is no new report |
 | API down | Pages fail | Same. One server is acceptable for this use, and restarts are automatic |
 
-**Watch four things:** age of the live snapshot, result and length of the last load, slowest pages, and whether the Monday report exists. `/api/health` says only that the process is alive, so add `/api/ready` with the snapshot number and its age.
+**Watch four things:** age of the live snapshot, result and length of the last load, slowest pages, and whether the Monday report exists. `/api/health` says only that the process is alive, so `/api/ready` gives the snapshot number, its age, the last load and whether the Monday report is late. `make watch` turns the same facts into an alert. Slowest pages aren't recorded yet.
 
 **Security:** sign-in, roles, the API key and the per-visitor lockout stay as they are. Keep one deployment per company, since separate folders are a stronger wall than a filter in every query. Real data needs an encrypted disk, HTTPS, and nothing sent to an outside AI service without the owner's agreement.
 
@@ -194,12 +194,12 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 | Phase | Work | Start when |
 |---|---|---|
 | **1. Stop wrong numbers and loss (built)** | Date limits on files. Time limit on questions. Lock across processes. Data volume in Compose. Uploads read off the main loop. `make weekly` in the scheduled jobs | Done |
-| **2. Safe publishing** | Publish check, snapshots with rollback, planner worked out before publishing, `state.db`, nightly backup with a practised restore, `/api/ready` and the Monday alert | Before the first real company's data |
+| **2. Safe publishing (built)** | Publish check, snapshots with rollback, planner worked out before publishing, `state.db`, nightly backup with a practised restore, `/api/ready` and the Monday alert | Done |
 | **3. Background loads** | A separate worker process, with progress on the page | A load takes over 30 s |
 | **4. Faster planner** | Work out only the brand, segment and market groups whose data changed | Planner over 60 s, likely from more retailers or brands |
 | **5. More API servers** | Snapshots in shared storage, state in Postgres | One server can't keep pages under 3 s, or downtime becomes unacceptable |
 
-Phase 1's tests are in `tests/test_safe_loading.py`, and `scripts/compose_keeps_data.sh` replaces the container and checks that a tag and a report are still there.
+Phase 2's tests are in `tests/test_versions.py`. Phase 1's are in `tests/test_safe_loading.py`, and `scripts/compose_keeps_data.sh` replaces the container and checks that a tag and a report are still there.
 
 ## 8. What not to build
 

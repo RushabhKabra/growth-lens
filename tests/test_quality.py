@@ -77,8 +77,8 @@ def test_no_false_alarms_on_clean_streams(issues):
 
 
 def test_methods_note_written():
-    from growthlens import config
-    note = (config.RUNS_DIR / "latest_methods.md").read_text()
+    from growthlens import analytics
+    note = analytics.quality()["methods_note"]
     assert "## Cleaning rules" in note and "[Assumption]" in note and "[Confirmed]" in note
 
 

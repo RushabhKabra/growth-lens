@@ -41,8 +41,10 @@ from growthlens import (
     powerbi,
     prebuild,
     report,
+    snapshots,
     sso,
     stores,
+    watch,
 )
 
 
@@ -97,8 +99,15 @@ async def needs_data(_request: Request, e: company.NeedsData):
     return JSONResponse({"detail": str(e)}, status_code=409)
 
 
+@app.exception_handler(snapshots.Held)
+async def held(_request: Request, e: snapshots.Held):
+    """Built but not live. `approvable` lets the page offer to publish it anyway, with a note."""
+    return JSONResponse({"detail": f"Not published, because the numbers look wrong. {e}. The old numbers are still live.",
+                         "approvable": True}, status_code=422)
+
+
 # What still answers before any data is loaded: signing in, and the pages that load it.
-NO_MODEL_NEEDED = ("/api/health", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run")
+NO_MODEL_NEEDED = ("/api/health", "/api/ready", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run")
 
 
 @app.middleware("http")
@@ -108,7 +117,7 @@ async def saved_answers(request: Request, call_next):        # first here, so it
 
 # The public demo takes no files, so nobody can put a real retailer's data on it. A rebuild would also undo the
 # prebuilt models, and take minutes on a free server.
-OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run")
+OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run", "/api/versions/use")
 
 
 @app.middleware("http")
@@ -128,9 +137,9 @@ async def require_model(request: Request, call_next):
 
 @app.middleware("http")
 async def require_api_key(request: Request, call_next):
-    """If GL_API_KEY is set, every /api route except /api/health needs the X-API-Key header.
+    """If GL_API_KEY is set, every /api route except /api/health and /api/ready needs the X-API-Key header.
     The Next.js server adds it for the browser (web/middleware.ts), so the key never reaches the page."""
-    if API_KEY and request.url.path.startswith("/api") and request.url.path != "/api/health":
+    if API_KEY and request.url.path.startswith("/api") and request.url.path not in ("/api/health", "/api/ready"):
         sent = request.headers.get("x-api-key", "")
         if not hmac.compare_digest(sent, API_KEY):
             return JSONResponse({"detail": "Missing or wrong API key"}, status_code=401)
@@ -138,13 +147,13 @@ async def require_api_key(request: Request, call_next):
 
 
 # With GL_AUTH=accounts: which role each route needs. Every other /api route needs "viewer".
-OPEN_PATHS = {"/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
+OPEN_PATHS = {"/api/health", "/api/ready", "/api/auth/login", "/api/auth/logout", "/api/auth/me",
               "/api/auth/sso/start", "/api/auth/sso/callback"}
 ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api/pipeline/run": "analyst", "/api/report": "analyst", "/api/deck": "analyst",
                "/api/attributes/create": "analyst", "/api/attributes/assign": "analyst", "/api/attributes/delete": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/check": "analyst",
                "/api/hub/commit": "analyst",
-               "/api/audit": "admin"}
+               "/api/versions/use": "analyst", "/api/audit": "admin"}
 
 
 @app.middleware("http")
@@ -161,6 +170,17 @@ async def require_session(request: Request, call_next):
             return JSONResponse({"detail": f"Your role ({who['role']}) can't do this; ask an admin"}, status_code=403)
         request.state.user, request.state.role = who["user"], who["role"]
     return await call_next(request)
+
+
+@app.middleware("http")
+async def one_model_per_request(request: Request, call_next):        # last here, so it runs around everything above
+    """A page reads one version of the model from start to end, even if a new one goes live halfway."""
+    if not request.url.path.startswith("/api") or request.url.path in ("/api/health", "/api/ready"):
+        return await call_next(request)
+    with db.pinned():
+        if config.DB_PATH.exists():
+            await run_in_threadpool(prebuild.load_once)
+        return await call_next(request)
 
 
 def actor(request: Request) -> str:
@@ -264,6 +284,13 @@ def sso_callback(request: Request, code: str = "", state: str = "", error: str =
 @app.get("/api/health")
 async def health():                    # async: answers at once, however busy the rest is
     return {"ok": True, "db": config.DB_PATH.exists(), "label": company.label()}
+
+
+@app.get("/api/ready")
+def ready():
+    """For a monitor: 200 with the age of the numbers and whether the Monday report is late, 503 if pages can't work."""
+    r = watch.ready()
+    return JSONResponse(r, status_code=200 if r["ready"] else 503)
 
 
 @app.get("/api/filters")
@@ -569,11 +596,41 @@ def sql_source(name: str):
     return {"name": name, "path": str(path.relative_to(config.ROOT)), "sql": path.read_text()}
 
 
+class Publish(BaseModel):
+    approve_note: str = ""     # why numbers that look wrong are right (growthlens/snapshots.py)
+
+
 @app.post("/api/pipeline/run")
-def run_pipeline(request: Request):
-    out = pipeline.run()
+def run_pipeline(request: Request, body: Publish | None = None):
+    try:
+        out = pipeline.run(body.approve_note if body else "", actor(request))
+    except snapshots.Held:
+        raise
+    except ValueError as e:
+        raise bad(e)
     audit.log("pipeline_run", actor(request), run_id=out["run_id"], issues=out["issues"])
     return out
+
+
+@app.get("/api/versions")
+def versions():
+    return snapshots.listing()
+
+
+class UseVersion(BaseModel):
+    id: str
+    note: str
+
+
+@app.post("/api/versions/use")
+def use_version(body: UseVersion, request: Request):
+    """Go back to a kept version. Files loaded after it are put aside, not deleted."""
+    try:
+        return snapshots.use(body.id, body.note, actor(request))
+    except KeyError:
+        raise HTTPException(404, "That version is no longer kept")
+    except ValueError as e:
+        raise bad(e)
 
 
 @app.get("/api/panel")
@@ -732,6 +789,7 @@ class Commit(BaseModel):
     filename: str
     source_type: str
     mapping: dict[str, str]   # canonical field -> file column
+    approve_note: str = ""     # as in Publish
     approve_gap: bool = False  # "the missing weeks are right" (growthlens/filecheck.py, holds)
 
 
@@ -780,7 +838,10 @@ def hub_commit(body: Commit, request: Request):
     dest = dest_dir / f"{safe_name}_{body.upload_id}{src.suffix}"
     shutil.move(src, dest)
     try:
-        result = pipeline.run()
+        result = pipeline.run(body.approve_note, actor(request))
+    except snapshots.Held:
+        shutil.move(dest, src)  # the file waits for an answer: publish anyway, or cancel
+        raise
     except Exception as e:
         shutil.move(dest, src)  # roll back: the file stays pending, the model is untouched
         raise HTTPException(400, f"Load failed, nothing changed: {e}")

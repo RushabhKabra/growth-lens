@@ -8,6 +8,8 @@ services:
     environment:
       GL_API_KEY: ${GL_API_KEY:-}
       GL_MAX_UPLOAD_MB: ${GL_MAX_UPLOAD_MB:-25}
+      GL_BACKUP_PASSWORD: ${GL_BACKUP_PASSWORD:-}
+      GL_ALERT_WEBHOOK: ${GL_ALERT_WEBHOOK:-}
       GL_AUTH: ${GL_AUTH:-off}
       GL_SESSION_SECRET: ${GL_SESSION_SECRET:-}
       GL_USERS_FILE: /app/accounts/users.json
@@ -21,9 +23,9 @@ services:
       - accounts:/app/accounts
       - data:/app/data                        # uploads, mappings, tags, acknowledgements, the activity log
       - reports:/app/reports
-    # The model in the volume may come from an older version of the code, so it is built again (a few seconds).
-    # If that fails, the app still starts on the old one.
-    command: sh -c "python -m growthlens.pipeline; exec uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 1"
+    # The model in the volume may come from an older version of the code, so it is built again when the
+    # code has changed. If that fails, the app still starts on the old one.
+    command: sh -c "python -m growthlens.pipeline --if-needed; exec uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 1"
     restart: unless-stopped
   web:
     build: { context: ., dockerfile: Dockerfile.web }

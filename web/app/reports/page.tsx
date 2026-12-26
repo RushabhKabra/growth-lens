@@ -42,7 +42,7 @@ export default function ReportsPage() {
             <li>The Assumptions & limitations section is always included.</li>
           </ul>
           <h2 style={{ marginTop: 14 }}>Schedule it</h2>
-          <p className="small">Run <span className="mono">make report</span> from cron or launchd every Monday at 7:00. Examples are in <span className="mono">ops/</span>.</p>
+          <p className="small">Run <span className="mono">make weekly</span> from cron or launchd every Monday at 7:00. Examples are in <span className="mono">ops/</span>.</p>
         </Card>
       </div>
     </>

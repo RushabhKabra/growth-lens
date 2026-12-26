@@ -86,8 +86,8 @@ Open http://localhost:3000. The API docs are at http://localhost:8000/docs.
 Other commands:
 
 ```bash
-make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (307 tests)
-make e2e      # Playwright: all 17 screens and the key flows (58 tests), refreshes docs/screenshots
+make test     # pytest: metrics, planted-issue detection, SQL guard, security, API, report (333 tests)
+make e2e      # Playwright: all 17 screens and the key flows (60 tests), refreshes docs/screenshots
 make weather  # fetch real weather history from Open-Meteo, then regenerate and rebuild (needs internet)
 make tune     # choose model settings on held-out weeks, write config/tuned.json (~1 min)
 make plan     # next year's promo plan into exports/promo_plan_2027.csv
@@ -95,6 +95,8 @@ make bi       # Evidence dashboards (open source, SQL + Markdown) into bi/eviden
 make calibrate # re-run the M5 (Walmart) calibration: downloads the public data, ~50 MB
 make frat FRAT=~/Downloads/frat  # fit multi-week lift and store traffic on dunnhumby's Breakfast at the Frat (you download it; see docs/PROMO_CALIBRATION.md)
 make weekly   # Monday routine: sort data/inbox, rebuild, write the report with "since the last report"
+make backup   # back up what can't be rebuilt into GL_BACKUP_DIR, and test that it restores
+make watch    # say if the Monday report, the last load or the backup didn't happen
 make report   # this week's PDF, Excel and sales edition into reports/<week>/
 make powerbi  # star schema + measures.dax into exports/powerbi/
 ```

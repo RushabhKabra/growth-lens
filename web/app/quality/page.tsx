@@ -2,9 +2,11 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Legend, PageHead, Select, Severity, Status } from "@/components/ui";
+import PublishAnyway from "@/components/PublishAnyway";
 import SqlPeek from "@/components/SqlPeek";
+import Versions from "@/components/Versions";
 import { useCompany } from "@/lib/company";
-import { postJSON, qs, useApi } from "@/lib/api";
+import { Held, postJSON, qs, useApi } from "@/lib/api";
 import { useCanEdit } from "@/lib/me";
 import { AXIS, C, num } from "@/lib/format";
 
@@ -53,19 +55,21 @@ export default function QualityPage() {
   const [stat, setStat] = useState("All");
   const issues = (data?.issues ?? []).filter((i) => (sev === "All" || i.severity === sev) && (stat === "All" || i.status === stat));
   const flagged = useMemo(() => (pts.data ?? []).filter((p) => p.flag_pos_vs_ship || p.flag_syn_vs_pos).map((p) => p.week_ending), [pts.data]);
-  const rerun = async () => {
+  const [held, setHeld] = useState<string | null>(null);
+  const rerun = async (note = "") => {
     setRunning(true);
     setFailed(null);
-    try { await postJSON("/api/pipeline/run"); setNonce((n) => n + 1); }
-    catch (e) { setFailed(e instanceof Error ? e.message : String(e)); }
+    try { await postJSON("/api/pipeline/run", { approve_note: note }); setHeld(null); setNonce((n) => n + 1); }
+    catch (e) { if (e instanceof Held) setHeld(e.message); else setFailed(e instanceof Error ? e.message : String(e)); }
     finally { setRunning(false); }
   };
   return (
     <>
       <PageHead title="Data health"
                 lede="Every load is checked (nulls, duplicates, gaps, UPC and SKU matching, outliers, units vs cases) and POS, syndicated and shipments are cross-checked weekly before any number reaches a report.">
-        {canRun && <button onClick={rerun} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>}
+        {canRun && <button onClick={() => rerun()} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>}
       </PageHead>
+      {held && <PublishAnyway why={held} busy={running} onApprove={rerun} />}
       {failed && <p className="error" role="alert">{failed}</p>}
       <Status loading={loading} error={error} />
       {data && (
@@ -114,6 +118,7 @@ export default function QualityPage() {
             <tbody>{(data?.loads ?? []).map((l) => <tr key={l.file}><td className="small">{l.file}</td><td>{l.source_type}</td><td className="n">{num(l.rows)}</td></tr>)}</tbody>
           </table></div>
         </Card>
+        <Versions canEdit={!!canRun} nonce={nonce} onChange={() => setNonce((n) => n + 1)} />
         <Card title="Reconciliation by stream" note="Click a row to drill down. Normal ratio = each stream's median, because shipments run a little above sales (stales and returns).">
           <div className="table-wrap"><table>
             <thead><tr><th>Banner and region</th><th className="n">POS / ship</th><th className="n">Flagged weeks</th></tr></thead>

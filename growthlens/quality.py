@@ -271,7 +271,7 @@ def check_feed_levels(con) -> list[dict]:
 
 # ----------------------------------------------------------------- run + methods note
 def run_all(con, load_log: list[dict]) -> dict:
-    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_id = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
     build_reconciliation(con)
     issues = (check_nulls(con) + check_duplicates(con) + check_gaps(con) + check_upcs(con)
               + check_unused_rows(con) + check_fixes(con) + check_reconciliation(con) + check_feed_levels(con))
@@ -280,7 +280,7 @@ def run_all(con, load_log: list[dict]) -> dict:
     df.insert(0, "run_id", run_id)
     df["week_ending"] = pd.to_datetime(df.week_ending).dt.date
     df = df.sort_values(["severity", "check_name"], key=lambda s: s.map(SEV_ORDER) if s.name == "severity" else s)
-    df = register.sync(df, run_id)          # new / recurring / acknowledged, remembered across runs
+    df = register.preview(df, run_id)       # new / recurring / acknowledged; remembered once this model is live
     con.register("issues_df", df)
     con.execute("CREATE OR REPLACE TABLE dq_issues AS SELECT * FROM issues_df")
     con.unregister("issues_df")
@@ -288,7 +288,6 @@ def run_all(con, load_log: list[dict]) -> dict:
     config.RUNS_DIR.mkdir(parents=True, exist_ok=True)
     path = config.RUNS_DIR / f"{run_id}_methods.md"
     path.write_text(note)
-    (config.RUNS_DIR / "latest_methods.md").write_text(note)
     con.execute("CREATE TABLE IF NOT EXISTS dq_runs (run_id VARCHAR, run_at TIMESTAMP, issues INT, high INT, note_path VARCHAR)")
     con.execute("INSERT INTO dq_runs VALUES (?, now(), ?, ?, ?)",
                 [run_id, len(df), int((df.severity == "high").sum()), config.rel(path)])

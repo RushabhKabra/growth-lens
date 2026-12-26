@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import attributes, company, config
-from .db import connect, one_at_a_time_alone, q
+from . import attributes, company
+from .db import connect, model_key, one_at_a_time_alone, q
 
 MIN_EXPECTED = 4      # units: below this a zero week can be chance
 MAX_RATIO = 0.30      # sold under 30% of expected
@@ -25,7 +25,7 @@ _CACHE: dict = {}
 
 @one_at_a_time_alone
 def store_weeks() -> pd.DataFrame:
-    key = config.DB_PATH.stat().st_mtime
+    key = model_key()
     if key not in _CACHE:
         _CACHE.clear()
         d = q("oos_store_weeks", min_expected=MIN_EXPECTED, max_ratio=MAX_RATIO)

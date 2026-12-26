@@ -80,12 +80,14 @@ def test_a_gap_loads_only_when_a_person_confirms_it(tmp_path):
     b = body(market(tmp_path, "2024-06-15"))
     assert client.post("/api/hub/commit", json=b).status_code == 400
     try:
-        assert client.post("/api/hub/commit", json={**b, "approve_gap": True}).status_code == 200
+        r = client.post("/api/hub/commit", json={**b, "approve_gap": True})
+        assert r.status_code == 422 and "Data issues would go from" in r.json()["detail"]    # half a year of missing weeks
+        assert client.post("/api/hub/commit", json={**b, "approve_gap": True, "approve_note": "older history"}).status_code == 200
         assert held(market(tmp_path, "2024-06-15"))["hold"] == []        # approved once, not asked again
     finally:
         for p in set((config.UPLOAD_DIR / "syndicated").glob("*")) - before:
             p.unlink()
-        pipeline.run()
+        pipeline.run("test clean-up")                                # its week goes away again
 
 
 def test_monday_run_holds_a_wrong_date(tmp_path):

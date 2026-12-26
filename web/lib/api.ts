@@ -24,13 +24,19 @@ export async function getJSON<T>(path: string): Promise<T> {
   return r.json();
 }
 
+/** The new numbers were built but look wrong. A person can publish them anyway, with a note (growthlens/snapshots.py). */
+export class Held extends Error {}
+
 export async function postJSON<T>(path: string, body?: unknown): Promise<T> {
   const r = await call(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    throw new (e.approvable ? Held : Error)(e.detail ?? r.statusText);
+  }
   return r.json();
 }
 

@@ -21,7 +21,7 @@ import pandas as pd
 import statsmodels.api as sm
 
 from . import company, config, metrics, seasonal
-from .db import connect, one_at_a_time, promo_series
+from .db import connect, model_key, one_at_a_time, promo_series
 
 _CACHE: dict = {}
 EVENT_COLUMNS = ["brand", "segment", "market", "start", "weeks", "group", "incremental", "inc_own", "own_loss",
@@ -60,7 +60,7 @@ def _rate(df: pd.DataFrame, y: str, x: str) -> dict:
 
 @one_at_a_time
 def measure() -> dict:
-    key = config.DB_PATH.stat().st_mtime
+    key = model_key()
     if key in _CACHE:
         return _CACHE[key]
     s = _series()

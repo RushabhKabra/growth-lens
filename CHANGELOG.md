@@ -2,6 +2,17 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.18.0: versions, backups and alerts (2026-12-26)
+Phase 2 of docs/SYSTEM_DESIGN.md.
+- New numbers are checked before they go live. If weeks already loaded move by more than 20%, a new week is far from the retailer's usual one, the latest week goes backwards or data issues more than triple, the old numbers stay until a person says why the new ones are right.
+- Each load is a version and the last five are kept. Go back to one on Data health, or with `python -m growthlens.snapshots`. Files loaded since then are put aside in `held/`.
+- The planner is worked out before a version goes live, in its own process. A load takes about 15 s longer, and nobody waits 13 s for the first promotion page after it.
+- A page reads one version from start to end.
+- Tags, acknowledgements, alert history and the activity log are in `data/state.db` (SQLite), so programs saving together don't lose changes. The old JSON files are read in once and renamed to `*.imported`.
+- `make backup` saves what can't be rebuilt and tests it by restoring and rebuilding. `make watch` says when the Monday report, a load or a backup didn't happen, and can post to a webhook. `/api/ready` is for an outside monitor.
+- Pages with weather no longer wait two minutes when the forecast service can't be reached.
+- A wrong file no longer gives a bare error 500 from the re-run button.
+
 ## 0.17.0: safer loading (2026-12-26)
 Phase 1 of docs/SYSTEM_DESIGN.md.
 - A file with a date in the future isn't loaded, from the Data hub, the inbox or the folder itself. Before, one row a year ahead took 52-week sales from $25.9M to $775. Market data that would leave more than 4 weeks empty waits until a person confirms it on Sources and mapping.

@@ -4,6 +4,9 @@ from __future__ import annotations
 import functools
 import os
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
 
 import duckdb
 import pandas as pd
@@ -20,8 +23,36 @@ def limit(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
     return con
 
 
+_PINNED: ContextVar[Path | None] = ContextVar("pinned_model", default=None)
+
+
+def live() -> Path:
+    """The model everyone sees now. DB_PATH is a link to it (growthlens/snapshots.py)."""
+    return config.DB_PATH.resolve() if config.DB_PATH.is_symlink() else config.DB_PATH
+
+
+def model() -> Path:
+    """The model to read: the one this request started with, or else the live one."""
+    return _PINNED.get() or live()
+
+
+def model_key() -> float:
+    """Cached answers are kept under this. A model never changes once it is built, so its file time names it."""
+    return model().stat().st_mtime
+
+
+@contextmanager
+def pinned():
+    """Read one model from start to end, even if a new one goes live meanwhile, so a page can't mix the two."""
+    token = _PINNED.set(live() if config.DB_PATH.exists() else None)
+    try:
+        yield
+    finally:
+        _PINNED.reset(token)
+
+
 def connect(read_only: bool = False, path=None) -> duckdb.DuckDBPyConnection:
-    path = path or config.DB_PATH
+    path = path or model()
     path.parent.mkdir(parents=True, exist_ok=True)
     return limit(duckdb.connect(str(path), read_only=read_only))
 
@@ -66,7 +97,7 @@ _SERIES: dict = {}
 def promo_series(brand: str, segment: str, market: str, con=None) -> pd.DataFrame:
     """sql/analytics/promo_series.sql for one brand x segment x market, cached per model build
     (many views read the same series). Returns a copy: callers add columns."""
-    key = (brand, segment, market, config.DB_PATH.stat().st_mtime)
+    key = (brand, segment, market, model_key())
     if key not in _SERIES:
         if len(_SERIES) > 2000:
             _SERIES.clear()

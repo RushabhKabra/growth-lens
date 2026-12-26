@@ -310,3 +310,41 @@ test("promotions show where the extra units came from and the retailer's side", 
   await expect(page.getByTestId("kpi-switching")).toContainText("from our other items", { timeout: 30_000 });
   await expect(page.getByTestId("kpi-retailer")).toContainText("funding share where both sides gain");
 });
+
+test("numbers that look wrong ask for a reason before they go live", async ({ page }) => {
+  const sent: string[] = [];
+  await page.route("**/api/pipeline/run", async (route) => {      // answered here, so the demo data stays as it is
+    const note = route.request().postDataJSON().approve_note;
+    sent.push(note);
+    await (note ? route.fulfill({ json: { run_id: "x", issues: 12 } })
+      : route.fulfill({ status: 422, json: { approvable: true, detail: "Not published, because the numbers look wrong. Sales already loaded would change." } }));
+  });
+  await page.goto("/quality");
+  await page.getByRole("button", { name: "Re-run pipeline and checks" }).click();
+  await expect(page.getByTestId("held")).toContainText("Sales already loaded would change");
+  await expect(page.getByRole("button", { name: "Publish anyway" })).toBeDisabled();
+  await page.getByLabel("Why they are right").fill("The vendor restated its history");
+  await page.getByRole("button", { name: "Publish anyway" }).click();
+  await expect(page.getByTestId("held")).toHaveCount(0);
+  expect(sent).toEqual(["", "The vendor restated its history"]);
+});
+
+test("the versions list shows the live one and asks why before going back", async ({ page }) => {
+  await page.route("**/api/versions?*", async (route) => {
+    const real = await (await route.fetch()).json();
+    await route.fulfill({ json: [real[0], { ...real[0], id: "older", live: false }] });
+  });
+  let asked: unknown = null;
+  await page.route("**/api/versions/use", async (route) => {
+    asked = route.request().postDataJSON();
+    await route.fulfill({ json: { put_aside: ["bad.csv"], brought_back: [] } });
+  });
+  await page.goto("/quality");
+  await expect(page.getByTestId("versions")).toContainText("live");
+  await page.getByRole("button", { name: "Go back to this" }).click();
+  await expect(page.getByRole("button", { name: "Make it live" })).toBeDisabled();
+  await page.getByLabel("Why", { exact: true }).fill("Wrong units");
+  await page.getByRole("button", { name: "Make it live" }).click();
+  await expect(page.getByText("Put aside in the data folder's held/: bad.csv")).toBeVisible();
+  expect(asked).toEqual({ id: "older", note: "Wrong units" });
+});

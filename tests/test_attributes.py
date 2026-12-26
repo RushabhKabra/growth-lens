@@ -1,18 +1,17 @@
 """Product attributes: the team's own tags, stored outside the model and usable as filters."""
-import json
 
 import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
-from growthlens import analytics, attributes as A
+from growthlens import analytics, attributes as A, state
 
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
 def tmp_tags(tmp_path, monkeypatch):
-    monkeypatch.setattr(A, "PATH", tmp_path / "product_attributes.json")
+    monkeypatch.setattr(state, "PATH", tmp_path / "state.db")
 
 
 def segs(upcs):
@@ -22,7 +21,7 @@ def segs(upcs):
 def test_starter_tags_come_from_segments():
     assert A.names() == ["Better-for-you", "Breakfast", "Barbecue season"]
     assert segs(A.members("Breakfast")) == {"Bagels", "English Muffins"}
-    assert all(a["starter"] for a in json.loads(A.PATH.read_text())["attributes"])
+    assert all(a["starter"] for a in state.get("tags")["attributes"])
 
 
 def test_create_assign_remove_delete():
@@ -32,7 +31,7 @@ def test_create_assign_remove_delete():
     assert sorted(A.members("New this year")) == sorted(upcs)
     A.assign("New this year", upcs[:1], False, "tester")
     assert A.members("New this year") == upcs[1:]
-    reg = json.loads(A.PATH.read_text())
+    reg = state.get("tags")
     assert reg["updated_by"] == "tester"
     A.delete("New this year", "tester")
     assert "New this year" not in A.names()

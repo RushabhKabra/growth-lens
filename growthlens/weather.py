@@ -151,7 +151,7 @@ def forecast(timeout: float = 4.0) -> dict:
             for city, lat, lon, w in cities:
                 js = _get(FORECAST_URL, {"latitude": lat, "longitude": lon, "forecast_days": 16,
                                          "daily": "temperature_2m_mean,precipitation_sum",
-                                         "timezone": "America/Toronto"}, timeout=timeout)
+                                         "timezone": "America/Toronto"}, timeout=timeout, waits=(1,))     # a person is waiting
                 d = js["daily"]
                 frames.append(pd.DataFrame({"region": region, "city": city, "weight": w, "date": d["time"],
                                             "temp_c": d["temperature_2m_mean"], "precip_mm": d["precipitation_sum"]}))

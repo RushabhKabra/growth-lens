@@ -101,7 +101,6 @@ def test_prebuilt_models_give_the_same_plan_without_the_work(monkeypatch, tmp_pa
     copy = tmp_path / "m.duckdb"
     shutil.copyfile(config.DB_PATH, copy)
     monkeypatch.setattr(config, "DB_PATH", copy)
-    monkeypatch.setattr(prebuild, "PATH", tmp_path / "models.pkl")
     want = planner.plan()
     prebuild.save()
     os.utime(copy, (1_700_000_000, 1_700_000_000))               # a deploy may change the file's time
@@ -116,7 +115,7 @@ def test_prebuilt_models_give_the_same_plan_without_the_work(monkeypatch, tmp_pa
 
     monkeypatch.setattr(prebuild, "_fingerprint", lambda: "other data or code")
     assert not prebuild.load()
-    (tmp_path / "models.pkl").write_bytes(b"half a file")
+    prebuild.path_for_model().write_bytes(b"half a file")
     assert not prebuild.load()
 
 

@@ -1,27 +1,23 @@
 """Product attributes: the team's own tags on products (better-for-you, breakfast, new this year).
 
-A product can carry any number of tags. Tags live in data/product_attributes.json, outside the
+A product can carry any number of tags. Tags live in data/state.db, outside the
 DuckDB model, so rebuilding the model never wipes them. Pages take a tag as a filter
 (`attr=<name>`) and Sales can break down by tag.
 
-The first time the file doesn't exist it is created with a few starter tags built from segments,
+The first time, it starts with a few starter tags built from segments,
 marked as starters so nobody mistakes them for retailer data.
 """
 from __future__ import annotations
 
-import json
 import re
-import threading
-from datetime import datetime
+from contextlib import contextmanager
 
-from . import config
+from . import state
 from .db import connect
 
-PATH = config.DATA_DIR / "product_attributes.json"
 MAX_TAGS = 30
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 &/+'().-]{0,39}$")
 RESERVED = {"all", "no tag"}
-_LOCK = threading.Lock()
 
 STARTERS = [
     ("Better-for-you", "Whole grain, multigrain, ancient grains and sourdough.",
@@ -50,18 +46,20 @@ def _starter() -> dict:
 
 
 def load() -> dict:
-    if PATH.exists():
-        return json.loads(PATH.read_text())
-    reg = _starter()
-    _save(reg)
-    return reg
+    return state.get("tags") or _with_starters()
 
 
-def _save(reg: dict) -> None:
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(reg, indent=1))
-    tmp.replace(PATH)
+def _with_starters() -> dict:
+    with _edit() as reg:
+        return reg
+
+
+@contextmanager
+def _edit():
+    with state.edit("tags") as reg:
+        if not reg:
+            reg.update(_starter())
+        yield reg
 
 
 def _find(reg: dict, name: str) -> dict | None:
@@ -69,7 +67,7 @@ def _find(reg: dict, name: str) -> dict | None:
 
 
 def _stamp(reg: dict, who: str) -> None:
-    reg["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    reg["updated_at"] = state.now()
     reg["updated_by"] = who
 
 
@@ -122,8 +120,7 @@ def overview() -> dict:
 def create(name: str, description: str, who: str) -> dict:
     name = clean_name(name)
     description = " ".join((description or "").split())[:200]
-    with _LOCK:
-        reg = load()
+    with _edit() as reg:
         a = _find(reg, name)
         if a is not None:
             raise ValueError(f"There is already a tag called '{a['name']}'")
@@ -132,7 +129,6 @@ def create(name: str, description: str, who: str) -> dict:
         a = {"name": name, "description": description, "starter": False, "upcs": []}
         reg["attributes"].append(a)
         _stamp(reg, who)
-        _save(reg)
     return a
 
 
@@ -142,8 +138,7 @@ def assign(name: str, upcs: list[str], on: bool, who: str) -> dict:
     bad = [u for u in upcs if u not in known]
     if bad or not upcs:
         raise ValueError(f"Unknown product: {', '.join(bad[:3])}" if bad else "No products given")
-    with _LOCK:
-        reg = load()
+    with _edit() as reg:
         a = _find(reg, name)
         if a is None:
             raise ValueError(f"Unknown tag '{name}'")
@@ -152,19 +147,16 @@ def assign(name: str, upcs: list[str], on: bool, who: str) -> dict:
         a["upcs"] = sorted(s)
         a["starter"] = False
         _stamp(reg, who)
-        _save(reg)
     return a
 
 
 def delete(name: str, who: str) -> None:
-    with _LOCK:
-        reg = load()
+    with _edit() as reg:
         a = _find(reg, name)
         if a is None:
             raise ValueError(f"Unknown tag '{name}'")
         reg["attributes"].remove(a)
         _stamp(reg, who)
-        _save(reg)
 
 
 def sql_filter(attr: str) -> list[str]:

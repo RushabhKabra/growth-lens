@@ -17,7 +17,7 @@ from fastapi.responses import Response
 
 from growthlens import prebuild
 
-LIGHT = ("/api/health", "/api/auth/")                      # never wait behind a slow page
+LIGHT = ("/api/health", "/api/ready", "/api/auth/")                      # never wait behind a slow page
 # who did what, files, a live forecast: always asked afresh
 NEVER_SAVED = (*LIGHT, "/api/audit", "/api/report", "/api/deck", "/api/files", "/api/weather")
 DATED = "/api/quality"                                      # says how late each feed is today
