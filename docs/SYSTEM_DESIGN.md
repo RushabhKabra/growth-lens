@@ -1,0 +1,219 @@
+# System design: Growth Lens
+
+_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **The target design is a proposal; none of it is built yet.**_
+
+## Summary
+
+**Keep the shape: one API, one web app, DuckDB, files.** It handled 30 times today's data in testing. The risks are not about scale. They are about a bad file, two jobs at once, one expensive question, and a lost disk.
+
+Fix these first:
+
+1. **One mistyped year ruins every number.** One row dated 2027 instead of 2026 passed the file check, and 52-week sales went from $25.9M to $775. [Confirmed]
+2. **An Assistant question can run without limit.** A permitted query was still running when the 25-second test ended. [Confirmed]
+3. **Docker Compose doesn't keep the data.** Only accounts are on a volume. Uploads, tags and acknowledgements go when the container is replaced. [Code]
+4. **Two rebuilds at once crash one of them.** This happened in 3 of 3 tries. [Confirmed]
+
+## 1. Requirements
+
+**What it must do:** load vendor files, check and reconcile them, serve about 20 analysis pages, answer questions in plain English, and produce the Monday report, buyer decks and BI exports.
+
+| Quality | Target | Basis |
+|---|---|---|
+| Users | One company per deployment, up to 50 people, 10 at once | [Assumption] |
+| Data | 120,000 fact rows today; design for 30 times that | [Confirmed] today, [Assumption] growth |
+| Freshness | Weekly files, visible within 5 minutes of loading | [Assumption] |
+| Page time | Under 1 s usually, under 3 s at worst, also just after a load | [Assumption] |
+| Correctness | A bad file never replaces good numbers, and any figure can be traced to its files | Core promise of the tool |
+| Loss | At most 1 day of uploads, tags and acknowledgements | [Assumption] |
+| Recovery | Back within 1 hour | [Assumption] |
+
+**Out of scope:** several companies in one deployment, live data, and writing back to retailer systems.
+
+## 2. Capacity
+
+Weekly files and a small team mean almost no traffic: 50 people opening 40 pages a day, at about 3 requests each, is 6,000 requests a day, or **0.2 a second** over an 8-hour day. Even 20 times that at 9 am on Monday is 4 a second. Request volume does not drive this design. Slow calculations and correctness do.
+
+Measured on a 4-core machine with 15 GB of memory. [Confirmed]
+
+| | Today | 10 times | 30 times |
+|---|---|---|---|
+| Fact rows | 121,000 | 1.2 million | 3.6 million |
+| Rebuild | 1.8 s | 8.0 s | 22 s |
+| Memory at the peak | 497 MB | 867 MB | 1,644 MB |
+| Database file | 8 MB | 30 MB | 89 MB |
+| Overview page | 0.24 s | 0.34 s | 0.46 s |
+| Stores page | 0.49 s | 1.2 s | 1.8 s |
+| **Promo planner, first time** | **17 s** | **22 s** | **23 s** |
+| Promo planner, after that | under 0.01 s | under 0.01 s | under 0.01 s |
+
+What this says:
+
+- **More products are cheap.** 30 times the rows cost 12 times the rebuild time.
+- **The planner is slow at any size.** It works per brand, segment and market, so its cost barely follows row count.
+- **Memory is the first hard limit.** The free host has 512 MB, and rebuilding is already switched off there. A server that rebuilds needs 2 GB now and 4 GB at 30 times.
+
+Limits of the test: one run per size, the three sizes ran at the same time, and growth came from copying products. More retailers, regions or brands would slow the planner, and that was not measured.
+
+## 3. Today's design
+
+```mermaid
+flowchart LR
+  V[Vendor files] --> HUB[Data hub or inbox]
+  HUB --> UP[(uploads/ and raw/)]
+  UP --> P[pipeline.py<br/>map, stage, model, check]
+  P -->|swap file| DB[(growth_lens.duckdb)]
+  P --> J[(JSON state<br/>issues, alerts, tags)]
+  DB --> API[FastAPI, one process<br/>caches in memory]
+  J <--> API
+  API --> WEB[Next.js web server] --> B[Browser]
+  DB --> R[Report, decks, BI export]
+  DB --> M[MCP server]
+```
+
+**Worth keeping**
+
+- The model is always rebuilt from raw files, so any fix can be replayed over history.
+- The new model is built beside the old one and swapped in whole (`growthlens/pipeline.py:81`), so readers never see half a model.
+- Cleaning rules live in readable SQL and leave flags.
+- Assistant SQL runs read-only, with file access off and settings locked (`growthlens/nlq.py:67`).
+- Roles are read on every request, so removing a person takes effect at once.
+
+**What breaks**
+
+| # | Weakness | Evidence |
+|---|---|---|
+| 1 | The calendar runs from the earliest to the latest week in the file (`sql/10_dimensions.sql:21`), and no check rejects a future week. The bad load also raised logged issues from 12 to 844, but nothing stopped it going live | [Confirmed] |
+| 2 | Assistant queries have a 500-row cap but no time limit (`growthlens/nlq.py:366`). In the online demo that request also holds the one-at-a-time lock (`api/answers.py:44`), so one viewer could block every page that isn't already saved | Runaway query [Confirmed], demo blocking [Code] |
+| 3 | `docker-compose.yml:20` keeps only `accounts` | [Code] |
+| 4 | The rebuild lock works inside one process only (`growthlens/pipeline.py:66`), and both jobs use the same temporary file name. A scheduled job and the API can collide | [Confirmed] |
+| 5 | After each load the caches are empty, and only a restart warms them. The first promo page took 13 s while others stayed at 0.1 s | [Confirmed] |
+| 6 | Reading an upload blocks the whole API (`api/main.py:687`). A 2 MB Excel file froze it for 2.3 s, and the cap is 25 MB | [Confirmed] |
+| 7 | The scheduled job examples in `ops/` run `make report`, which doesn't load the inbox. `make weekly` does | [Code] |
+| 8 | Acknowledging an issue reads and rewrites a file with no lock (`growthlens/register.py:76`), so one made during a rebuild can be lost | [Code] |
+
+## 4. Target design
+
+```mermaid
+flowchart TB
+  V[Vendor files] --> HUB[Data hub or inbox]
+  HUB --> C{File check<br/>with date limits}
+  C -->|bad| Q[Held, with the reason]
+  C -->|good| RAW[(Raw files, never edited)]
+  RAW --> P[Rebuild<br/>one at a time, any process]
+  P --> G{Publish check}
+  G -->|fails| OLD[Old numbers stay live,<br/>person is told]
+  G -->|passes| W[Work out the planner] --> S[(Snapshot<br/>model + caches)]
+  S --> CUR[current: newest good snapshot]
+  CUR --> API[FastAPI] --> WEB[Next.js] --> B[Browser]
+  CUR --> R[Report, decks, BI, MCP]
+  API <--> ST[(state.db<br/>issues, alerts, tags, audit)]
+  RAW & ST -.nightly.-> BK[(Backup elsewhere)]
+```
+
+Same services, same languages, no new server. Three ideas are new: **check before publishing, numbered snapshots, and one small database for what people type in.**
+
+### Who owns which data
+
+| Data | Can it be rebuilt? | Store | Backup |
+|---|---|---|---|
+| Vendor files, product and store lists | No | Files, never edited | Nightly |
+| Column mappings, company settings, aliases | No | Files | Nightly |
+| Tags, acknowledgements, alert history, audit log | No | SQLite, `state.db` (JSON files until phase 2) | Nightly |
+| Accounts | No | Current accounts file | Nightly, encrypted |
+| Model and caches | Yes | Snapshot folder, last 5 kept | Not needed |
+| Reports and decks | Mostly | Files | Nightly, as a record of what was sent |
+
+## 5. The parts that matter most
+
+### Loading data safely
+
+1. **Check the file.** Hold a file with any week in the future, or one that jumps more than 4 weeks past the data already loaded. Someone can approve a real gap.
+2. **Take a lock that every process respects:** an operating-system file lock on `.build.lock`. It frees itself if the job dies. Use a different temporary name for each run.
+3. **Build** the model exactly as now.
+4. **Check the result before publishing.** Stop if the latest week is in the future, if sales for weeks already loaded move by more than 20%, or if issues more than triple. An analyst can override with a note in the audit log. [Assumption] The limits need tuning on real restatements.
+5. **Work out the planner,** then publish by switching `current` to the new snapshot in one step.
+6. **If anything fails,** the old snapshot stays live and the new file is held, not left in `uploads/` where it would spoil the next rebuild too.
+
+Rolling back means pointing `current` at an earlier snapshot, and holding the file that caused it.
+
+**Cost:** a load takes 13 to 23 s longer, because the planner runs before publishing instead of when the first person opens the page. That makes a load about 15 to 20 s at today's size, which one request can carry. Past 30 s, move it to the background (phase 3).
+
+### Caches
+
+Caches are keyed today by the database file's modified time. Key them by snapshot number instead. Each request picks its snapshot once at the start, so a page can't mix old and new numbers when a load finishes halfway through.
+
+No Redis: there is one API process, and the caches are a few megabytes.
+
+### Assistant questions
+
+The guard decides what a query may touch. It also needs limits on what it may spend:
+
+| Limit | Value | How |
+|---|---|---|
+| Time | 10 s | A timer calls DuckDB's `interrupt()`, tested on the runaway query above |
+| Memory | 512 MB, or less on the free host | Set before the settings are locked |
+| At once | 2, and 1 per person | A counter; others get "busy, try again" |
+| Rows | 500 | Already there |
+
+The MCP server and the page share the same function, so they should share the limits.
+
+### Why not Postgres?
+
+| | DuckDB snapshots + SQLite | Postgres for everything |
+|---|---|---|
+| Speed on these queries | Measured, fast enough at 30 times | [Unknown], and it is not a column store |
+| Rebuild and swap | One file | Schema swaps or partitions |
+| Several API servers | Needs a shared copy of the snapshot | Easy |
+| Running it | Nothing to run | A server to patch, back up and pay for |
+| Work to move | Small | The SQL uses DuckDB features throughout |
+
+**Choice: DuckDB and SQLite.** Look again if more than one API server is ever needed.
+
+## 6. When things go wrong
+
+| Failure | Today | Target |
+|---|---|---|
+| File with a wrong date | Goes live | Held with the reason |
+| Rebuild fails from the Data hub | File goes back, old model stays | Same |
+| Rebuild fails from the inbox | Old model stays, but the file remains in `uploads/` [Code] | File is held |
+| Two rebuilds at once | One crashes | The second waits |
+| Runaway question | Runs without limit | Stopped at 10 s |
+| Container replaced | Uploads and tags lost | Kept on a volume |
+| Disk lost | Everything lost | Restored from last night |
+| Monday job never runs | Nobody is told | Alert by 08:00 if there is no new report |
+| API down | Pages fail | Same. One server is acceptable for this use, and restarts are automatic |
+
+**Watch four things:** age of the live snapshot, result and length of the last load, slowest pages, and whether the Monday report exists. `/api/health` says only that the process is alive, so add `/api/ready` with the snapshot number and its age.
+
+**Security:** sign-in, roles, the API key and the per-visitor lockout stay as they are. Keep one deployment per company, since separate folders are a stronger wall than a filter in every query. Real data needs an encrypted disk, HTTPS, and nothing sent to an outside AI service without the owner's agreement.
+
+## 7. Plan
+
+| Phase | Work | Start when |
+|---|---|---|
+| **1. Stop wrong numbers and loss** | Date limits on files. Time limit on questions. Lock across processes. Data volume in Compose. Uploads read off the main loop. `make weekly` in the scheduled jobs | Now |
+| **2. Safe publishing** | Publish check, snapshots with rollback, planner worked out before publishing, `state.db`, nightly backup with a practised restore, `/api/ready` and the Monday alert | Before the first real company's data |
+| **3. Background loads** | A separate worker process, with progress on the page | A load takes over 30 s |
+| **4. Faster planner** | Work out only the brand, segment and market groups whose data changed | Planner over 60 s, likely from more retailers or brands |
+| **5. More API servers** | Snapshots in shared storage, state in Postgres | One server can't keep pages under 3 s, or downtime becomes unacceptable |
+
+Each phase 1 item needs a test that fails today: the 2027 row, the runaway query, and two processes rebuilding together.
+
+## 8. What not to build
+
+| Idea | Why not |
+|---|---|
+| Kafka or streaming | Files arrive weekly |
+| Spark or a cloud warehouse | 3.6 million rows rebuild in 22 s on one machine |
+| Microservices | One small codebase, with no part that needs to scale alone |
+| Redis | One process, small caches |
+| Kubernetes | Two containers |
+| Several companies in one database | One missed filter would show a client's data to its competitor |
+
+## 9. Open questions
+
+1. How many people will use it, and from how many offices?
+2. How large is a real vendor export? No real file has been tried yet.
+3. Do vendors restate history, and by how much? This sets the publish limits.
+4. Where may the data be stored, and for how long, under the retailer agreements?
+5. Is a day of lost tags and uploads acceptable?

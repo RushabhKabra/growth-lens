@@ -168,4 +168,4 @@ Three llm-council runs (5 independent advisors, anonymous peer review, a chairma
 - [Unknown] The Indeed posting could not be fetched; the requirements come from its summary.
 - The demo is online on Render's free plan, with sign-in. [docs/FREE_HOSTING.md](docs/FREE_HOSTING.md) says how it is set up, what was checked and how to update it.
 
-More: [DECISIONS.md](DECISIONS.md), [METRICS.md](METRICS.md), [REPORT.md](REPORT.md), [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md), [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md), [docs/POWERBI_GUIDE.md](docs/POWERBI_GUIDE.md).
+More: [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md), [DECISIONS.md](DECISIONS.md), [METRICS.md](METRICS.md), [REPORT.md](REPORT.md), [docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md), [docs/RESUME_BULLETS.md](docs/RESUME_BULLETS.md), [docs/POWERBI_GUIDE.md](docs/POWERBI_GUIDE.md).
