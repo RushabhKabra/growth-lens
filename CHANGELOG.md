@@ -2,6 +2,16 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.17.0: safer loading (2026-12-26)
+Phase 1 of docs/SYSTEM_DESIGN.md.
+- A file with a date in the future isn't loaded, from the Data hub, the inbox or the folder itself. Before, one row a year ahead took 52-week sales from $25.9M to $775. Market data that would leave more than 4 weeks empty waits until a person confirms it on Sources and mapping.
+- Assistant and MCP questions stop after 10 seconds (`GL_ASK_SECONDS`) or 512 MB, and two run at once.
+- Rebuilds wait for each other across programs, so a scheduled job and the app no longer collide.
+- Docker Compose keeps uploads, mappings, tags, acknowledgements, the activity log and reports when the container is replaced, and rebuilds the model at each start.
+- Reading a big upload no longer stops the app for everybody else.
+- The schedule examples in `ops/` run `make weekly`, which loads the inbox. They ran `make report`, which doesn't. If you installed one, copy it again.
+- If the Monday rebuild fails, its files go back to the inbox.
+
 ## 0.16.2: fitted promotion results stay private
 - `make frat` writes its summary beside the fitted file (growthlens/priors/promo_calibration.md) instead of over docs/PROMO_CALIBRATION.md, and both are in .gitignore: dunnhumby's terms don't say whether derived numbers may be published.
 

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 
 import duckdb
 import pandas as pd
@@ -44,6 +45,22 @@ dq_issues(check_name, source, severity, entity, week_ending, detail, rows_affect
 
 class UnsafeSQL(ValueError):
     pass
+
+
+class TooSlow(ValueError):
+    pass
+
+
+class Busy(ValueError):
+    pass
+
+
+# The guard decides what a query may read. These decide how much of the server it may use: a join of a big table to
+# itself is allowed, and would otherwise run for hours.
+MAX_SECONDS = float(os.getenv("GL_ASK_SECONDS") or 10)
+MAX_AT_ONCE = 2
+MEMORY_MB = 512                              # GL_DB_MEMORY_MB, if set, is used instead
+_SLOTS = threading.BoundedSemaphore(MAX_AT_ONCE)
 
 
 def guard(sql: str) -> str:
@@ -70,9 +87,35 @@ def sandboxed_connection() -> duckdb.DuckDBPyConnection:
     path = str(config.DB_PATH).replace("'", "''")
     con.execute(f"ATTACH '{path}' AS gl (READ_ONLY)")
     con.execute("USE gl")
+    if not os.getenv("GL_DB_MEMORY_MB"):
+        con.execute(f"SET memory_limit = '{MEMORY_MB}MB'")
+    con.execute("SET temp_directory = ''")             # out of memory is an error, not a full disk
     con.execute("SET enable_external_access = false")
     con.execute("SET lock_configuration = true")
     return con
+
+
+def run_limited(safe_sql: str, rows: int) -> pd.DataFrame:
+    """Run a query that passed guard(), within the limits above."""
+    if not _SLOTS.acquire(timeout=2):
+        raise Busy("Other questions are still running. Try again in a moment")
+    try:
+        con = sandboxed_connection()
+        stop = threading.Timer(MAX_SECONDS, con.interrupt)
+        stop.start()
+        try:
+            return con.execute(f"SELECT * FROM ({safe_sql}) LIMIT {int(rows)}").df()
+        except duckdb.InterruptException:
+            raise TooSlow(f"Stopped after {MAX_SECONDS:g} seconds. Ask for fewer weeks or products, or check that "
+                          "each joined table has a matching condition") from None
+        except duckdb.OutOfMemoryException:
+            raise TooSlow("Stopped because it needed too much memory. Ask for fewer weeks or products") from None
+        finally:
+            stop.cancel()
+            stop.join()                      # so it can't fire on a closed connection
+            con.close()
+    finally:
+        _SLOTS.release()
 
 
 def _lit(v: str) -> str:
@@ -361,11 +404,7 @@ def ask(question: str, sql_override: str | None = None, context: dict | None = N
         else:
             sql, how = build(slots)
     safe = guard(sql)
-    con = sandboxed_connection()
-    try:
-        df: pd.DataFrame = con.execute(f"SELECT * FROM ({safe}) LIMIT 500").df()
-    finally:
-        con.close()
+    df = run_limited(safe, 500)
     return {"question": question, "sql": safe, "how": how, "columns": list(df.columns),
             "rows": _records(df), "row_count": len(df),
             "context": slots, "understood": "" if sql_override else describe(slots), "follow_up": follow_up}

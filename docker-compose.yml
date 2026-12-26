@@ -17,7 +17,13 @@ services:
       GL_OIDC_NAME: ${GL_OIDC_NAME:-}
       GL_OIDC_DOMAINS: ${GL_OIDC_DOMAINS:-}
       GL_PUBLIC_URL: ${GL_PUBLIC_URL:-http://localhost:3000}
-    volumes: ["accounts:/app/accounts"]       # accounts survive a rebuild
+    volumes:                                  # these survive a new container; "docker compose down -v" deletes them
+      - accounts:/app/accounts
+      - data:/app/data                        # uploads, mappings, tags, acknowledgements, the activity log
+      - reports:/app/reports
+    # The model in the volume may come from an older version of the code, so it is built again (a few seconds).
+    # If that fails, the app still starts on the old one.
+    command: sh -c "python -m growthlens.pipeline; exec uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 1"
     restart: unless-stopped
   web:
     build: { context: ., dockerfile: Dockerfile.web }
@@ -31,3 +37,5 @@ services:
     restart: unless-stopped
 volumes:
   accounts:
+  data:
+  reports:

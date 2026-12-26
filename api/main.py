@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
@@ -610,6 +611,8 @@ def ask(body: Ask, request: Request):
         return out
     except nlq.UnsafeSQL as e:
         raise HTTPException(400, f"Blocked: {e}")
+    except nlq.Busy as e:
+        raise HTTPException(429, str(e))
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception as e:  # bad SQL from a user edit
@@ -702,7 +705,7 @@ async def hub_preview(request: Request, file: UploadFile = File(...)):
                 raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
             fh.write(chunk)
     try:
-        df = mapping.read_any(dest)
+        df = await run_in_threadpool(mapping.read_any, dest)       # a big Excel file takes seconds; others carry on
     except Exception as e:
         dest.unlink(missing_ok=True)
         raise HTTPException(400, f"Could not read the file: {e}")
@@ -729,6 +732,7 @@ class Commit(BaseModel):
     filename: str
     source_type: str
     mapping: dict[str, str]   # canonical field -> file column
+    approve_gap: bool = False  # "the missing weeks are right" (growthlens/filecheck.py, holds)
 
 
 def _hub_check(body: Commit, src: Path) -> tuple[dict, list[str], dict]:
@@ -746,7 +750,7 @@ def _hub_check(body: Commit, src: Path) -> tuple[dict, list[str], dict]:
                 "mapping": {f: {"column": c, "confidence": 1.0} for f, c in body.mapping.items()}, "score": 1.0}
     mapped = mapping.apply_mapping(df, proposal)
     try:
-        return filecheck.check_or_first(mapped, body.source_type), cols, proposal
+        return {**filecheck.check_or_first(mapped, body.source_type), **filecheck.holds(mapped, body.source_type)}, cols, proposal
     except ValueError as e:
         raise bad(e)
 
@@ -767,6 +771,8 @@ def hub_commit(body: Commit, request: Request):
                                  + " ".join(filecheck.lines(checked)[1:])
                                  + (" This is the demo. A real company's files go in a folder of their own: see "
                                     "docs/REAL_DATA.md." if config.IS_DEMO else ""))
+    if checked["hold"] and not (checked["approvable"] and body.approve_gap):
+        raise HTTPException(400, "Nothing was loaded. " + ". ".join(checked["hold"]))
     mapping.save_mapping(cols, proposal)
     dest_dir = config.UPLOAD_DIR / body.source_type
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -779,5 +785,5 @@ def hub_commit(body: Commit, request: Request):
         shutil.move(dest, src)  # roll back: the file stays pending, the model is untouched
         raise HTTPException(400, f"Load failed, nothing changed: {e}")
     audit.log("file_loaded", actor(request), file=body.filename, source_type=body.source_type,
-              saved_to=config.rel(dest), run_id=result["run_id"])
+              saved_to=config.rel(dest), run_id=result["run_id"], **({"approved_gap": checked["hold"]} if checked["hold"] else {}))
     return {"saved_to": config.rel(dest), "pipeline": result}

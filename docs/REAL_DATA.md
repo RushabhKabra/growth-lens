@@ -63,7 +63,7 @@ Restart the app after changing it.
 GL_DATA_DIR=~/growth-lens-data/acme .venv/bin/python -m growthlens.filecheck ~/Documents/your-file.csv
 ```
 
-It says how the columns were read, how many rows the app could use, and why the rest would be left out. It changes nothing, and it prints names and codes from the file but never sales figures. The **Sources and mapping** page shows the same check before you load. A file with no usable rows isn't loaded.
+It says how the columns were read, how many rows the app could use, and why the rest would be left out. It changes nothing, and it prints names and codes from the file but never sales figures. The **Sources and mapping** page shows the same check before you load. A file with no usable rows isn't loaded. Nor is one with a date in the future, because the market data's last week decides what "latest 52 weeks" means. Market data that would leave more than 4 weeks empty is loaded only after you confirm the dates.
 
 ## What each file needs
 

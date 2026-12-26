@@ -1,12 +1,12 @@
 # System design: Growth Lens
 
-_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **The target design is a proposal; none of it is built yet.**_
+_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **Phase 1 is built (0.17.0). The rest of the target design is a proposal.** Sections 1 to 3 describe the app before phase 1._
 
 ## Summary
 
 **Keep the shape: one API, one web app, DuckDB, files.** It handled 30 times today's data in testing. The risks are not about scale. They are about a bad file, two jobs at once, one expensive question, and a lost disk.
 
-Fix these first:
+These came first, and phase 1 fixed them:
 
 1. **One mistyped year ruins every number.** One row dated 2027 instead of 2026 passed the file check, and 52-week sales went from $25.9M to $775. [Confirmed]
 2. **An Assistant question can run without limit.** A permitted query was still running when the 25-second test ended. [Confirmed]
@@ -127,8 +127,8 @@ Same services, same languages, no new server. Three ideas are new: **check befor
 
 ### Loading data safely
 
-1. **Check the file.** Hold a file with any week in the future, or one that jumps more than 4 weeks past the data already loaded. Someone can approve a real gap.
-2. **Take a lock that every process respects:** an operating-system file lock on `.build.lock`. It frees itself if the job dies. Use a different temporary name for each run.
+1. **Check the file.** Hold a file with any week in the future, or one that jumps more than 4 weeks past the data already loaded. Someone can approve a real gap. _Built (`growthlens/filecheck.py`, `holds`). The week in progress is allowed, and only market data is checked for gaps. A future date also stops the rebuild itself, so a file put straight in the folder can't get through._
+2. **Take a lock that every process respects:** an operating-system file lock on `.build.lock`. It frees itself if the job dies. _Built, as `growth_lens.lock` beside the model. With the lock, one temporary name is enough._
 3. **Build** the model exactly as now.
 4. **Check the result before publishing.** Stop if the latest week is in the future, if sales for weeks already loaded move by more than 20%, or if issues more than triple. An analyst can override with a note in the audit log. [Assumption] The limits need tuning on real restatements.
 5. **Work out the planner,** then publish by switching `current` to the new snapshot in one step.
@@ -152,10 +152,10 @@ The guard decides what a query may touch. It also needs limits on what it may sp
 |---|---|---|
 | Time | 10 s | A timer calls DuckDB's `interrupt()`, tested on the runaway query above |
 | Memory | 512 MB, or less on the free host | Set before the settings are locked |
-| At once | 2, and 1 per person | A counter; others get "busy, try again" |
+| At once | 2 | A counter; others get "busy, try again". One per person can wait until somebody hogs both |
 | Rows | 500 | Already there |
 
-The MCP server and the page share the same function, so they should share the limits.
+_Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share these limits, but each is its own program, so each has its own two places. `GL_ASK_SECONDS` changes the time.
 
 ### Why not Postgres?
 
@@ -171,14 +171,16 @@ The MCP server and the page share the same function, so they should share the li
 
 ## 6. When things go wrong
 
-| Failure | Today | Target |
+"Before" is before phase 1. Rows marked * are now as in the last column; the others wait for phase 2.
+
+| Failure | Before | Target |
 |---|---|---|
-| File with a wrong date | Goes live | Held with the reason |
+| File with a wrong date * | Goes live | Held with the reason |
 | Rebuild fails from the Data hub | File goes back, old model stays | Same |
-| Rebuild fails from the inbox | Old model stays, but the file remains in `uploads/` [Code] | File is held |
-| Two rebuilds at once | One crashes | The second waits |
-| Runaway question | Runs without limit | Stopped at 10 s |
-| Container replaced | Uploads and tags lost | Kept on a volume |
+| Rebuild fails from the inbox * | Old model stays, but the file remains in `uploads/` [Code] | Files go back to the inbox |
+| Two rebuilds at once * | One crashes | The second waits |
+| Runaway question * | Runs without limit | Stopped at 10 s |
+| Container replaced * | Uploads and tags lost | Kept on a volume |
 | Disk lost | Everything lost | Restored from last night |
 | Monday job never runs | Nobody is told | Alert by 08:00 if there is no new report |
 | API down | Pages fail | Same. One server is acceptable for this use, and restarts are automatic |
@@ -191,13 +193,13 @@ The MCP server and the page share the same function, so they should share the li
 
 | Phase | Work | Start when |
 |---|---|---|
-| **1. Stop wrong numbers and loss** | Date limits on files. Time limit on questions. Lock across processes. Data volume in Compose. Uploads read off the main loop. `make weekly` in the scheduled jobs | Now |
+| **1. Stop wrong numbers and loss (built)** | Date limits on files. Time limit on questions. Lock across processes. Data volume in Compose. Uploads read off the main loop. `make weekly` in the scheduled jobs | Done |
 | **2. Safe publishing** | Publish check, snapshots with rollback, planner worked out before publishing, `state.db`, nightly backup with a practised restore, `/api/ready` and the Monday alert | Before the first real company's data |
 | **3. Background loads** | A separate worker process, with progress on the page | A load takes over 30 s |
 | **4. Faster planner** | Work out only the brand, segment and market groups whose data changed | Planner over 60 s, likely from more retailers or brands |
 | **5. More API servers** | Snapshots in shared storage, state in Postgres | One server can't keep pages under 3 s, or downtime becomes unacceptable |
 
-Each phase 1 item needs a test that fails today: the 2027 row, the runaway query, and two processes rebuilding together.
+Phase 1's tests are in `tests/test_safe_loading.py`, and `scripts/compose_keeps_data.sh` replaces the container and checks that a tag and a report are still there.
 
 ## 8. What not to build
 

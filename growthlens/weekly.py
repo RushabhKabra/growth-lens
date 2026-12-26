@@ -5,7 +5,7 @@
 1. Each file in data/inbox/ is matched to a saved column mapping (from the Data hub).
    A file with a new layout is auto-mapped only if every required field matches with
    high confidence; otherwise it stays in the inbox and is listed under "needs mapping".
-   So does a file where no row can be used (growthlens/filecheck.py says why).
+   So does a file where no row can be used, or with dates that can't be right (growthlens/filecheck.py says why).
 2. Matched files move to data/uploads/<type>/. Overlapping keys: the newest file wins.
 3. The pipeline rebuilds the model, runs the checks and updates the issue register.
 4. The weekly report (PDF + Excel) is built, with a "since the last report" section.
@@ -34,6 +34,15 @@ def _unusable(path, proposal: dict, result: dict) -> dict:
 def sort_inbox() -> dict:
     config.INBOX_DIR.mkdir(parents=True, exist_ok=True)
     moved, waiting = [], []
+
+    def held(p, proposal: dict) -> bool:
+        h = filecheck.holds(mapping.apply_mapping(mapping.read_any(p), proposal), proposal["source_type"])
+        if h["hold"]:
+            fix = ". If they are right, load it on Sources and mapping and confirm there" if h["approvable"] else ""
+            waiting.append({"file": p.name, "reason": "held: " + ". ".join(h["hold"]) + fix,
+                            "best_guess": proposal["source_type"], "missing": []})
+        return bool(h["hold"])
+
     for p in sorted(config.INBOX_DIR.iterdir()):
         if p.name.startswith(".") or p.suffix.lower() not in (".csv", ".xlsx"):
             continue
@@ -52,12 +61,16 @@ def sort_inbox() -> dict:
             if not result["usable"]:
                 waiting.append(_unusable(p, guess, result))
                 continue
+            if held(p, guess):
+                continue
             mapping.save_mapping(cols, guess)
             proposal, how = guess, "auto-mapped with high confidence and saved"
         if how == "saved mapping":
             result = _check(p, proposal)
             if not result["usable"]:
                 waiting.append(_unusable(p, proposal, result))
+                continue
+            if held(p, proposal):
                 continue
         dest_dir = config.UPLOAD_DIR / proposal["source_type"]
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -73,7 +86,12 @@ def run() -> dict:
         raise company.NeedsData(f"Nothing is loaded for {company.settings()['name']} yet. Start the app and load the market "
                                 "data on Sources and mapping, then use the inbox")
     inbox = sort_inbox()
-    checks = pipeline.run()
+    try:
+        checks = pipeline.run()
+    except Exception:                          # the old model is untouched; don't let a bad file spoil the next run too
+        for f in inbox["loaded"]:
+            shutil.move(config.OUT_ROOT / f["saved_to"], config.INBOX_DIR / f["file"])
+        raise
     rep = report.run()
     return {"inbox": inbox, "checks": checks,
             "report": {k: rep[k] for k in ("week", "pdf", "xlsx", "since_last", "alerts")}}

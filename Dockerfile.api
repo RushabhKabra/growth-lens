@@ -10,7 +10,7 @@ COPY sql ./sql
 COPY config ./config
 COPY data/reference ./data/reference
 RUN python -m growthlens.generate && python -m growthlens.pipeline && python -m growthlens.prebuild
-RUN useradd --create-home app && mkdir -p /app/accounts && chown -R app /app
+RUN useradd --create-home app && mkdir -p /app/accounts /app/reports && chown -R app /app
 USER app
 EXPOSE 8000
 # Inside the compose network only; the web container is the one exposed.

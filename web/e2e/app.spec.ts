@@ -233,6 +233,20 @@ test("the upload page says when no row can be used, and won't load the file", as
   await expect(page.getByTestId("hub-commit")).toBeDisabled();
 });
 
+test("data hub holds market data with dates that can't be right", async ({ page }) => {
+  const file = (week: string) => ({ name: "market.csv", mimeType: "text/csv", buffer: Buffer.from(
+    `Market,UPC,Period Ending,Dollar Sales,Unit Sales\nNorthway Grocers - Ontario,062345001074,${week},100,20\n`) });
+  await page.goto("/hub");
+  await page.getByTestId("hub-file").setInputFiles(file("2099-12-12"));
+  await expect(page.getByTestId("hub-hold")).toContainText("dates in the future: 2099-12-12");
+  await expect(page.getByTestId("hub-commit")).toBeDisabled();
+  await page.getByTestId("hub-file").setInputFiles(file("2016-12-10"));
+  await expect(page.getByTestId("hub-hold")).toContainText("weeks with no market data");
+  await expect(page.getByTestId("hub-commit")).toBeDisabled();
+  await page.getByLabel("The dates are right, load it anyway").check();
+  await expect(page.getByTestId("hub-commit")).toBeEnabled();              // not pressed: it would change the demo data
+});
+
 test("a tag added before a slow page load finishes stays on screen", async ({ page }) => {
   const tag = "E2E slow load";
   await page.request.post("/api/attributes/delete", { data: { name: tag } });

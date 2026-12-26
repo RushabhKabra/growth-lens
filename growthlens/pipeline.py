@@ -7,13 +7,19 @@ from __future__ import annotations
 import json
 import os
 import threading
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
-from . import calendar, company, weather, config, db, mapping, quality
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
+from . import calendar, company, weather, config, db, filecheck, mapping, quality
 
 DEFAULT_FILES = {
     "syndicated": "syndicated_market.csv",
@@ -66,9 +72,23 @@ def _week_span(mapped: pd.DataFrame) -> tuple[str | None, str | None]:
 _LOCK = threading.Lock()
 
 
+@contextmanager
+def _one_build():
+    """One rebuild at a time, whichever program asks: the app, `make weekly` or a scheduled job. The others wait.
+    The system frees the lock if its holder dies, so a crash can't leave it stuck."""
+    with _LOCK:
+        if fcntl is None:                                  # Windows: one program at a time is up to the user
+            yield
+            return
+        config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with config.DB_PATH.with_suffix(".lock").open("w") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            yield
+
+
 def run() -> dict:
     """Builds into a side file, then swaps it in, so readers never see a half-built model."""
-    with _LOCK:
+    with _one_build():
         if not collect_files()["syndicated"]:
             raise company.NeedsData("Load the market data first: every page is built on it")
         building = config.DB_PATH.with_suffix(".building.duckdb")
@@ -130,6 +150,9 @@ def _build(path: Path) -> dict:
             frames = []
             for p in paths:
                 mapped, proposal = mapping.map_file(p, source_type)
+                if future := filecheck.future_weeks(mapped):         # would move every page's "latest 52 weeks"
+                    raise ValueError(f"{p.name} has dates in the future: {', '.join(future[:3])}. Correct or remove "
+                                     f"the file ({config.rel(p)}), then run this again")
                 frames.append(mapped)
                 first, last = _week_span(mapped)
                 load_log.append({"file": p.name, "source_type": source_type, "rows": proposal["rows"],

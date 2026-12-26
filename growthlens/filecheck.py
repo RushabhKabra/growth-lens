@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
-from . import config, db, mapping
+from . import config, db, feeds, mapping
 
 PROVINCES = "ON, QC, AB, BC, SK, MB, NS, NB, PE, NL"
 
@@ -99,6 +100,40 @@ def check(mapped: pd.DataFrame, source_type: str, con=None) -> dict:
             con.unregister("check_raw")
 
 
+MAX_GAP_WEEKS = 4        # missing weeks in a row before market data is held for a person to confirm
+
+
+def future_weeks(mapped: pd.DataFrame) -> list[str]:
+    """Dates that haven't happened yet. The week in progress is allowed, since its week-ending date is still ahead."""
+    limit = feeds.as_of() + timedelta(days=6)
+    return sorted({str(d) for f in mapping.DATE_FIELDS if f in mapped for d in mapped[f].dropna() if d > limit})
+
+
+def holds(mapped: pd.DataFrame, source_type: str) -> dict:
+    """{"hold": [reasons], "approvable"}: dates that would move every page's numbers, so the file waits.
+
+    The market data's first and last week set the calendar: one row a year ahead leaves the "latest 52 weeks" empty.
+    A future date is always a mistake. A long gap can be real, so a person may approve it."""
+    if future := future_weeks(mapped):
+        return {"hold": [f"It has dates in the future: {', '.join(future[:3])}{' and more' if len(future) > 3 else ''}. "
+                         "Correct them in the file, then load it again"], "approvable": False}
+    if source_type != "syndicated" or "week_ending" not in mapped:
+        return {"hold": [], "approvable": False}
+    known: set = set()
+    if config.DB_PATH.exists():
+        con = db.connect(read_only=True)
+        try:
+            known = {w for (w,) in con.execute("SELECT DISTINCT week_ending FROM stg_syndicated "
+                                               "WHERE week_ending IS NOT NULL").fetchall()}
+        finally:
+            con.close()
+    far = timedelta(weeks=MAX_GAP_WEEKS + 1)
+    gaps = lambda weeks: {(a, b) for a, b in zip(weeks, weeks[1:]) if b - a > far}
+    new = sorted(gaps(sorted(known | set(mapped.week_ending.dropna()))) - gaps(sorted(known)))   # not ones already loaded
+    return {"hold": [f"It leaves {(b - a).days // 7 - 1} weeks with no market data between {a} and {b}. Check the dates"
+                     for a, b in new[:3]], "approvable": bool(new)}
+
+
 def check_or_first(mapped: pd.DataFrame, source_type: str) -> dict:
     """check(), or for the first file of a new company, a check against its product list alone."""
     if config.DB_PATH.exists():
@@ -146,7 +181,10 @@ def main(argv: list[str] | None = None) -> int:
         print("The model is in use by another program. Stop the app, then try again.")
         return 2
     print("\n".join(lines(result)))
-    return 0 if result["usable"] == result["rows"] else 1
+    held = holds(mapped, prop["source_type"])["hold"]
+    for reason in held:
+        print(f"It would not be loaded as it is. {reason}.")
+    return 0 if result["usable"] == result["rows"] and not held else 1
 
 
 if __name__ == "__main__":
