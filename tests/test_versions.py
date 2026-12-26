@@ -202,7 +202,9 @@ def test_a_backup_rebuilds_to_the_same_numbers(tmp_path, monkeypatch, accounts):
 def test_an_encrypted_backup_opens_only_with_its_password(tmp_path, monkeypatch, accounts):
     monkeypatch.setenv("GL_BACKUP_PASSWORD", "a long enough password")
     out = backup.make(tmp_path / "b")
-    assert out["encrypted"] and out["accounts"] and b"vera" not in open(out["file"], "rb").read()
+    assert out["encrypted"] and out["accounts"]
+    body = open(out["file"], "rb").read()
+    assert body.startswith(backup.MAGIC) and b"\x1f\x8b\x08" not in body[len(backup.MAGIC) + 16:]     # no readable archive inside
     assert "users.json" in backup.restore(out["file"], tmp_path / "ok")["files"]
     monkeypatch.setenv("GL_BACKUP_PASSWORD", "another password")
     assert "Wrong GL_BACKUP_PASSWORD" in backup.check(out["file"])
