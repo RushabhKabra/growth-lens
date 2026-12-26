@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Does what people add survive a new container? Adds a tag and a report file, replaces the API container, looks again.
+# Does what people add survive a new container? Adds a tag and a report file, replaces the API container, looks again, then runs a load in the background.
 # Runs under its own project name, so it never touches a real deployment's volumes. CI runs it on every push.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -32,4 +32,16 @@ assert b"Keep me" in u.urlopen("http://127.0.0.1:8000/api/attributes").read(), "
 assert (config.REPORT_DIR / "keep.txt").exists(), "the report is gone"
 assert u.urlopen("http://127.0.0.1:8000/api/overview").status == 200
 print("Kept: the tag and the report are still there in the new container")
+PY
+# A load in the background, as the pages start it (growthlens/loads.py), works as the container's own user
+docker compose exec -T api python - <<'PY'
+import json, time, urllib.request as u
+at = "http://127.0.0.1:8000"
+def load(): return json.load(u.urlopen(at + "/api/loads/current"))
+assert u.urlopen(u.Request(at + "/api/pipeline/run", b'{"background": true}', {"content-type": "application/json"})).status == 202
+end = time.time() + 180
+while (now := load())["status"] == "running" and time.time() < end:
+    time.sleep(1)
+assert now["status"] == "done", now
+print(f"Loaded in the background in {now['seconds']} s")
 PY

@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Card, PageHead, Status } from "@/components/ui";
-import PublishAnyway from "@/components/PublishAnyway";
-import { Held, postJSON, useApi } from "@/lib/api";
+import LoadStatus from "@/components/LoadStatus";
+import { postJSON, useApi } from "@/lib/api";
+import { useLoad } from "@/lib/load";
 import { useCanEdit } from "@/lib/me";
 import { useCompany } from "@/lib/company";
 import { num } from "@/lib/format";
@@ -50,7 +51,7 @@ export default function HubPage() {
   const [checkErr, setCheckErr] = useState<string | null>(null);
   const ready = !!preview && !!type && (src.data?.required[type] ?? ["?"]).every((f) => map[f]);
   useEffect(() => {
-    setCheck(null); setCheckErr(null); setApproved(false); setHeld(null);
+    setCheck(null); setCheckErr(null); setApproved(false);
     if (!ready || !preview) return;
     let live = true;
     const mapping = Object.fromEntries(Object.entries(map).filter(([, c]) => c));
@@ -59,17 +60,17 @@ export default function HubPage() {
     return () => { live = false; };
   }, [ready, preview, type, map]);
 
-  const [held, setHeld] = useState<string | null>(null);
-  const commit = async (note = "") => {
+  const loads = useLoad(!!canEdit && src.data?.uploads !== false, (l) => {
+    setMsg(l.kind === "file" ? `Loaded into ${l.result?.saved_to}. Mapping saved for next time. Pipeline re-ran: ${l.result?.pipeline?.issues} issues in the log.`
+      : `Rebuilt: ${l.result?.issues} issues in the log.`);
+    if (l.file === preview?.filename) setPreview(null);
+    setNonce((n) => n + 1);
+  });
+  const commit = () => {
     if (!preview) return;
-    setBusy(true); setErr(null);
-    try {
-      const mapping = Object.fromEntries(Object.entries(map).filter(([, c]) => c));
-      const r = await postJSON<{ saved_to: string; pipeline: { issues: number } }>("/api/hub/commit", { upload_id: preview.upload_id, filename: preview.filename, source_type: type, mapping, approve_gap: approved, approve_note: note });
-      setHeld(null);
-      setMsg(`Loaded into ${r.saved_to}. Mapping saved for next time. Pipeline re-ran: ${r.pipeline.issues} issues in the log.`);
-      setPreview(null); setNonce((n) => n + 1);
-    } catch (e) { if (e instanceof Held) setHeld(e.message); else setErr(String((e as Error).message)); } finally { setBusy(false); }
+    setErr(null); setMsg(null);
+    const mapping = Object.fromEntries(Object.entries(map).filter(([, c]) => c));
+    loads.start("/api/hub/commit", { upload_id: preview.upload_id, filename: preview.filename, source_type: type, mapping, approve_gap: approved, background: true });
   };
 
   const fields = src.data?.schemas[type] ?? [];
@@ -79,6 +80,7 @@ export default function HubPage() {
   return (
     <>
       <PageHead title="Sources and mapping" lede="Upload a CSV or Excel file. Growth Lens guesses the source type, maps its columns to one model (product, geography, retailer, week, measures), and remembers the mapping for the next file with the same layout." />
+      <LoadStatus loads={loads} />
       <Status loading={src.loading} error={src.error} />
       {src.data?.setup && (
         <Card title={`Getting ${src.data.setup.company} started`}>
@@ -161,9 +163,8 @@ export default function HubPage() {
               <table><thead><tr>{preview.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
                 <tbody>{preview.sample.map((r, i) => <tr key={i}>{preview.columns.map((c) => <td key={c}>{String(r[c])}</td>)}</tr>)}</tbody></table>
             </div>
-            {held && <div style={{ marginTop: 14 }}><PublishAnyway why={held} busy={busy} onApprove={commit} /></div>}
             <div className="toolbar" style={{ marginTop: 12 }}>
-              <button onClick={() => commit()} disabled={busy || missing.length > 0 || check?.usable === 0 || (!!check?.hold.length && !approved)} data-testid="hub-commit">Save mapping and load</button>
+              <button onClick={commit} disabled={busy || loads.busy || missing.length > 0 || check?.usable === 0 || (!!check?.hold.length && !approved)} data-testid="hub-commit">Save mapping and load</button>
               <button className="secondary" onClick={() => setPreview(null)}>Cancel</button>
               {missing.length > 0 && <span className="error">Map the required fields: {missing.join(", ")}</span>}
             </div>

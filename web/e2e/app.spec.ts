@@ -233,6 +233,9 @@ test("the upload page says when no row can be used, and won't load the file", as
   await expect(page.getByTestId("hub-commit")).toBeDisabled();
 });
 
+const LOAD = { id: "l1", kind: "rebuild", who: "Priya", file: null, step: null, steps: ["Reading the files", "Checking the data"], seconds: 3,
+  usual_seconds: 18, started_at: "2026-12-26T09:00:00", error: null, result: null };
+
 test("data hub holds market data with dates that can't be right", async ({ page }) => {
   const file = (week: string) => ({ name: "market.csv", mimeType: "text/csv", buffer: Buffer.from(
     `Market,UPC,Period Ending,Dollar Sales,Unit Sales\nNorthway Grocers - Ontario,062345001074,${week},100,20\n`) });
@@ -244,7 +247,15 @@ test("data hub holds market data with dates that can't be right", async ({ page 
   await expect(page.getByTestId("hub-hold")).toContainText("weeks with no market data");
   await expect(page.getByTestId("hub-commit")).toBeDisabled();
   await page.getByLabel("The dates are right, load it anyway").check();
-  await expect(page.getByTestId("hub-commit")).toBeEnabled();              // not pressed: it would change the demo data
+  await expect(page.getByTestId("hub-commit")).toBeEnabled();
+  const now = { ...LOAD, kind: "file", file: "market.csv", status: "running", step: "Reading the files" };
+  await page.route("**/api/loads/current", (route) => route.fulfill({ json: now }));
+  await page.route("**/api/hub/commit", (route) => {                       // answered here: it would change the demo data
+    expect(route.request().postDataJSON()).toMatchObject({ approve_gap: true, background: true });
+    return route.fulfill({ status: 202, json: now });
+  });
+  await page.getByTestId("hub-commit").click();
+  await expect(page.getByTestId("load-progress")).toBeInViewport();        // the button is far below it
 });
 
 test("a tag added before a slow page load finishes stays on screen", async ({ page }) => {
@@ -311,22 +322,48 @@ test("promotions show where the extra units came from and the retailer's side", 
   await expect(page.getByTestId("kpi-retailer")).toContainText("funding share where both sides gain");
 });
 
-test("numbers that look wrong ask for a reason before they go live", async ({ page }) => {
-  const sent: string[] = [];
-  await page.route("**/api/pipeline/run", async (route) => {      // answered here, so the demo data stays as it is
-    const note = route.request().postDataJSON().approve_note;
-    sent.push(note);
-    await (note ? route.fulfill({ json: { run_id: "x", issues: 12 } })
-      : route.fulfill({ status: 422, json: { approvable: true, detail: "Not published, because the numbers look wrong. Sales already loaded would change." } }));
+test("a rebuild shows its steps, asks for a reason when held, and is picked up again after leaving", async ({ page }) => {
+  const sent: unknown[] = [];                                       // answered here, so the demo data stays as it is
+  let now: object | null = null;
+  await page.route("**/api/loads/current", (route) => route.fulfill({ json: now }));
+  await page.route("**/api/pipeline/run", async (route) => {
+    sent.push(route.request().postDataJSON());
+    now = { ...LOAD, status: "running", step: "Checking the data" };
+    await route.fulfill({ status: 202, json: now });
+  });
+  await page.route("**/api/loads/approve", async (route) => {
+    sent.push(route.request().postDataJSON());
+    now = { ...LOAD, id: "l2", status: "running" };
+    await route.fulfill({ status: 202, json: now });
   });
   await page.goto("/quality");
   await page.getByRole("button", { name: "Re-run pipeline and checks" }).click();
+  await expect(page.getByTestId("load-progress")).toContainText("Step 2 of 2: checking the data");
+  await expect(page.getByTestId("load-progress")).toContainText("The last one took 18 s");
+
+  await page.goto("/hub");                                          // another page, as if it had been closed
+  await expect(page.getByTestId("load-progress")).toContainText("Started by Priya");
+  now = { ...LOAD, status: "held", error: "Not published, because the numbers look wrong. Sales already loaded would change." };
   await expect(page.getByTestId("held")).toContainText("Sales already loaded would change");
   await expect(page.getByRole("button", { name: "Publish anyway" })).toBeDisabled();
   await page.getByLabel("Why they are right").fill("The vendor restated its history");
   await page.getByRole("button", { name: "Publish anyway" }).click();
-  await expect(page.getByTestId("held")).toHaveCount(0);
-  expect(sent).toEqual(["", "The vendor restated its history"]);
+  await expect(page.getByTestId("load-progress")).toContainText("Waiting to start");
+  now = { ...LOAD, id: "l2", status: "done", result: { issues: 12 } };
+  await expect(page.getByTestId("hub-msg")).toContainText("12 issues");
+  await expect(page.getByTestId("load-progress")).toHaveCount(0);
+  expect(sent).toEqual([{ background: true }, { id: "l1", note: "The vendor restated its history" }]);
+});
+
+test("a load that failed says so until somebody closes it", async ({ page }) => {
+  let closed: unknown = null;
+  await page.route("**/api/loads/current", (route) => route.fulfill({ json: { ...LOAD, kind: "file", file: "week.csv", status: "failed", error: "It stopped before it finished, so nothing changed." } }));
+  await page.route("**/api/loads/dismiss", (route) => { closed = route.request().postDataJSON(); return route.fulfill({ json: { ok: true } }); });
+  await page.goto("/hub");
+  await expect(page.getByTestId("load-failed")).toContainText("week.csv");
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByTestId("load-failed")).toHaveCount(0);
+  await expect.poll(() => closed).toEqual({ id: "l1" });
 });
 
 test("the versions list shows the live one and asks why before going back", async ({ page }) => {

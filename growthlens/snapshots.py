@@ -19,7 +19,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import audit, config, db, register
+from . import audit, config, db, register, state
 
 try:
     import fcntl
@@ -42,17 +42,56 @@ _LOCK = threading.Lock()
 
 
 @contextmanager
-def one_at_a_time():
+def one_at_a_time(wait: bool = True):
     """One rebuild, rollback or backup at a time, whichever program asks: the app, `make weekly` or a scheduled job.
-    The others wait. The system frees the lock if its holder dies, so a crash can't leave it stuck."""
-    with _LOCK:
+    The others wait. The system frees the lock if its holder dies, so a crash can't leave it stuck. Whoever takes it
+    next first puts back the files of a load that died. With wait=False, gives False at once if somebody has it."""
+    if not _LOCK.acquire(blocking=wait):
+        yield False
+        return
+    try:
         if fcntl is None:                                  # Windows: one program at a time is up to the user
-            yield
+            take_back_files()
+            yield True
             return
         config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         with config.DB_PATH.with_suffix(".lock").open("w") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
-            yield
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            except BlockingIOError:
+                yield False
+                return
+            take_back_files()
+            yield True
+    finally:
+        _LOCK.release()
+
+
+def bring_in(files: list[tuple[Path, Path]]) -> None:
+    """Move new files in for the build. Written down first, so they can be taken back even if this program dies."""
+    with state.edit("bringing_in") as doc:
+        doc["files"] = [[str(a.absolute()), str(b.absolute())] for a, b in files]
+    for a, b in files:
+        b.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(a, b)
+
+
+def keep_files() -> None:
+    with state.edit("bringing_in") as doc:
+        doc.clear()
+
+
+def take_back_files() -> None:
+    """The load they came with isn't live: put them back where they were."""
+    files = state.get("bringing_in").get("files")
+    if not files:
+        return
+    live = {(f["source_type"], f["file"]) for s in listing() if s["live"] for f in s["files"]}
+    for a, b in ((Path(a), Path(b)) for a, b in files):
+        if b.exists() and (b.parent.name, b.name) not in live:          # it may have died just after going live
+            a.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(b, a)
+    keep_files()
 
 
 def folder() -> Path:

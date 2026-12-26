@@ -2,6 +2,14 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.19.0: loads in the background (2026-12-26)
+Phase 3 of docs/SYSTEM_DESIGN.md.
+- Loading a file or re-running the pipeline happens in a separate program. The page shows the step, the time so far and how long the last one took. You can leave the page and come back, and other analysts see the same progress.
+- A load that is held or fails stays on Sources and mapping and Data health until somebody answers or closes it. The uploaded file is kept while it waits.
+- If a load dies, for example because memory runs out, the live numbers don't change, the file goes back to where it was, and the page and `make watch` say so. Before, the file stayed in `uploads/` and went into the next rebuild.
+- Two Power BI exports at once no longer break each other.
+- API: `background: true` on `/api/hub/commit` and `/api/pipeline/run` answers 202 at once, and `GET /api/loads/current` says how far it is. Without it they wait for the result, as before.
+
 ## 0.18.0: versions, backups and alerts (2026-12-26)
 Phase 2 of docs/SYSTEM_DESIGN.md.
 - New numbers are checked before they go live. If weeks already loaded move by more than 20%, a new week is far from the retailer's usual one, the latest week goes backwards or data issues more than triple, the old numbers stay until a person says why the new ones are right.

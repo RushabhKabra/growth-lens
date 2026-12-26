@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from datetime import datetime
 
 from . import company, config, filecheck, mapping, pipeline, report, snapshots
@@ -32,6 +31,7 @@ def _unusable(path, proposal: dict, result: dict) -> dict:
 
 
 def sort_inbox() -> dict:
+    """Which files can be loaded, and where each will be kept. Moves nothing: pipeline.run does."""
     config.INBOX_DIR.mkdir(parents=True, exist_ok=True)
     moved, waiting = [], []
 
@@ -72,10 +72,7 @@ def sort_inbox() -> dict:
                 continue
             if held(p, proposal):
                 continue
-        dest_dir = config.UPLOAD_DIR / proposal["source_type"]
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / f"{datetime.now():%Y%m%d-%H%M%S}_{p.name}"
-        shutil.move(p, dest)
+        dest = config.UPLOAD_DIR / proposal["source_type"] / f"{datetime.now():%Y%m%d-%H%M%S}_{p.name}"
         moved.append({"file": p.name, "source_type": proposal["source_type"], "mapping": how,
                       "saved_to": config.rel(dest)})
     return {"loaded": moved, "needs_mapping": waiting}
@@ -86,12 +83,8 @@ def run() -> dict:
         raise company.NeedsData(f"Nothing is loaded for {company.settings()['name']} yet. Start the app and load the market "
                                 "data on Sources and mapping, then use the inbox")
     inbox = sort_inbox()
-    try:
-        checks = pipeline.run()
-    except Exception:                          # the old model is untouched; don't let a bad file spoil the next run too
-        for f in inbox["loaded"]:
-            shutil.move(config.OUT_ROOT / f["saved_to"], config.INBOX_DIR / f["file"])
-        raise
+    # if this fails the files go back to the inbox, so a bad one can't spoil the next run too
+    checks = pipeline.run(who="weekly run", add=[(config.INBOX_DIR / f["file"], config.OUT_ROOT / f["saved_to"]) for f in inbox["loaded"]])
     rep = report.run()
     return {"inbox": inbox, "checks": checks,
             "report": {k: rep[k] for k in ("week", "pdf", "xlsx", "since_last", "alerts")}}

@@ -65,41 +65,67 @@ def _week_span(mapped: pd.DataFrame) -> tuple[str | None, str | None]:
     return str(mapped[col].min()), str(mapped[col].max())
 
 
-def run(approve: str = "", who: str = "command line") -> dict:
+STEPS = ("Reading the files", "Building the tables", "Checking the data", "Comparing with the numbers that are live",
+         "Working out the planner", "Going live")
+
+
+def run(approve: str = "", who: str = "command line", add: list[tuple[Path, Path]] = (), tell=lambda step: None) -> dict:
     """Build beside the live model, check it, work out the slow parts, then make it live in one step. If the check
-    fails, snapshots.Held says why and the live model stays, unless `approve` gives a person's reason to go ahead."""
+    fails, snapshots.Held says why and the live model stays, unless `approve` gives a person's reason to go ahead.
+    `add` is new files, each (where it is, where to keep it): they stay only if this goes live. `tell` hears each step."""
     with snapshots.one_at_a_time():
-        if not collect_files()["syndicated"]:
-            raise company.NeedsData("Load the market data first: every page is built on it")
-        folder, started = snapshots.folder(), time.time()
-        folder.mkdir(parents=True, exist_ok=True)
-        building = folder / ".building.duckdb"
-        building.unlink(missing_ok=True)
+        started = time.time()
         try:
-            result = _build(building)
-            why = snapshots.problems(building)
-            if why and not approve.strip():
-                raise snapshots.Held(". ".join(why))
-            new = folder / f"{result['run_id']}.duckdb"
-            os.replace(building, new)
+            if add:
+                snapshots.bring_in(add)
+            return _run(approve, who, tell, started)
         except BaseException as e:
-            building.unlink(missing_ok=True)
-            _record("held" if isinstance(e, snapshots.Held) else "failed", started)
+            snapshots.take_back_files()
+            if not isinstance(e, company.NeedsData):
+                record("held" if isinstance(e, snapshots.Held) else "failed", time.time() - started)
             raise
-        if slow := prebuild.ahead(new):
+
+
+def _run(approve: str, who: str, tell, started: float) -> dict:
+    if not collect_files()["syndicated"]:
+        raise company.NeedsData("Load the market data first: every page is built on it")
+    folder = snapshots.folder()
+    folder.mkdir(parents=True, exist_ok=True)
+    building = folder / ".building.duckdb"
+    models = building.with_suffix(".models.pkl")
+    for p in (building, models):
+        p.unlink(missing_ok=True)
+    try:
+        result = _build(building, tell)
+        tell(STEPS[3])
+        why = snapshots.problems(building)
+        if why and not approve.strip():
+            raise snapshots.Held(". ".join(why))
+        tell(STEPS[4])
+        if slow := prebuild.ahead(building):
             print(f"The planner wasn't worked out ahead ({slow}); its page does it when opened", file=sys.stderr)
-        approved = {"approved": {"by": who, "note": approve.strip()[:300], "why": why}} if why else {}
-        snapshots.publish(new, code=prebuild.code_version(), **approved)
-        _record("published", started)
-        if approved:
-            audit.log("published_anyway", who, run_id=result["run_id"], note=approve.strip()[:300], why=why)
-        return result
+    except BaseException:
+        for p in (building, models):
+            p.unlink(missing_ok=True)
+        raise
+    tell(STEPS[5])
+    new = folder / f"{result['run_id']}.duckdb"            # a version only from here on
+    if models.exists():
+        os.replace(models, new.with_suffix(".models.pkl"))
+    os.replace(building, new)
+    approved = {"approved": {"by": who, "note": approve.strip()[:300], "why": why}} if why else {}
+    snapshots.publish(new, code=prebuild.code_version(), **approved)
+    snapshots.keep_files()
+    record("published", time.time() - started)
+    if approved:
+        audit.log("published_anyway", who, run_id=result["run_id"], note=approve.strip()[:300], why=why)
+    return result
 
 
-def _record(result: str, started: float) -> None:
+def record(result: str, seconds: float) -> None:
     with state.edit("last_load") as doc:
         doc.clear()
-        doc.update(at=state.now(), result=result, seconds=round(time.time() - started, 1))
+        doc.update(at=state.now(), result=result, seconds=round(seconds, 1))
 
 
 def needed() -> bool:
@@ -134,7 +160,8 @@ def first_model(mapped: pd.DataFrame):
         raise
 
 
-def _build(path: Path) -> dict:
+def _build(path: Path, tell=lambda step: None) -> dict:
+    tell(STEPS[0])
     con = db.connect(path=path)
     load_log = []
     try:
@@ -169,6 +196,7 @@ def _build(path: Path) -> dict:
                                  "first_week": first, "last_week": last})
             stage(con, source_type, frames)
 
+        tell(STEPS[1])
         db.run_script(con, "10_dimensions.sql")
         company.check_products(con)
         weeks = con.execute("SELECT count(*) FROM dim_week").fetchall()[0][0]
@@ -177,6 +205,7 @@ def _build(path: Path) -> dict:
                              f"before, so it needs at least {company.MIN_WEEKS}")
         db.run_script(con, "20_facts.sql")
         db.run_script(con, "30_views.sql")
+        tell(STEPS[2])
         result = quality.run_all(con, load_log)
         con.register("load_df", pd.DataFrame(load_log))
         con.execute("CREATE OR REPLACE TABLE load_log AS SELECT * FROM load_df")

@@ -7,7 +7,6 @@ from __future__ import annotations
 import hmac
 import json
 import os
-import shutil
 import time
 import urllib.parse
 import uuid
@@ -34,6 +33,7 @@ from growthlens import (
     deck,
     forecast,
     filecheck,
+    loads,
     mapping,
     nlq,
     pipeline,
@@ -102,12 +102,17 @@ async def needs_data(_request: Request, e: company.NeedsData):
 @app.exception_handler(snapshots.Held)
 async def held(_request: Request, e: snapshots.Held):
     """Built but not live. `approvable` lets the page offer to publish it anyway, with a note."""
-    return JSONResponse({"detail": f"Not published, because the numbers look wrong. {e}. The old numbers are still live.",
+    return JSONResponse({"detail": loads.HELD.format(e),
                          "approvable": True}, status_code=422)
 
 
+@app.exception_handler(loads.AlreadyRunning)
+async def already_running(_request: Request, e: loads.AlreadyRunning):
+    return JSONResponse({"detail": str(e)}, status_code=423)
+
+
 # What still answers before any data is loaded: signing in, and the pages that load it.
-NO_MODEL_NEEDED = ("/api/health", "/api/ready", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run")
+NO_MODEL_NEEDED = ("/api/health", "/api/ready", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run", "/api/loads/")
 
 
 @app.middleware("http")
@@ -117,7 +122,7 @@ async def saved_answers(request: Request, call_next):        # first here, so it
 
 # The public demo takes no files, so nobody can put a real retailer's data on it. A rebuild would also undo the
 # prebuilt models, and take minutes on a free server.
-OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run", "/api/versions/use")
+OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run", "/api/versions/use", "/api/loads/approve")
 
 
 @app.middleware("http")
@@ -153,7 +158,7 @@ ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api
                "/api/attributes/create": "analyst", "/api/attributes/assign": "analyst", "/api/attributes/delete": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/check": "analyst",
                "/api/hub/commit": "analyst",
-               "/api/versions/use": "analyst", "/api/audit": "admin"}
+               "/api/versions/use": "analyst", "/api/loads/approve": "analyst", "/api/loads/dismiss": "analyst", "/api/audit": "admin"}
 
 
 @app.middleware("http")
@@ -598,18 +603,51 @@ def sql_source(name: str):
 
 class Publish(BaseModel):
     approve_note: str = ""     # why numbers that look wrong are right (growthlens/snapshots.py)
+    background: bool = False   # answer 202 at once; GET /api/loads/current then says how far it is (growthlens/loads.py)
 
 
 @app.post("/api/pipeline/run")
 def run_pipeline(request: Request, body: Publish | None = None):
+    body = body or Publish()
+    job = {"kind": "rebuild", "who": actor(request), "note": body.approve_note}
+    if body.background:
+        return JSONResponse(loads.start(**job), status_code=202)
     try:
-        out = pipeline.run(body.approve_note if body else "", actor(request))
+        return loads.perform(job)
     except snapshots.Held:
         raise
     except ValueError as e:
         raise bad(e)
-    audit.log("pipeline_run", actor(request), run_id=out["run_id"], issues=out["issues"])
-    return out
+
+
+@app.get("/api/loads/current")
+def current_load():
+    """The load that is running, or the last one: its step, and why it was held or failed. Null if there is none."""
+    return loads.current()
+
+
+class HeldLoad(BaseModel):
+    id: str
+    note: str = ""
+
+
+@app.post("/api/loads/approve", status_code=202)
+def approve_load(body: HeldLoad, request: Request):
+    """Publish a held load after all. Runs in the background too."""
+    try:
+        return loads.approve(body.id, body.note, actor(request))
+    except KeyError:
+        raise HTTPException(404, "That load is no longer waiting. Load the file again")
+    except loads.AlreadyRunning:
+        raise
+    except ValueError as e:
+        raise bad(e)
+
+
+@app.post("/api/loads/dismiss")
+def dismiss_load(body: HeldLoad):
+    loads.dismiss(body.id)
+    return {"ok": True}
 
 
 @app.get("/api/versions")
@@ -625,6 +663,8 @@ class UseVersion(BaseModel):
 @app.post("/api/versions/use")
 def use_version(body: UseVersion, request: Request):
     """Go back to a kept version. Files loaded after it are put aside, not deleted."""
+    if loads.running():
+        raise loads.AlreadyRunning("New data is being loaded. Wait for that to finish, then try again")
     try:
         return snapshots.use(body.id, body.note, actor(request))
     except KeyError:
@@ -737,9 +777,9 @@ def _setup() -> dict | None:
 def _clean_pending() -> None:
     """Delete uploads nobody committed within an hour."""
     if PENDING.exists():
-        cutoff = time.time() - PENDING_TTL_SECONDS
+        cutoff, needed = time.time() - PENDING_TTL_SECONDS, loads.waiting_upload()
         for p in PENDING.iterdir():
-            if p.is_file() and p.stat().st_mtime < cutoff:
+            if p.is_file() and p.name != needed and p.stat().st_mtime < cutoff:
                 p.unlink(missing_ok=True)
 
 
@@ -790,6 +830,7 @@ class Commit(BaseModel):
     source_type: str
     mapping: dict[str, str]   # canonical field -> file column
     approve_note: str = ""     # as in Publish
+    background: bool = False   # as in Publish
     approve_gap: bool = False  # "the missing weeks are right" (growthlens/filecheck.py, holds)
 
 
@@ -822,6 +863,8 @@ def hub_check(body: Commit):
 
 @app.post("/api/hub/commit")
 def hub_commit(body: Commit, request: Request):
+    if body.background and loads.running():               # its own file is away while it loads: say so, not "expired"
+        raise loads.AlreadyRunning("Data is being loaded already. Wait for that to finish, then try again")
     src = _hub_file(body.upload_id)
     checked, cols, proposal = _hub_check(body, src)
     if not checked["usable"]:
@@ -832,19 +875,14 @@ def hub_commit(body: Commit, request: Request):
     if checked["hold"] and not (checked["approvable"] and body.approve_gap):
         raise HTTPException(400, "Nothing was loaded. " + ". ".join(checked["hold"]))
     mapping.save_mapping(cols, proposal)
-    dest_dir = config.UPLOAD_DIR / body.source_type
-    dest_dir.mkdir(parents=True, exist_ok=True)
     safe_name = "".join(ch for ch in Path(body.filename).stem if ch.isalnum() or ch in "-_")[:40] or "upload"
-    dest = dest_dir / f"{safe_name}_{body.upload_id}{src.suffix}"
-    shutil.move(src, dest)
+    job = {"kind": "file", "who": actor(request), "note": body.approve_note, "file": body.filename, "source_type": body.source_type,
+           "upload": str(src), "save_as": f"{safe_name}_{body.upload_id}{src.suffix}", "gap": checked["hold"]}
+    if body.background:
+        return JSONResponse(loads.start(**job), status_code=202)
     try:
-        result = pipeline.run(body.approve_note, actor(request))
+        return loads.perform(job)
     except snapshots.Held:
-        shutil.move(dest, src)  # the file waits for an answer: publish anyway, or cancel
         raise
     except Exception as e:
-        shutil.move(dest, src)  # roll back: the file stays pending, the model is untouched
         raise HTTPException(400, f"Load failed, nothing changed: {e}")
-    audit.log("file_loaded", actor(request), file=body.filename, source_type=body.source_type,
-              saved_to=config.rel(dest), run_id=result["run_id"], **({"approved_gap": checked["hold"]} if checked["hold"] else {}))
-    return {"saved_to": config.rel(dest), "pipeline": result}

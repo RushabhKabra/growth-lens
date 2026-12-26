@@ -14,7 +14,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta
 
-from . import config, db, state
+from . import config, db, loads, state
 
 REPORT_DUE_HOUR = 8         # Mondays
 BACKUP_HOURS = 36
@@ -41,6 +41,7 @@ def ready(now: datetime | None = None) -> dict:
     if not config.DB_PATH.exists():
         return {"ready": False, "reason": "no model yet"}
     try:
+        loads.current()                                    # notices a load that died without a word
         load = state.get("last_load")
     except sqlite3.Error as e:
         return {"ready": False, "reason": f"state.db can't be read: {e}"}

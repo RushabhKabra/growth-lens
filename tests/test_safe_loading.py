@@ -114,9 +114,9 @@ def test_a_wrong_date_put_straight_in_the_folder_stops_the_build():
 def test_a_failed_monday_build_puts_the_files_back(monkeypatch):
     path = market(config.INBOX_DIR, "2026-12-12", name="good.csv")
 
-    def fail():
+    def fail(*_):
         raise RuntimeError("no space left")
-    monkeypatch.setattr(pipeline, "run", fail)
+    monkeypatch.setattr(pipeline, "_build", fail)
     try:
         with pytest.raises(RuntimeError):
             weekly.run()

@@ -1,6 +1,6 @@
 # System design: Growth Lens
 
-_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **Phases 1 and 2 are built (0.17.0 and 0.18.0). Phases 3 to 5 are proposals.** Sections 1 to 3 describe the app before phase 1._
+_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **Phases 1 to 3 are built (0.17.0 to 0.19.0). Phases 4 and 5 are proposals.** Sections 1 to 3 describe the app before phase 1._
 
 ## Summary
 
@@ -136,7 +136,7 @@ Same services, same languages, no new server. Three ideas are new: **check befor
 
 Rolling back means pointing `current` at an earlier snapshot, and holding the file that caused it. _Built: `growth_lens.duckdb` is the pointer, a link into `snapshots/`. Going back is on Data health, or `python -m growthlens.snapshots`. Files loaded since then move to `held/`, and return if you go forward again. It can't undo a change to a file in `raw/`._
 
-**Cost:** a load takes 13 to 23 s longer, because the planner runs before publishing instead of when the first person opens the page. That makes a load about 15 to 20 s at today's size, which one request can carry. Past 30 s, move it to the background (phase 3).
+**Cost:** a load takes 13 to 23 s longer, because the planner runs before publishing instead of when the first person opens the page. That makes a load about 15 to 20 s at today's size, which one request can carry. Past 30 s, move it to the background (phase 3). _Built early, at about 18 s (`growthlens/loads.py`). The app writes the load down in `state.db` and starts a separate program for it, rather than keeping a worker service running: there is nothing more to run, and the memory comes back when it ends. The page shows the step and can be closed. One load runs at a time, and a second is refused with the reason. If the program dies, the live numbers stay and the uploaded file goes back, because each file is written down before it is moved in. There is no cancel button._
 
 ### Caches
 
@@ -171,7 +171,7 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 
 ## 6. When things go wrong
 
-"Before" is before phase 1. Rows marked * are now as in the last column; the others were fixed in phase 2, except the last. The backup and the alert only happen once the jobs in `ops/crontab.example` are scheduled.
+"Before" is before phase 1. Rows marked * are now as in the last column; the others were fixed in phase 2 (a load dying halfway: phase 3), except the last. The backup and the alert only happen once the jobs in `ops/crontab.example` are scheduled.
 
 | Failure | Before | Target |
 |---|---|---|
@@ -182,6 +182,7 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 | Runaway question * | Runs without limit | Stopped at 10 s |
 | Container replaced * | Uploads and tags lost | Kept on a volume |
 | Disk lost | Everything lost | Restored from last night |
+| Load dies halfway | Old model stays, but the file remains in `uploads/` | Old model stays, the file goes back, and the page says so |
 | Monday job never runs | Nobody is told | Alert by 08:00 if there is no new report |
 | API down | Pages fail | Same. One server is acceptable for this use, and restarts are automatic |
 
@@ -195,11 +196,11 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 |---|---|---|
 | **1. Stop wrong numbers and loss (built)** | Date limits on files. Time limit on questions. Lock across processes. Data volume in Compose. Uploads read off the main loop. `make weekly` in the scheduled jobs | Done |
 | **2. Safe publishing (built)** | Publish check, snapshots with rollback, planner worked out before publishing, `state.db`, nightly backup with a practised restore, `/api/ready` and the Monday alert | Done |
-| **3. Background loads** | A separate worker process, with progress on the page | A load takes over 30 s |
+| **3. Background loads (built)** | A separate program for each load, with progress on the page | Done |
 | **4. Faster planner** | Work out only the brand, segment and market groups whose data changed | Planner over 60 s, likely from more retailers or brands |
 | **5. More API servers** | Snapshots in shared storage, state in Postgres | One server can't keep pages under 3 s, or downtime becomes unacceptable |
 
-Phase 2's tests are in `tests/test_versions.py`. Phase 1's are in `tests/test_safe_loading.py`, and `scripts/compose_keeps_data.sh` replaces the container and checks that a tag and a report are still there.
+Phase 3's tests are in `tests/test_loads.py`. Phase 2's are in `tests/test_versions.py`. Phase 1's are in `tests/test_safe_loading.py`, and `scripts/compose_keeps_data.sh` replaces the container and checks that a tag and a report are still there.
 
 ## 8. What not to build
 

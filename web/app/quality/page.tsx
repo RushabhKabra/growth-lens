@@ -2,11 +2,12 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, Legend, PageHead, Select, Severity, Status } from "@/components/ui";
-import PublishAnyway from "@/components/PublishAnyway";
+import LoadStatus from "@/components/LoadStatus";
 import SqlPeek from "@/components/SqlPeek";
 import Versions from "@/components/Versions";
 import { useCompany } from "@/lib/company";
-import { Held, postJSON, qs, useApi } from "@/lib/api";
+import { postJSON, qs, useApi } from "@/lib/api";
+import { useLoad } from "@/lib/load";
 import { useCanEdit } from "@/lib/me";
 import { AXIS, C, num } from "@/lib/format";
 
@@ -50,27 +51,17 @@ export default function QualityPage() {
   const [chosen, setStream] = useState<{ banner: string; region: string } | null>(null);
   const stream = chosen ?? { banner: co?.start.stream[0] ?? "", region: co?.start.stream[1] ?? "" };
   const pts = useApi<Point[]>(stream.banner ? `/api/quality/stream?${qs(stream)}` : null);
-  const [running, setRunning] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
   const [stat, setStat] = useState("All");
   const issues = (data?.issues ?? []).filter((i) => (sev === "All" || i.severity === sev) && (stat === "All" || i.status === stat));
   const flagged = useMemo(() => (pts.data ?? []).filter((p) => p.flag_pos_vs_ship || p.flag_syn_vs_pos).map((p) => p.week_ending), [pts.data]);
-  const [held, setHeld] = useState<string | null>(null);
-  const rerun = async (note = "") => {
-    setRunning(true);
-    setFailed(null);
-    try { await postJSON("/api/pipeline/run", { approve_note: note }); setHeld(null); setNonce((n) => n + 1); }
-    catch (e) { if (e instanceof Held) setHeld(e.message); else setFailed(e instanceof Error ? e.message : String(e)); }
-    finally { setRunning(false); }
-  };
+  const loads = useLoad(!!canRun, () => setNonce((n) => n + 1));
   return (
     <>
       <PageHead title="Data health"
                 lede="Every load is checked (nulls, duplicates, gaps, UPC and SKU matching, outliers, units vs cases) and POS, syndicated and shipments are cross-checked weekly before any number reaches a report.">
-        {canRun && <button onClick={() => rerun()} disabled={running}>{running ? "Running…" : "Re-run pipeline and checks"}</button>}
+        {canRun && <button onClick={() => loads.start("/api/pipeline/run", { background: true })} disabled={loads.busy}>{loads.busy ? "Running…" : "Re-run pipeline and checks"}</button>}
       </PageHead>
-      {held && <PublishAnyway why={held} busy={running} onApprove={rerun} />}
-      {failed && <p className="error" role="alert">{failed}</p>}
+      <LoadStatus loads={loads} />
       <Status loading={loading} error={error} />
       {data && (
         <div className="kpis feeds" style={{ marginBottom: 16 }} data-testid="feed-cards">
