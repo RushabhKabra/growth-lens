@@ -28,6 +28,7 @@ MIN_OCCURRENCES = 3            # holiday groups seen fewer times (region x year)
 
 _CACHE: dict = {}
 _INDEX: dict = {}
+_WEATHER: dict = {}
 
 _SQL = """
 WITH s AS (
@@ -159,11 +160,7 @@ def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | No
         if g in G:
             idx = idx * np.where(G[g].values > 0, h["multiplier"], 1.0)
     if weather_df is None:
-        con = connect(read_only=True)
-        try:
-            weather_df = con.execute("SELECT region, week_ending, temp_anomaly_c, temp_normal_c FROM fact_weather").df()
-        finally:
-            con.close()
+        weather_df = _weather()
     w = weather_df[weather_df.region == region].set_index("week_ending").reindex(we)
     warm = (w.temp_normal_c.fillna(0) >= m["warm_c"]).values
     per = np.log1p(m["weather_per_degree"]["effect"])
@@ -171,6 +168,19 @@ def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | No
     if cacheable:
         _INDEX[key] = idx
     return idx.copy()
+
+
+def _weather() -> pd.DataFrame:
+    if model_key() not in _WEATHER:
+        con = connect(read_only=True)
+        try:
+            d = con.execute("SELECT region, week_ending, temp_anomaly_c, temp_normal_c FROM fact_weather").df()
+        finally:
+            con.close()
+        _WEATHER.clear()
+        _WEATHER[model_key()] = d
+        return d
+    return _WEATHER[model_key()]
 
 
 def drivers_index(model: dict, base_price, acv) -> np.ndarray:

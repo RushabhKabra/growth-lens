@@ -109,7 +109,7 @@ def test_prebuilt_models_give_the_same_plan_without_the_work(monkeypatch, tmp_pa
         c.clear()
     assert prebuild.load()
     monkeypatch.setattr(planner, "response_curves", lambda: pytest.fail("worked out again"))
-    monkeypatch.setattr(analytics, "promo_events", lambda *a, **k: pytest.fail("worked out again"))
+    monkeypatch.setattr(analytics, "_measure_events", lambda *a, **k: pytest.fail("worked out again"))
     got = planner.plan()
     assert got["summary"] == want["summary"] and got["slots"] == want["slots"]
 

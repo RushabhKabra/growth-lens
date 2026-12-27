@@ -78,11 +78,14 @@ def baseline(units, on_promo, window: int = 8, post_weeks: int = 1, exclude=None
         clean &= ~np.asarray(exclude, dtype=bool)
     clean_idx = np.flatnonzero(clean)
     first = np.median(u[clean_idx[:window]]) if len(clean_idx) else np.nan
-    out = np.empty_like(u)
-    for t in range(len(u)):
-        hist = clean_idx[clean_idx < t][-window:]
-        out[t] = np.median(u[hist]) if len(hist) >= max(3, window // 2) else first
-    return out
+    # by the number of clean weeks so far: the median of the last `window` of them
+    n, v = len(clean_idx), u[clean_idx]
+    med = np.full(n + 1, first)
+    for j in range(max(3, window // 2), min(window, n + 1)):
+        med[j] = np.median(v[:j])
+    if n >= window >= 3:                                   # a window under 3 weeks never has enough
+        med[window:] = np.median(np.lib.stride_tricks.sliding_window_view(v, window), axis=1)
+    return med[np.cumsum(clean) - clean]
 
 
 def trend_index(units, on_promo, post_weeks: int = 1, exclude=None, index=None) -> np.ndarray:

@@ -14,6 +14,7 @@ import os
 import pickle
 import subprocess
 import sys
+from pathlib import Path
 
 from . import analytics, company, config, db, planner, seasonal, switching
 
@@ -49,6 +50,20 @@ def code_version() -> str:
     return h.hexdigest()
 
 
+INPUTS = ("dim_product", "dim_market", "dim_week", "dim_holiday", "fact_weather", "fact_market_sales")
+
+
+def _inputs() -> str:
+    """Everything the planner reads. A load of store sales, shipments or panel data leaves it as it was. The order of
+    the rows doesn't count, because a rebuild may write them in another."""
+    con = db.connect(read_only=True)
+    try:
+        rows = [con.execute(f"SELECT count(*), sum(hash(t)), bit_xor(hash(t)) FROM {name} t").fetchall()[0] for name in INPUTS]
+    finally:
+        con.close()
+    return hashlib.sha256(repr((rows, company.settings(), code_version())).encode()).hexdigest()
+
+
 def _swap(caches: dict, old: float, new: float) -> dict:
     """Each cache key holds the database's file time, which a deploy may change. The content is checked instead."""
     def key(k):
@@ -61,11 +76,27 @@ def _caches() -> dict:
             "plan": planner._CACHE, "normal": planner._NORMAL, "index": seasonal._INDEX, "series": db._SERIES}
 
 
-def save() -> None:
-    planner.plan()
+def _reuse(models: Path) -> bool:
+    """Take over the finished models of the version that is live, if nothing they depend on has changed."""
+    try:
+        d = pickle.loads(models.read_bytes())
+        if d["inputs"] != _inputs():
+            return False
+        ready = _swap(d["caches"], d["mtime"], db.model_key())
+    except Exception:                                      # none there, or from another version: work them out
+        return False
+    for name, cache in _caches().items():
+        cache.update(ready[name])
+    return True
+
+
+def save(earlier: Path | None = None) -> None:
+    """Work out the models for this version, or take them over from an `earlier` one."""
+    if not (earlier and _reuse(earlier)):
+        planner.plan()
     path, mtime = path_for_model(), db.model_key()
     tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(pickle.dumps({"fingerprint": _fingerprint(), "mtime": mtime, "caches": _caches()}))
+    tmp.write_bytes(pickle.dumps({"fingerprint": _fingerprint(), "inputs": _inputs(), "mtime": mtime, "caches": _caches()}))
     tmp.replace(path)
 
 
@@ -131,8 +162,9 @@ def ahead(model) -> str | None:
     own, so people using the app now aren't held up. Returns what went wrong, if anything; the model is fine without it."""
     if os.getenv("GL_WARM", "1") != "1":
         return None
+    live = db.live().with_suffix(".models.pkl")
     try:
-        r = subprocess.run([sys.executable, "-W", "ignore", "-m", "growthlens.prebuild", "--models-only"], cwd=config.ROOT, text=True,
+        r = subprocess.run([sys.executable, "-W", "ignore", "-m", "growthlens.prebuild", "--models-only", str(live)], cwd=config.ROOT, text=True,
                            capture_output=True, timeout=900, env={**os.environ, "GL_DB_PATH": str(model)})
     except (OSError, subprocess.TimeoutExpired) as e:
         return type(e).__name__
@@ -142,7 +174,7 @@ def ahead(model) -> str | None:
 if __name__ == "__main__":
     if not load():                            # the pipeline normally did this part already
         try:
-            save()
+            save(Path(sys.argv[2]) if len(sys.argv) > 2 else None)
         except company.NeedsData:             # no promotions in this company's data: nothing to work out
             raise SystemExit(0) from None
     if "--models-only" not in sys.argv:

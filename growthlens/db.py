@@ -51,10 +51,17 @@ def pinned():
         _PINNED.reset(token)
 
 
+_OPENING = threading.Lock()
+
+
 def connect(read_only: bool = False, path=None) -> duckdb.DuckDBPyConnection:
     path = path or model()
     path.parent.mkdir(parents=True, exist_ok=True)
-    return limit(duckdb.connect(str(path), read_only=read_only))
+    # One at a time: a second open of the same file can get DuckDB's shared database before the first has finished
+    # setting it up, and then can't read pandas tables ("Table Function with name pandas_scan does not exist").
+    with _OPENING:
+        con = duckdb.connect(str(path), read_only=read_only)
+    return limit(con)
 
 
 def sql_text(name: str) -> str:
@@ -99,10 +106,24 @@ def promo_series(brand: str, segment: str, market: str, con=None) -> pd.DataFram
     (many views read the same series). Returns a copy: callers add columns."""
     key = (brand, segment, market, model_key())
     if key not in _SERIES:
-        if len(_SERIES) > 2000:
+        if len(_SERIES) > 20_000:
             _SERIES.clear()
         _SERIES[key] = q("promo_series", con, brand=brand, segment=segment, market=market)
     return _SERIES[key].copy()
+
+
+def load_all_promo_series(con=None) -> None:
+    """Read every series in one query, for work that needs them all: one query each took longer than the rest of it."""
+    now = model_key()
+    done = ("all", now)
+    if done in _SERIES:
+        return
+    if len({k[-1] for k in _SERIES} - {now}) > 1:          # series of versions that aren't live any more
+        _SERIES.clear()
+    d = q("promo_series_all", con)
+    for (brand, segment, market), g in d.groupby(["brand", "segment", "market"], sort=False):
+        _SERIES[(brand, segment, market, now)] = g.drop(columns=["brand", "segment", "market"]).reset_index(drop=True)
+    _SERIES[done] = True
 
 
 def run_script(con, filename: str) -> None:
