@@ -10,7 +10,7 @@ export default function Topbar() {
   const path = usePathname();
   const o = useApi<{ latest_week: string }>("/api/overview");
   const q = useApi<{ feeds: Feed[] }>("/api/quality");
-  if (path === "/login" || path === "/datasets") return null;       // the week and the feeds are about the company, not a dataset
+  if (path === "/login" || path === "/datasets" || path === "/brand-prices") return null;       // the week and the feeds are about the company, not a dataset
   const late = (q.data?.feeds ?? []).filter((f) => f.status !== "on time" && f.status !== "missing");
   return (
     <header className="topbar">
