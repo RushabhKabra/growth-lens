@@ -64,6 +64,7 @@ ROLES = {
     "old_price": ("Price before a sale", ["old price", "regular price", "list price", "original price", "base price", "was price", "normal price"],
                   ["msrp", "rrp"]),
     "discount": ("Discount", ["discount", "discount %", "discount pct", "discount percent", "markdown"], ["discount rate", "pct off"]),
+    "size": ("Pack size, such as 675 g", ["size", "pack size", "package size", "net weight", "product size", "item size", "weight"], []),
     "promo": ("On promotion (yes or no)", ["promo", "promotion", "on promo", "on promotion", "promo flag", "on sale", "is promo"],
               ["feature", "display", "promo type", "special"]),
 }
@@ -461,12 +462,80 @@ def _tidy(con, col: str) -> int:
     """One spelling for "DIMPFLMEIER" and "Dimpflmeier", "Rudolph's" and "Rudolphs": the most used one."""
     con.execute(f"""CREATE OR REPLACE TEMP TABLE spell AS
         WITH c AS (SELECT {col} AS v, count(*) AS n FROM line WHERE {col} IS NOT NULL GROUP BY 1),
-        k AS (SELECT v, n, CASE WHEN regexp_matches(v, '\\pL') THEN regexp_replace(strip_accents(lower(v)), '[\\s''’`.]+', '', 'g') ELSE v END AS key FROM c)
-        SELECT v, arg_max(v, n) OVER (PARTITION BY key) AS best FROM k""")
+        k AS (SELECT v, n, CASE WHEN regexp_matches(v, '\\pL') THEN regexp_replace(strip_accents(lower(v)), '[\\s''’`.®™©]+', '', 'g') ELSE v END AS key FROM c)
+        SELECT v, key, n, arg_max(v, n) OVER (PARTITION BY key) AS best FROM k""")
+    if col == "brand":                      # one letter off a much bigger brand: "County Harvest" for "Country Harvest"
+        con.execute("""UPDATE spell SET best = t.best FROM (WITH g AS (SELECT key, best, sum(n) AS n FROM spell WHERE length(key) >= 8 GROUP BY 1, 2)
+            SELECT a.key, arg_max(b.best, b.n) AS best FROM g a JOIN g b ON a.n * 5 <= b.n AND a.key[1] = b.key[1] AND abs(length(a.key) - length(b.key)) <= 1
+                AND NOT regexp_matches(a.key || b.key, '\\d') AND levenshtein(a.key, b.key) = 1 GROUP BY 1) t WHERE spell.key = t.key""")
     changed = con.execute("SELECT count(*) FROM spell WHERE v <> best").fetchone()[0]
     if changed:
         con.execute(f"UPDATE line SET {col} = spell.best FROM spell WHERE line.{col} = spell.v AND spell.v <> spell.best")
     return changed
+
+
+def _barcodes(con) -> int:
+    """063400050105 in one shop and 63400050105 in another are the same loaf."""
+    con.execute("""CREATE OR REPLACE TEMP TABLE bar AS SELECT product AS v, ltrim(product, '0') AS best FROM (SELECT DISTINCT product FROM line)
+        WHERE regexp_full_match(product, '0+[1-9][0-9]{7,12}')""")
+    both = con.execute("SELECT count(*) FROM bar WHERE best IN (SELECT product FROM line)").fetchone()[0]
+    if both:
+        con.execute("UPDATE line SET product = bar.best FROM bar WHERE line.product = bar.v")
+    return both
+
+
+def _brands_from_names(con, name: str, coded: bool) -> int:
+    """Some shops leave the brand column empty and start the name with it: "Wonder - White Bread". A brand that is
+    also an ordinary first word ("White") is not used: most branded products starting that way belong to others."""
+    if not con.execute(f"SELECT count(*) FROM line WHERE brand IS NULL AND {name} IS NOT NULL").fetchone()[0]:
+        return 0
+    n = 0
+    if coded:
+        n = con.execute("""UPDATE line SET brand = b.brand FROM (SELECT product, mode(brand) AS brand FROM line WHERE product IS NOT NULL AND brand IS NOT NULL GROUP BY 1) b
+            WHERE line.brand IS NULL AND line.product = b.product""").fetchone()[0]
+    plain = "regexp_replace(strip_accents(lower({})), '[''’`.®™]+', '', 'g')"
+    con.execute(f"""CREATE OR REPLACE TEMP TABLE named AS WITH
+        p AS (SELECT DISTINCT {name} AS product_name, brand, regexp_extract_all({plain.format(name)}, '[\\pL\\d&!]+') AS w FROM line WHERE {name} IS NOT NULL),
+        s AS (SELECT product_name, brand, k, array_to_string(w[1:k], '') AS start FROM p, range(1, 6) t(k) WHERE len(w) >= k),
+        b AS (SELECT any_value(brand) AS known, array_to_string(regexp_extract_all({plain.format('brand')}, '[\\pL\\d&!]+'), '') AS key FROM (SELECT DISTINCT brand FROM line WHERE brand IS NOT NULL) GROUP BY key),
+        hit AS (SELECT s.*, known FROM s JOIN b ON s.start = b.key WHERE length(key) >= 3),
+        good AS (SELECT known FROM hit GROUP BY 1 HAVING count(DISTINCT product_name) FILTER (WHERE brand IS NOT NULL AND brand <> known)
+                 <= count(DISTINCT product_name) FILTER (WHERE brand = known))
+        SELECT product_name, arg_max(known, k) AS brand FROM hit WHERE brand IS NULL AND known IN (SELECT known FROM good) GROUP BY 1""")
+    return n + con.execute(f"UPDATE line SET brand = named.brand FROM named WHERE line.brand IS NULL AND line.{name} = named.product_name").fetchone()[0]
+
+
+GRAMS = {"kg": 1000, "kilogram": 1000, "g": 1, "gr": 1, "gm": 1, "gram": 1, "lb": 453.592, "oz": 28.3495}
+
+
+def grams(text: str | None) -> float | None:
+    """The weight in "675g", "6 un - 450 g", "6 x 75 g" or "1.5 lb". Of several, the largest: "20g protein bagels, 340 g"."""
+    text = re.sub(r"\s+", " ", (text or "").lower())
+    unit = r"(\d+(?:[.,]\d{1,3})?) ?(" + "|".join(sorted(GRAMS, key=len, reverse=True)) + r")s?(?![a-z])"
+    many = re.search(r"(\d{1,2}) ?[x×] ?" + unit, text)
+    found = [float(a.replace(",", ".")) * GRAMS[u] for a, u in re.findall(unit, text)]
+    if many:
+        found.append(int(many[1]) * float(many[2].replace(",", ".")) * GRAMS[many[3]])
+    best = max(found, default=0)
+    return round(best, 1) if 20 <= best <= 25_000 else None
+
+
+def _grams(con, cols: dict) -> bool:
+    """Pack size, from its own column or else the product's name, so prices can be compared by weight."""
+    name = "product_name" if "product_name" in cols else "product" if "product" in cols else None
+    if not name and "size" not in cols:
+        return False
+    name = name or "NULL::VARCHAR"
+    pairs = con.execute(f"SELECT DISTINCT size, {name} FROM line").fetchall()
+    con.execute("ALTER TABLE line ADD COLUMN grams DOUBLE")
+    found = [(f"{s or ''}\x1f{p or ''}", g) for s, p in pairs if (g := grams(s) or grams(p))]
+    if not found:
+        return False
+    known = pd.DataFrame(found, columns=["key", "g"])
+    con.register("known", known)
+    n = con.execute(f"UPDATE line SET grams = known.g FROM known WHERE coalesce(size, '') || chr(31) || coalesce({name}, '') = known.key").fetchone()[0]
+    con.unregister("known")
+    return n >= 0.3 * con.execute("SELECT count(*) FROM line").fetchone()[0]
 
 
 def _label(con, code: str, name: str) -> None:
@@ -532,7 +601,7 @@ def _load(con, src: Source, tmp: Path, name: str, mapping: dict[str, str], optio
         cols[options["wide_measure"]] = "_value"
     if {"sales", "units", "price"} <= set(cols) and "old_price" not in cols:
         del cols["price"]                    # what was really paid is sales over units; a list price would only compete
-    text = ("product", "product_name", "brand", "category", "store", "store_name", "region", "promo")
+    text = ("product", "product_name", "brand", "category", "store", "store_name", "region", "size", "promo")
     picks = [f"{_when(con, cols, mapping, options, wide, table)} AS d"]
     picks += [f"nullif(trim({cols[r]}), '') AS {r}" if r in cols else f"NULL::VARCHAR AS {r}" for r in text]
     picks += [f"{number_sql(cols[r], comma, 'price' in r)} AS {r}" if r in cols else f"NULL::DOUBLE AS {r}" for r in NUMERIC]
@@ -557,7 +626,7 @@ def _load(con, src: Source, tmp: Path, name: str, mapping: dict[str, str], optio
     drop(nothing, "had no number to measure")
     if wide or "date" in cols:
         drop("d IS NULL", "had no date that could be read")
-    named = [r for r in text[:-1] if r in cols]
+    named = [r for r in text[:-2] if r in cols]
     if named:
         drop(" OR ".join(f"coalesce(regexp_full_match(lower({r}), {lit(TOTALS)}), false)" for r in named),
              "were totals of other rows, which would count sales twice")
@@ -567,6 +636,12 @@ def _load(con, src: Source, tmp: Path, name: str, mapping: dict[str, str], optio
     for col in ("brand", "category", "region"):
         if col in cols and (n := _tidy(con, col)):
             notes.append(f"{n:,} other spellings of the same {col} were joined to the most used one, such as different capitals.")
+    if "product" in cols and (n := _barcodes(con)):
+        notes.append(f"{n:,} barcodes were written both with and without leading zeros. Each pair is one product.")
+    called = "product_name" if "product_name" in cols else "product"
+    if "brand" in cols and called in cols and (n := _brands_from_names(con, called, "product_name" in cols and "product" in cols)):
+        notes.append(f"{n:,} rows had no brand but the product's name or barcode gives it, so it was filled in.")
+    sized = has["price"] and _grams(con, cols)
     for code, label in (("product", "product_name"), ("store", "store_name")):
         if label in cols:
             _label(con, code, label)
@@ -592,7 +667,7 @@ def _load(con, src: Source, tmp: Path, name: str, mapping: dict[str, str], optio
     dims = [d for d in DIMS if d in cols]
     repeats = _repeats(con, dims, used)
 
-    by = ", ".join(dims) + "," if dims else ""
+    by = "".join(f"{d}, " for d in [*dims, *(["grams"] if sized else [])])
     con.execute(f"""COPY (SELECT {period} AS period, {by} sum(units) AS units, sum(sales) AS sales,
         sum(price) AS price_sum, count(price) AS price_n, count(*) AS n, count(*) FILTER (WHERE on_sale) AS sale_n,
         sum(units) FILTER (WHERE on_sale) AS sale_units, sum(off) FILTER (WHERE on_sale) AS off_sum, count(off) FILTER (WHERE on_sale) AS off_n
@@ -603,7 +678,7 @@ def _load(con, src: Source, tmp: Path, name: str, mapping: dict[str, str], optio
     return {"name": name, "rows": total, "used": used, "left_out": left_out, "notes": notes, "mapping": mapping, "options": options,
             "measures": [m for m in ("sales", "units", "price") if has[m] or (m == "price" and has["sales"] and has["units"])],
             "dims": dims, "counts": counts, "grain": grain, "first": first and str(first), "last": last and str(last),
-            "promo": promo, "one_row_each": repeats is not None and repeats < 0.05, "currency": str(options.get("currency") or "")[:3]}
+            "promo": promo, "sized": bool(sized), "one_row_each": repeats is not None and repeats < 0.05, "currency": str(options.get("currency") or "")[:3]}
 
 
 # Daily data is read by the week, ending on Saturday like the rest of the app.
@@ -690,6 +765,20 @@ def folder_of(dataset_id: str) -> Path:
 def remember(layout_id: str) -> dict | None:
     """How the last file with these same columns was read."""
     return next(({"mapping": m["mapping"], "options": m["options"], "name": m["name"]} for m in saved() if m["layout"] == layout_id), None)
+
+
+def choose_brands(dataset_id: str, brands: list[str]) -> dict:
+    """Which brands are "ours" on the brand prices page. Kept with the dataset."""
+    path = folder_of(dataset_id) / "meta.json"
+    meta = json.loads(path.read_text())
+    have = {b for (b,) in duckdb.execute(f"SELECT DISTINCT brand FROM read_parquet({lit(path.with_name('facts.parquet'))})").fetchall()} if "brand" in meta["dims"] else set()
+    if unknown := [b for b in brands if b not in have]:
+        raise CantRead(f"This dataset has no brand called {unknown[0]}")
+    meta["ours"] = sorted(set(brands))
+    new = path.with_name(".meta.json")
+    new.write_text(json.dumps(meta, indent=2, default=str))
+    new.replace(path)
+    return meta
 
 
 def remove(dataset_id: str) -> str:

@@ -55,7 +55,7 @@ def _windows(first: date, last: date, grain: str) -> dict | None:
 
 
 class View:
-    def __init__(self, dataset_id: str, measure: str = "", by: str = "", only: str = "", value: str = ""):
+    def __init__(self, dataset_id: str, measure: str = "", by: str = "", only: str = "", value: str = "", latest: int = 0):
         folder = anydata.folder_of(dataset_id)
         self.meta = m = json.loads((folder / "meta.json").read_text())
         self.con = duckdb.connect()
@@ -67,6 +67,7 @@ class View:
         self.con.execute(f"CREATE TABLE f AS SELECT * FROM everything {f'WHERE {only} = ?' if only else ''}", [value] if only else None)
         self.con.execute(f"CREATE VIEW days AS SELECT * FROM read_parquet({anydata.lit(folder / 'days.parquet')})")
         self.filtered = bool(only)
+        self.latest = latest                       # compare only the latest so many weeks (0: as long a stretch as the data allows)
         self.grain = m["grain"]
         self.adds = [x for x in ("sales", "units") if x in m["measures"]]          # what can be added up; a price can't
         self.missing: list[dict] = []
@@ -103,7 +104,10 @@ class View:
             ps = [p for p in ps if p not in self.partial]
         self.periods = ps
         if ps:
-            self.windows = _windows(ps[0], ps[-1], self.grain)
+            self.windows = w = _windows(ps[0], ps[-1], self.grain)
+            if w and self.latest and self.latest < w["n"]:
+                cut = w["n"] - self.latest
+                w |= {"n": self.latest, "start": _shift(w["start"], cut, self.grain), "was_start": _shift(w["was_start"], cut, self.grain), "label": f"latest {self.latest} {ONE[self.grain]}s"}
         self.now, self.was = "true", "false"
         if w := self.windows:
             have, back = set(ps), _steps(w["was_start"], w["start"], self.grain)

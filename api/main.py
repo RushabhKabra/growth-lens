@@ -44,6 +44,7 @@ from growthlens import (
     prebuild,
     report,
     shared,
+    shelf,
     snapshots,
     sso,
     stores,
@@ -136,7 +137,7 @@ async def saved_answers(request: Request, call_next):        # first here, so it
 # The public demo takes no files, so nobody can put a real retailer's data on it. A rebuild would also undo the
 # prebuilt models, and take minutes on a free server.
 OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run", "/api/versions/use", "/api/loads/approve",
-                      "/api/datasets/look", "/api/datasets/add", "/api/datasets/remove")
+                      "/api/datasets/look", "/api/datasets/add", "/api/datasets/remove", "/api/datasets/brands")
 
 
 @app.middleware("http")
@@ -172,7 +173,7 @@ ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api
                "/api/attributes/create": "analyst", "/api/attributes/assign": "analyst", "/api/attributes/delete": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/check": "analyst",
                "/api/hub/commit": "analyst",
-               "/api/datasets/look": "analyst", "/api/datasets/add": "analyst", "/api/datasets/remove": "analyst",
+               "/api/datasets/look": "analyst", "/api/datasets/add": "analyst", "/api/datasets/remove": "analyst", "/api/datasets/brands": "analyst",
                "/api/versions/use": "analyst", "/api/loads/approve": "analyst", "/api/loads/dismiss": "analyst", "/api/audit": "admin"}
 
 
@@ -917,7 +918,8 @@ def hub_commit(body: Commit, request: Request):
 
 @app.get("/api/datasets")
 def datasets():
-    return {"datasets": anydata.saved(), "uploads": not config.PUBLIC_DEMO, "max_mb": MAX_UPLOAD_BYTES // (1024 * 1024),
+    found = anydata.saved()
+    return {"datasets": found, "brand_prices": any(map(shelf.usable, found)), "uploads": not config.PUBLIC_DEMO, "max_mb": MAX_UPLOAD_BYTES // (1024 * 1024),
             "fields": {r: v[0] for r, v in anydata.ROLES.items()}, "sure": anydata.SURE}
 
 
@@ -927,6 +929,30 @@ def dataset_view(id: str, measure: str = "", by: str = "", only: str = "", value
         return anyview.view(id, measure, by, only, value)
     except anydata.CantRead as e:
         raise HTTPException(404 if "no such dataset" in str(e) else 400, str(e))
+
+
+@app.get("/api/datasets/brand-prices")
+def dataset_brand_prices(id: str = "", weeks: int = 13, against: str = ""):
+    try:
+        return shelf.view(id, weeks, against)
+    except anydata.CantRead as e:
+        raise HTTPException(404 if "no such dataset" in str(e) else 400, str(e))
+
+
+class OurBrands(BaseModel):
+    id: str
+    brands: list[str]
+
+
+@app.post("/api/datasets/brands")
+def dataset_brands(body: OurBrands, request: Request):
+    """Which brands in a price file are ours."""
+    try:
+        meta = anydata.choose_brands(body.id, body.brands)
+    except anydata.CantRead as e:
+        raise HTTPException(404 if "no such dataset" in str(e) else 400, str(e))
+    audit.log("dataset_brands_chosen", actor(request), dataset=body.id, brands=", ".join(meta["ours"]))
+    return {"ours": meta["ours"]}
 
 
 @app.post("/api/datasets/look")

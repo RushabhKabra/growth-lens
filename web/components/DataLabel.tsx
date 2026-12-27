@@ -5,7 +5,7 @@ import { useCompany } from "@/lib/company";
 /** The line under every page: made-up demo data, or whose confidential figures these are. */
 export default function DataLabel() {
   const co = useCompany(true);
-  if (usePathname() === "/datasets") {
+  if (["/datasets", "/brand-prices"].includes(usePathname())) {
     return <footer className="synthetic" role="note" data-testid="datasets-banner">Each dataset&apos;s figures come from the file it was loaded from.</footer>;
   }
   if (!co) return null;
