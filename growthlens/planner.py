@@ -32,7 +32,7 @@ import pandas as pd
 import statsmodels.api as sm
 
 from . import analytics, calendar, company, config, frat, metrics, seasonal, switching
-from .db import connect, model_key, one_at_a_time, promo_series
+from .db import connect, load_all_promo_series, model_key, one_at_a_time, promo_series
 
 DEPTHS = [0.15, 0.20, 0.25, 0.30, 0.35]
 LENGTHS = [1, 2, 3]            # weeks per event; one fee per event. Week k keeps WEEK_SHARE[k] of the lift
@@ -73,7 +73,8 @@ def _candidates(base, curve, price, m_unit, own, comp, p_own, p_comp, a) -> list
     n, r, fee = len(base), a["retailer_margin_pct"], a["promo_fixed_fee"]
     pr = frat.priors()
     share, halo = np.asarray(pr["week_share"], float), pr["halo_per_extra_dollar"]
-    best = [None] * n
+    best: dict = {}                                                      # per start week, the best so far
+    top = np.full(n, -np.inf)
     for length in LENGTHS:
         k = n - length + 1
         if k <= 0:
@@ -93,14 +94,15 @@ def _candidates(base, curve, price, m_unit, own, comp, p_own, p_comp, a) -> list
             joint = before_fee - fee
             f_us = np.clip((ours - fee) / (disc * U), 0, 1)
             f_ret = np.maximum(1 - cat / (U * disc), 0)
-            for i in range(k):
-                if best[i] is None or joint[i] > best[i]["joint_value"]:
-                    best[i] = {"i": i, "weeks": length, "depth": d, "lift": L, "units": float(U[i]),
-                               "incremental": float(inc[i]), "net_incremental": float(inc[i] * (1 - own)),
-                               "joint_value": float(joint[i]), "value_before_fee": float(before_fee[i]),
-                               "f_retailer": float(f_ret[i]), "f_us": float(f_us[i]), "discount_per_unit": disc,
-                               "baseline": float(B[i]), "dip_units": float(dip[i])}
-    return [b for b in best if b is not None]
+            better = np.flatnonzero(joint > top[:k])
+            top[better] = joint[better]
+            for i in better.tolist():
+                best[i] = {"i": i, "weeks": length, "depth": d, "lift": L, "units": float(U[i]),
+                           "incremental": float(inc[i]), "net_incremental": float(inc[i] * (1 - own)),
+                           "joint_value": float(joint[i]), "value_before_fee": float(before_fee[i]),
+                           "f_retailer": float(f_ret[i]), "f_us": float(f_us[i]), "discount_per_unit": disc,
+                           "baseline": float(B[i]), "dip_units": float(dip[i])}
+    return [best[i] for i in sorted(best)]
 
 
 @one_at_a_time
@@ -118,7 +120,8 @@ def plan(year: int | None = None, overrides: dict | None = None) -> dict:
     con = connect(read_only=True)
     try:
         combos = con.execute("""SELECT s.brand, s.segment, s.market, sum(p.list_price * s.units) / sum(s.units)
-                                FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL""").fetchall()
+                                FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL ORDER BY 1, 2, 3""").fetchall()
+        load_all_promo_series(con)
         series = {(b, s, m): promo_series(b, s, m, con) for b, s, m, _ in combos}
     finally:
         con.close()

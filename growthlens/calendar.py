@@ -19,6 +19,7 @@ from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 # region in our data -> province whose statutory calendar stands in for it. [Assumption]
@@ -141,10 +142,10 @@ def week_groups(region: str, week_endings) -> pd.DataFrame:
     t = holidays_table()
     t = t[t.region == region]
     w = pd.to_datetime(pd.Series(week_endings))
-    out = pd.DataFrame(0, index=range(len(w)), columns=sorted(GROUP_LABEL))
-    pos = {d: i for i, d in enumerate(w)}
-    for r in t.itertuples():
-        i = pos.get(r.week_ending)
-        if i is not None:
-            out.loc[i, r.holiday_group] = 1
-    return out
+    cols = sorted(GROUP_LABEL)
+    out = np.zeros((len(w), len(cols)), dtype=int)
+    pos, col = {d: i for i, d in enumerate(w)}, {g: j for j, g in enumerate(cols)}
+    for week, group in zip(t.week_ending, t.holiday_group):
+        if week in pos:
+            out[pos[week], col[group]] = 1
+    return pd.DataFrame(out, columns=cols)

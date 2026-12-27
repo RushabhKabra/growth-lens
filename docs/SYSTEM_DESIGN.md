@@ -1,6 +1,6 @@
 # System design: Growth Lens
 
-_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **Phases 1 to 3 are built (0.17.0 to 0.19.0). Phases 4 and 5 are proposals.** Sections 1 to 3 describe the app before phase 1._
+_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **Phases 1 to 4 are built (0.17.0 to 0.20.0). Phase 5 is a proposal.** Sections 1 to 3 describe the app before phase 1._
 
 ## Summary
 
@@ -136,7 +136,22 @@ Same services, same languages, no new server. Three ideas are new: **check befor
 
 Rolling back means pointing `current` at an earlier snapshot, and holding the file that caused it. _Built: `growth_lens.duckdb` is the pointer, a link into `snapshots/`. Going back is on Data health, or `python -m growthlens.snapshots`. Files loaded since then move to `held/`, and return if you go forward again. It can't undo a change to a file in `raw/`._
 
-**Cost:** a load takes 13 to 23 s longer, because the planner runs before publishing instead of when the first person opens the page. That makes a load about 15 to 20 s at today's size, which one request can carry. Past 30 s, move it to the background (phase 3). _Built early, at about 18 s (`growthlens/loads.py`). The app writes the load down in `state.db` and starts a separate program for it, rather than keeping a worker service running: there is nothing more to run, and the memory comes back when it ends. The page shows the step and can be closed. One load runs at a time, and a second is refused with the reason. If the program dies, the live numbers stay and the uploaded file goes back, because each file is written down before it is moved in. There is no cancel button._
+**Cost:** a load takes 13 to 23 s longer, because the planner runs before publishing instead of when the first person opens the page. That makes a load about 15 to 20 s at today's size, which one request can carry. Past 30 s, move it to the background (phase 3). _Built early, at about 18 s (`growthlens/loads.py`). The app writes the load down in `state.db` and starts a separate program for it, rather than keeping a worker service running: there is nothing more to run, and the memory comes back when it ends. The page shows the step and can be closed. One load runs at a time, and a second is refused with the reason. If the program dies, the live numbers stay and the uploaded file goes back, because each file is written down before it is moved in. There is no cancel button._ _Since phase 4 a load of the demo takes about 7 s, or 3 s when the market data hasn't changed._
+
+### The planner
+
+_Built in phase 4, not as first planned._ The plan was to work out only the groups whose data changed. But a normal weekly market file adds a week to every brand, segment and market, so every group changes and nothing would be saved on the most common load. Profiling showed the time went on handling rows one at a time, not on the calculations. So:
+
+- **The work is done in bulk.** One query reads every series (it was one query each), and switching, baselines and events are worked out on whole columns. The numbers are the same: every output was compared with the old code on three data sets, and the plain versions are kept in `tests/test_faster_planner.py` as the reference.
+- **It is skipped when nothing it reads has changed.** A load of store sales, shipments or panel data takes over the live version's finished models (`growthlens/prebuild.py`, `_reuse`). Sales, products, retailers, calendar, weather, company settings and code all count as changes.
+
+| Planner, worked out from nothing | Before | After |
+|---|---|---|
+| Demo: 10 markets, 260 series | 14 s | 5 s |
+| 40 markets, 1,040 series | 57 s | 11 s |
+| Load that doesn't touch market data | 14 s | 1.4 s |
+
+[Confirmed] One run each on 4 cores, so treat them as rough. The 40-market data is the demo's, copied and varied. Time still grows with the number of series: extending the line, about 200 markets would take a minute.
 
 ### Caches
 
@@ -197,7 +212,7 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 | **1. Stop wrong numbers and loss (built)** | Date limits on files. Time limit on questions. Lock across processes. Data volume in Compose. Uploads read off the main loop. `make weekly` in the scheduled jobs | Done |
 | **2. Safe publishing (built)** | Publish check, snapshots with rollback, planner worked out before publishing, `state.db`, nightly backup with a practised restore, `/api/ready` and the Monday alert | Done |
 | **3. Background loads (built)** | A separate program for each load, with progress on the page | Done |
-| **4. Faster planner** | Work out only the brand, segment and market groups whose data changed | Planner over 60 s, likely from more retailers or brands |
+| **4. Faster planner (built, differently)** | Do the work in bulk instead of row by row, and skip it when a load changed nothing the planner reads | Done |
 | **5. More API servers** | Snapshots in shared storage, state in Postgres | One server can't keep pages under 3 s, or downtime becomes unacceptable |
 
 Phase 3's tests are in `tests/test_loads.py`. Phase 2's are in `tests/test_versions.py`. Phase 1's are in `tests/test_safe_loading.py`, and `scripts/compose_keeps_data.sh` replaces the container and checks that a tag and a report are still there.

@@ -21,7 +21,7 @@ import pandas as pd
 import statsmodels.api as sm
 
 from . import company, config, metrics, seasonal
-from .db import connect, model_key, one_at_a_time, promo_series
+from .db import connect, load_all_promo_series, model_key, one_at_a_time, promo_series
 
 _CACHE: dict = {}
 EVENT_COLUMNS = ["brand", "segment", "market", "start", "weeks", "group", "incremental", "inc_own", "own_loss",
@@ -32,7 +32,8 @@ def _series() -> pd.DataFrame:
     """Weekly units, seasonal baseline and promo flags for every brand x segment x market."""
     con = connect(read_only=True)
     try:
-        combos = con.execute("SELECT brand, segment, market, bool_or(is_ours) FROM v_sales GROUP BY 1, 2, 3").fetchall()
+        combos = con.execute("SELECT brand, segment, market, bool_or(is_ours) FROM v_sales GROUP BY 1, 2, 3 ORDER BY 1, 2, 3").fetchall()
+        load_all_promo_series(con)
         frames = []
         for brand, seg, market, ours in combos:
             s = promo_series(brand, seg, market, con)
@@ -71,41 +72,40 @@ def measure() -> dict:
     group = {**{seg: seg for seg, n in pairs.items() if n > 1}, **group}
     s["group"] = s.segment.map(group).astype(object).where(lambda x: x.notna(), None)
     ok = s.units.notna() & s.baseline.notna() & ~s.post            # an item in its own post-promo dip isn't measurable
+    s["ok"] = ok
+    s["value"] = s.dev * s.base_price
     # a week where a brand other than ours promoted in a segment: every item there is hit by it
-    third = set(map(tuple, s[~s.ours & s.on_promo][["market", "segment", "week_ending"]].values))
-    own_on = s[s.ours & s.on_promo].groupby(["market", "group", "week_ending"]).size()
-    rows = []
-    for (brand, seg, market), g in s[s.ours].groupby(["brand", "segment", "market"]):
-        g = g.reset_index(drop=True)
-        grp = group.get(seg)
-        sibs = s[(s.market == market) & s.ours & (s.group == grp) & ~((s.brand == brand) & (s.segment == seg))] \
-            if grp else s.iloc[0:0]
-        comps = s[(s.market == market) & ~s.ours & (s.segment == seg)]
-        run = (g.on_promo != g.on_promo.shift()).cumsum()
-        for _, ev in g[g.on_promo].groupby(run[g.on_promo]):
-            if ev.units.isna().any():
-                continue
-            r = {"brand": brand, "segment": seg, "market": market, "start": ev.week_ending.iloc[0],
-                 "weeks": len(ev), "group": grp, "incremental": float((ev.units - ev.baseline).sum()),
-                 "inc_own": 0.0, "own_loss": 0.0, "inc_comp": 0.0, "comp_loss": 0.0, "comp_baseline": 0.0,
-                 "comp_value": 0.0, "own_value": 0.0}
-            for w, u, b in zip(ev.week_ending, ev.units, ev.baseline):
-                # own siblings: count the week only if every sibling is measurable and we're the only own promo
-                sw = sibs[sibs.week_ending == w]
-                if len(sw) and own_on.get((market, grp, w), 0) == 1 and sw.pipe(lambda x: (ok[x.index] & ~x.on_promo).all()) \
-                        and not any((market, sg, w) in third for sg in sw.segment):
-                    r["inc_own"] += u - b
-                    r["own_loss"] += float(sw.dev.sum())
-                    r["own_value"] += float((sw.dev * sw.base_price).sum())
-                # competitors in the segment: only if no third brand promoted
-                cw = comps[comps.week_ending == w]
-                if len(cw) and (market, seg, w) not in third and ok[cw.index].all():
-                    r["inc_comp"] += u - b
-                    r["comp_loss"] += float(cw.dev.sum())
-                    r["comp_baseline"] += float(cw.baseline.sum())
-                    r["comp_value"] += float((cw.dev * cw.base_price).sum())
-            rows.append(r)
-    ev = pd.DataFrame(rows, columns=EVENT_COLUMNS)
+    third = s[~s.ours & s.on_promo].groupby(["market", "segment", "week_ending"]).size().rename("third")
+    s = s.join(third, on=["market", "segment", "week_ending"])
+    s["third"] = s.third.notna()
+    # What the other items lost, per week. Our siblings: every one measurable, none on promo or hit by a third brand.
+    # Where only one of our items was on promo, the rest of its group is exactly the items that weren't.
+    ours = s[s.ours & s.group.notna()]
+    by = ["market", "group", "week_ending"]
+    sib = ours[~ours.on_promo].groupby(by).agg(sib_n=("ok", "size"), sib_ok=("ok", "sum"), sib_hit=("third", "sum"),
+                                               sib_loss=("dev", "sum"), sib_value=("value", "sum"))
+    sib = sib.join(ours[ours.on_promo].groupby(by).size().rename("own_on"), how="outer")
+    # Competitors in the segment: every one measurable.
+    rival = s[~s.ours].groupby(["market", "segment", "week_ending"]).agg(
+        rival_n=("ok", "size"), rival_ok=("ok", "sum"), rival_loss=("dev", "sum"), rival_base=("baseline", "sum"),
+        rival_value=("value", "sum"))
+    s = s[s.ours].sort_values(["brand", "segment", "market", "week_ending"], kind="stable").reset_index(drop=True)
+    new_item = (s[["brand", "segment", "market"]] != s[["brand", "segment", "market"]].shift()).any(axis=1)
+    s["run"] = (new_item | (s.on_promo != s.on_promo.shift())).cumsum()
+    p = s[s.on_promo].join(sib, on=by).join(rival, on=["market", "segment", "week_ending"])
+    p = p[~p.units.isna().groupby(p.run).transform("any")].reset_index(drop=True)
+    p["extra"] = p.units - p.baseline
+    own_week = (p.own_on == 1) & (p.sib_n > 0) & (p.sib_ok == p.sib_n) & (p.sib_hit == 0)
+    comp_week = (p.rival_n > 0) & ~p.third & (p.rival_ok == p.rival_n)
+    run, first = np.unique(p.run, return_index=True)
+    at = np.searchsorted(run, p.run)
+    total = lambda col, use: np.bincount(at[use], weights=p.loc[use, col].astype(float), minlength=len(run))     # noqa: E731
+    everywhere = p.extra.notna()
+    ev = p.loc[first, ["brand", "segment", "market", "week_ending", "group"]].rename(columns={"week_ending": "start"}).reset_index(drop=True)
+    ev = ev.assign(weeks=np.bincount(at, minlength=len(run)), incremental=total("extra", everywhere),
+                   inc_own=total("extra", own_week), own_loss=total("sib_loss", own_week), own_value=total("sib_value", own_week),
+                   inc_comp=total("extra", comp_week), comp_loss=total("rival_loss", comp_week),
+                   comp_baseline=total("rival_base", comp_week), comp_value=total("rival_value", comp_week))[EVENT_COLUMNS]
     own = {grp: _rate(g, "own_loss", "inc_own") for grp, g in ev[ev.group.notna()].groupby("group")}
     comp = {seg: _rate(g, "comp_loss", "inc_comp") for seg, g in ev.groupby("segment")}
     c = ev[ev.comp_baseline > 0]

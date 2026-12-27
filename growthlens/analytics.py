@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from . import attributes, calendar, company, config, frat, metrics, seasonal, switching, weather
-from .db import connect, model_key, one_at_a_time, promo_series, q
+from .db import connect, load_all_promo_series, model_key, one_at_a_time, promo_series, q
 
 A = config.ASSUMPTIONS
 
@@ -249,6 +249,12 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None,
     seasonal x holiday x weather multiplier per week (growthlens.seasonal); None = the plain
     rolling median, kept for comparison.
     """
+    s, ev = _measure_events(series, list_price, index)
+    return s, add_roi(ev, a)
+
+
+def _measure_events(series: pd.DataFrame, list_price: float, index=None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """promo_events before the money."""
     s = series.reset_index(drop=True).copy()
     s["units"] = s.units.astype(float)
     post_weeks = A["post_promo_weeks"]
@@ -265,45 +271,44 @@ def promo_events(series: pd.DataFrame, list_price: float, a: dict | None = None,
         clean &= ~exclude
     resid = np.log(s.units[clean] / s.baseline[clean])
     sigma = float(resid.std()) if len(resid) > 8 else float("nan")
-    events, prev = [], False
-    for i, r in s.iterrows():
-        if r.on_promo and not prev:
-            events.append({"event": len(events) + 1, "start": r.week_ending, "rows": []})
-        if r.on_promo:
-            events[-1]["rows"].append(i)
-        prev = bool(r.on_promo)
+    on, units, base = s.on_promo.to_numpy(bool), s.units.to_numpy(float), s.baseline.to_numpy(float)
+    price, base_price = s.price.to_numpy(float), s.base_price.to_numpy(float)
+    season, n = s.season_index.to_numpy(float), len(s)
+    rivals = s.competitor_promo.to_numpy(bool) if "competitor_promo" in s else np.zeros(n, bool)
+    siblings = s.sibling_promo.to_numpy(bool) if "sibling_promo" in s else np.zeros(n, bool)
+    starts = np.flatnonzero(on & ~np.r_[False, on[:-1]])
+    ends = np.flatnonzero(on & ~np.r_[on[1:], False]) + 1
     out = []
-    for e in events:
-        rows = s.loc[e["rows"]]
-        if rows.units.isna().any():
+    for k, (i, j) in enumerate(zip(starts, ends), 1):
+        if np.isnan(units[i:j]).any():
             continue                                     # a promo week with no data can't be measured
         # dip window: the next `post_weeks` calendar weeks, stopping at the next promo
-        after = []
-        for k in range(1, post_weeks + 1):
-            j = e["rows"][-1] + k
-            if j >= len(s) or s.loc[j, "on_promo"]:
-                break
-            after.append(j)
+        stop = j
+        while stop < min(j + post_weeks, n) and not on[stop]:
+            stop += 1
         dip, dip_units = None, 0.0
-        win = s.loc[after] if after else s.iloc[0:0]
-        if len(win) and not win.units.isna().any():
-            dip = metrics.post_promo_dip(win.units.sum(), win.baseline.sum())
-            dip_units = float((win.baseline - win.units).clip(lower=0).sum())
-        base, units = float(rows.baseline.sum()), float(rows.units.sum())
-        lo, hi = metrics.lift_interval(units, base, sigma, len(rows), baseline_weeks=A["baseline_window_weeks"])
+        if stop > j and not np.isnan(units[j:stop]).any():
+            dip = metrics.post_promo_dip(float(units[j:stop].sum()), float(np.nansum(base[j:stop])))
+            dip_units = float(np.nansum(np.maximum(base[j:stop] - units[j:stop], 0)))
+        b, u = float(np.nansum(base[i:j])), float(units[i:j].sum())
+        lo, hi = metrics.lift_interval(u, b, sigma, j - i, baseline_weeks=A["baseline_window_weeks"])
         out.append({
-            "event": e["event"], "start": e["start"], "weeks": len(rows),
-            "depth_pct": float(1 - rows.price.mean() / rows.base_price.mean()),
-            "season_index": float(rows.season_index.mean()),
-            "units": units, "baseline": base, "incremental": units - base,
-            "lift_pct": metrics.lift(units - base, base), "lift_low": lo, "lift_high": hi,
-            "post_dip_pct": dip, "dip_units": dip_units, "dip_weeks_measured": len(win) if dip is not None else 0,
-            "competitor_promo_weeks": int(rows.competitor_promo.sum()) if "competitor_promo" in rows else 0,
-            "sibling_promo_weeks": int(rows.sibling_promo.sum()) if "sibling_promo" in rows else 0,
-            "discount_per_unit": float((rows.base_price - rows.price).mean()), "list_price": float(list_price),
+            "event": k, "start": s.week_ending.iloc[i], "weeks": int(j - i),
+            "depth_pct": float(1 - _mean(price[i:j]) / _mean(base_price[i:j])),
+            "season_index": _mean(season[i:j]),
+            "units": u, "baseline": b, "incremental": u - b,
+            "lift_pct": metrics.lift(u - b, b), "lift_low": lo, "lift_high": hi,
+            "post_dip_pct": dip, "dip_units": dip_units, "dip_weeks_measured": int(stop - j) if dip is not None else 0,
+            "competitor_promo_weeks": int(rivals[i:j].sum()), "sibling_promo_weeks": int(siblings[i:j].sum()),
+            "discount_per_unit": _mean(base_price[i:j] - price[i:j]), "list_price": float(list_price),
         })
-    ev = pd.DataFrame(out)
-    return s, add_roi(ev, a)
+    return s, pd.DataFrame(out)
+
+
+def _mean(x: np.ndarray) -> float:
+    """Mean of the values there are; NaN when there are none (a week with no units has no price)."""
+    x = x[~np.isnan(x)]
+    return float(x.mean()) if len(x) else float("nan")
 
 
 def _season_index(segment: str, market: str, series: pd.DataFrame, seasonal_on: bool = True):
@@ -490,18 +495,21 @@ def _all_events(seasonal_on: bool = True) -> pd.DataFrame:
     con = connect(read_only=True)
     try:
         lp = con.execute("SELECT s.brand, s.segment, s.market, sum(p.list_price * s.units) / sum(s.units) "
-                         "FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL").fetchall()
+                         "FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL ORDER BY 1, 2, 3").fetchall()
+        load_all_promo_series(con)
         frames = []
         for brand, seg, market, price in lp:
             ser = promo_series(brand, seg, market, con)
-            _, ev = promo_events(ser, price, index=_season_index(seg, market, ser, seasonal_on))
+            _, ev = _measure_events(ser, price, _season_index(seg, market, ser, seasonal_on))
             if ev.empty:
                 continue
-            ev = add_switching(ev, seg)
             frames.append(ev.assign(brand=brand, segment=seg, market=market))
     finally:
         con.close()
-    ev = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    ev = pd.DataFrame()
+    if frames:                                             # the money for all of them in one go
+        ev = add_roi(pd.concat(frames, ignore_index=True))
+        ev = pd.concat([add_switching(g, seg) for seg, g in ev.groupby("segment", sort=False)]).sort_index()
     if len(_PORTFOLIO_CACHE) > 4:
         _PORTFOLIO_CACHE.clear()
     _PORTFOLIO_CACHE[key] = ev
