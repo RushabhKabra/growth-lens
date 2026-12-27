@@ -73,8 +73,8 @@ def make(dest: Path) -> dict:
         raise ValueError("GL_BACKUP_PASSWORD needs at least 12 characters")
     with snapshots.one_at_a_time():                        # no file arrives and no model changes halfway through
         files, headline = _contents(), _headline()
-    if password and auth.USERS_PATH.exists():
-        files["users.json"] = auth.USERS_PATH.read_bytes()
+    if password and (users := auth.load_users()):
+        files["users.json"] = json.dumps(users, indent=2, sort_keys=True).encode()
     manifest = {"made_at": state.now(), "headline": headline, "files": {n: hashlib.sha256(b).hexdigest() for n, b in files.items()}}
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
@@ -137,7 +137,8 @@ def check(file: Path) -> str | None:
             want = restore(file, folder)["headline"]
         except ValueError as e:
             return str(e)
-        env = {k: v for k, v in os.environ.items() if k not in ("GL_DB_PATH", "GL_USERS_FILE", "GL_PUBLIC_DEMO", "GL_AUTH")}
+        env = {k: v for k, v in os.environ.items() if k not in ("GL_DB_PATH", "GL_USERS_FILE", "GL_PUBLIC_DEMO", "GL_AUTH",
+                                                              "GL_STATE_URL", "GL_LOCAL_DIR")}
         env |= {"GL_DATA_DIR": str(folder), "GL_WARM": "0", "PYTHONWARNINGS": "ignore"}
         steps = ["growthlens.pipeline"] if "latest_week" in want else []
         run = lambda *a: subprocess.run([sys.executable, *a], cwd=config.ROOT, env=env, text=True, capture_output=True, timeout=1800)
@@ -185,7 +186,7 @@ def main(argv: list[str] | None = None) -> None:
             out = run()
             problem = out["problem"]
             print(f"Backed up {out['files']} files ({out['mb']} MB{', encrypted' if out['encrypted'] else ''}) to {out['file']}")
-            if auth.USERS_PATH.exists() and not out["accounts"]:
+            if auth.load_users() and not out["accounts"]:
                 print("Accounts were left out. Set GL_BACKUP_PASSWORD to encrypt the backup and include them.")
     except (ValueError, OSError) as e:
         raise SystemExit(f"Not done: {e}") from None

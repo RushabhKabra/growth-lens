@@ -9,13 +9,14 @@ import json
 import os
 import sys
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
-from . import audit, calendar, company, weather, config, db, filecheck, mapping, prebuild, quality, snapshots, state
+from . import audit, calendar, company, weather, config, db, filecheck, mapping, prebuild, quality, shared, snapshots, state
 
 DEFAULT_FILES = {
     "syndicated": "syndicated_market.csv",
@@ -69,18 +70,23 @@ STEPS = ("Reading the files", "Building the tables", "Checking the data", "Compa
          "Working out the planner", "Going live")
 
 
-def run(approve: str = "", who: str = "command line", add: list[tuple[Path, Path]] = (), tell=lambda step: None) -> dict:
+def run(approve: str = "", who: str = "command line", add: list[tuple[Path, Path]] = (), tell=lambda step: None,
+        if_needed: bool = False) -> dict | None:
     """Build beside the live model, check it, work out the slow parts, then make it live in one step. If the check
     fails, snapshots.Held says why and the live model stays, unless `approve` gives a person's reason to go ahead.
-    `add` is new files, each (where it is, where to keep it): they stay only if this goes live. `tell` hears each step."""
+    `add` is new files, each (where it is, where to keep it): they stay only if this goes live. `tell` hears each step.
+    With if_needed, does nothing when another program or server has just built it."""
     with snapshots.one_at_a_time():
         started = time.time()
+        if if_needed and not needed():
+            return None
         try:
             if add:
                 snapshots.bring_in(add)
             return _run(approve, who, tell, started)
         except BaseException as e:
-            snapshots.take_back_files()
+            if shared.still_mine():                        # else whoever has the lock now does this
+                snapshots.take_back_files()
             if not isinstance(e, company.NeedsData):
                 record("held" if isinstance(e, snapshots.Held) else "failed", time.time() - started)
             raise
@@ -91,10 +97,10 @@ def _run(approve: str, who: str, tell, started: float) -> dict:
         raise company.NeedsData("Load the market data first: every page is built on it")
     folder = snapshots.folder()
     folder.mkdir(parents=True, exist_ok=True)
-    building = folder / ".building.duckdb"
-    models = building.with_suffix(".models.pkl")
-    for p in (building, models):
+    for p in folder.glob(".building-*"):                   # left by one that died
         p.unlink(missing_ok=True)
+    building = folder / f".building-{uuid.uuid4().hex[:8]}.duckdb"
+    models = building.with_suffix(".models.pkl")
     try:
         result = _build(building, tell)
         tell(STEPS[3])
@@ -104,6 +110,9 @@ def _run(approve: str, who: str, tell, started: float) -> dict:
         tell(STEPS[4])
         if slow := prebuild.ahead(building):
             print(f"The planner wasn't worked out ahead ({slow}); its page does it when opened", file=sys.stderr)
+        if not shared.still_mine():
+            raise RuntimeError("The connection to the shared database was lost during the load, so another server may have "
+                               "started one. Try again")
     except BaseException:
         for p in (building, models):
             p.unlink(missing_ok=True)
@@ -225,7 +234,8 @@ if __name__ == "__main__":
         if args.if_needed and not needed():
             print("The model is up to date")
         else:
-            print(json.dumps(run(args.approve), indent=2))
+            out = run(args.approve, if_needed=args.if_needed)
+            print(json.dumps(out, indent=2) if out else "The model is up to date")
     except snapshots.Held as e:
         raise SystemExit(f"Built, but not published, because the numbers look wrong. {e}.\nThe old numbers are still live. "
                          'If the new ones are right: python -m growthlens.pipeline --approve "why"') from None

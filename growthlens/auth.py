@@ -21,9 +21,10 @@ at once; changing a password bumps the session number, which signs out that pers
     python -m growthlens.auth list
 (--password-stdin reads the password from standard input instead, for scripts.)
 
-[Assumption] One small team on one server: the accounts file and the failed-login counter are local
-to the API process. Single sign-on through Microsoft Entra ID, Google or another OpenID Connect
-provider is in growthlens/sso.py; it signs people in to these same accounts.
+With several API servers (growthlens/shared.py) the accounts and the count of failed sign-ins are in
+Postgres. On one server the count is in the API's memory. Single sign-on through Microsoft Entra ID,
+Google or another OpenID Connect provider is in growthlens/sso.py; it signs people in to these same
+accounts.
 """
 from __future__ import annotations
 
@@ -39,9 +40,10 @@ import secrets
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
-from . import config
+from . import config, shared
 
 ROLES = ("viewer", "analyst", "admin")
 COOKIE = "gl_session"
@@ -93,6 +95,8 @@ _DUMMY = hash_password(secrets.token_urlsafe(16))     # same work for unknown na
 
 # ------------------------------------------------------------------ accounts file
 def load_users() -> dict:
+    if shared.on():
+        return shared.get("accounts")
     if not USERS_PATH.exists():
         return {}
     return json.loads(USERS_PATH.read_text())
@@ -104,6 +108,19 @@ def _save(users: dict) -> None:
     tmp.write_text(json.dumps(users, indent=2, sort_keys=True))
     os.chmod(tmp, 0o600)
     tmp.replace(USERS_PATH)
+
+
+@contextmanager
+def _editing():
+    """The accounts, saved at the end unless something fails."""
+    if shared.on():
+        with shared.edit("accounts") as users:
+            yield users
+        return
+    with _LOCK:
+        users = load_users()
+        yield users
+        _save(users)
 
 
 def _check_email(email: str | None) -> None:
@@ -124,47 +141,37 @@ def add_user(name: str, password: str | None, role: str = "viewer", email: str |
     """password None: the account signs in only through single sign-on (growthlens/sso.py)."""
     _check_new(name, password, role)
     _check_email(email)
-    with _LOCK:
-        users = load_users()
+    with _editing() as users:
         if name in users:
             raise ValueError(f"{name} already exists")
         if email and any(u.get("email", "").lower() == email.lower() for u in users.values()):
             raise ValueError(f"another account already has {email}")
         users[name] = {"role": role, "hash": hash_password(password) if password else "", "session": 1,
                        "created": time.strftime("%Y-%m-%d"), **({"email": email.lower()} if email else {})}
-        _save(users)
 
 
 def bind_sso(name: str, subject: str) -> None:
     """Tie an account to the provider's user ID at its first single sign-on."""
-    with _LOCK:
-        users = load_users()
+    with _editing() as users:
         users[name]["sso_sub"] = subject
-        _save(users)
 
 
 def set_password(name: str, password: str) -> None:
     _check_new(name, password, None)
-    with _LOCK:
-        users = load_users()
+    with _editing() as users:
         u = users[name]
         u["hash"], u["session"] = hash_password(password), u.get("session", 1) + 1
-        _save(users)
 
 
 def set_role(name: str, role: str) -> None:
     _check_new(name, None, role)
-    with _LOCK:
-        users = load_users()
+    with _editing() as users:
         users[name]["role"] = role
-        _save(users)
 
 
 def remove_user(name: str) -> None:
-    with _LOCK:
-        users = load_users()
+    with _editing() as users:
         users.pop(name)
-        _save(users)
 
 
 # ------------------------------------------------------------------ sign-in
@@ -176,6 +183,9 @@ def _keys(name: str, client: str) -> dict[str, int]:
 
 
 def _too_many(keys: dict[str, int]) -> bool:
+    if shared.on():
+        counts = shared.failed(list(keys), FAIL_WINDOW_S)
+        return any(counts.get(k, 0) >= most for k, most in keys.items())
     now = time.time()
     with _LOCK:
         for k in keys:
@@ -184,6 +194,8 @@ def _too_many(keys: dict[str, int]) -> bool:
 
 
 def _failed(keys: dict[str, int]) -> None:
+    if shared.on():
+        return shared.add_failed(list(keys), FAIL_WINDOW_S)
     with _LOCK:
         if len(_FAILS) > 10_000:                     # made-up names and addresses mustn't fill the memory
             old = time.time() - FAIL_WINDOW_S
@@ -206,8 +218,11 @@ def check_password(name: str, password: str, client: str = "") -> dict:
     if not good:
         _failed(keys)
         return {"ok": False, "reason": "wrong"}
-    with _LOCK:
-        _FAILS.pop(f"pair:{name}|{client}", None)
+    if shared.on():
+        shared.forget_failed(f"pair:{name}|{client}")
+    else:
+        with _LOCK:
+            _FAILS.pop(f"pair:{name}|{client}", None)
     return {"ok": True, "user": name, "role": u["role"]}
 
 
@@ -294,7 +309,7 @@ def main(argv: list[str] | None = None) -> None:
             return
     except (ValueError, KeyError) as e:
         raise SystemExit(f"Not done: {e}") from None
-    print(f"Done. Accounts file: {USERS_PATH}")
+    print("Done. Accounts are in the shared database" if shared.on() else f"Done. Accounts file: {USERS_PATH}")
 
 
 if __name__ == "__main__":

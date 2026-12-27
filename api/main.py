@@ -41,6 +41,7 @@ from growthlens import (
     powerbi,
     prebuild,
     report,
+    shared,
     snapshots,
     sso,
     stores,
@@ -53,6 +54,7 @@ def _check_public_demo() -> None:
     problems = [text for wrong, text in (
         (not auth.enabled(), "GL_AUTH must be 'accounts', so people have to sign in"),
         (len(API_KEY) < 24, "GL_API_KEY must be set, to 24 characters or more"),
+        (shared.on(), "GL_STATE_URL must be empty: the demo keeps its answers in one server's memory"),
         (not config.IS_DEMO, "a real company's data can't be served as the public demo"),
     ) if wrong]
     if problems:
@@ -67,7 +69,7 @@ async def lifespan(_app):
     if auth.enabled():
         auth.secret()                 # fail at start, not at the first sign-in, if the secret is missing
     if not config.DB_PATH.exists() and company.ready():   # first start: build the model from the files
-        pipeline.run()
+        pipeline.run(if_needed=True)
     if not prebuild.load() and os.getenv("GL_WARM", "1") == "1" and config.DB_PATH.exists():  # fill the model caches in the background (planner: ~15 s cold)
         import threading
         threading.Thread(target=planner.plan, daemon=True).start()
@@ -109,6 +111,15 @@ async def held(_request: Request, e: snapshots.Held):
 @app.exception_handler(loads.AlreadyRunning)
 async def already_running(_request: Request, e: loads.AlreadyRunning):
     return JSONResponse({"detail": str(e)}, status_code=423)
+
+
+def cant_reach(e: shared.Unavailable) -> JSONResponse:
+    return JSONResponse({"detail": str(e)}, status_code=503)
+
+
+@app.exception_handler(shared.Unavailable)
+async def shared_unavailable(_request: Request, e: shared.Unavailable):
+    return cant_reach(e)
 
 
 # What still answers before any data is loaded: signing in, and the pages that load it.
@@ -168,7 +179,10 @@ async def require_session(request: Request, call_next):
     request.state.user = request.state.role = None
     path = request.url.path
     if auth.enabled() and path.startswith("/api") and path not in OPEN_PATHS:
-        who = auth.read_session(request.cookies.get(auth.COOKIE))
+        try:
+            who = await run_in_threadpool(auth.read_session, request.cookies.get(auth.COOKIE))
+        except shared.Unavailable as e:
+            return cant_reach(e)
         if not who:
             return JSONResponse({"detail": "Sign in required"}, status_code=401)
         if not auth.allows(who["role"], ROLE_NEEDED.get(path, "viewer")):
@@ -182,8 +196,9 @@ async def one_model_per_request(request: Request, call_next):        # last here
     """A page reads one version of the model from start to end, even if a new one goes live halfway."""
     if not request.url.path.startswith("/api") or request.url.path in ("/api/health", "/api/ready"):
         return await call_next(request)
-    with db.pinned():
-        if config.DB_PATH.exists():
+    path = await run_in_threadpool(db.current)
+    with db.pinned(path):
+        if path:
             await run_in_threadpool(prebuild.load_once)
         return await call_next(request)
 

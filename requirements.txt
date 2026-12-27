@@ -16,3 +16,4 @@ pyjwt[crypto]>=2.8
 cryptography>=42
 python-pptx>=1.0
 mcp>=2.4,<3
+psycopg[binary,pool]>=3.2

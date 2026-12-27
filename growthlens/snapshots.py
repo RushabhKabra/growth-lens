@@ -19,7 +19,7 @@ from pathlib import Path
 
 import duckdb
 
-from . import audit, config, db, register, state
+from . import audit, config, db, register, shared, state
 
 try:
     import fcntl
@@ -50,6 +50,12 @@ def one_at_a_time(wait: bool = True):
         yield False
         return
     try:
+        if shared.on():
+            with shared.exclusive(wait) as mine:
+                if mine:
+                    take_back_files()
+                yield mine
+            return
         if fcntl is None:                                  # Windows: one program at a time is up to the user
             take_back_files()
             yield True
@@ -179,6 +185,8 @@ def publish(p: Path, **extra) -> None:
         issues = con.execute("SELECT * FROM dq_issues").df()
     finally:
         con.close()
+    if shared.on():
+        shared.set_live(p.stem)
     link = config.DB_PATH.with_suffix(".next")
     link.unlink(missing_ok=True)
     try:

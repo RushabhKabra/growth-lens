@@ -1,0 +1,51 @@
+# Several API servers instead of one (docs/MORE_SERVERS.md). On top of the usual file:
+#   docker compose -f docker-compose.yml -f docker-compose.servers.yml up --build
+# Set GL_POSTGRES_PASSWORD in .env first (letters and digits only, because it goes into an address).
+x-shared: &shared
+  GL_STATE_URL: postgresql://growthlens:${GL_POSTGRES_PASSWORD:?set it in .env}@postgres:5432/growthlens
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: growthlens
+      POSTGRES_DB: growthlens
+      POSTGRES_PASSWORD: ${GL_POSTGRES_PASSWORD:?set it in .env}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "growthlens"], interval: 2s, timeout: 5s, retries: 30 }
+    restart: unless-stopped
+  # Runs once before the servers start: fills the volumes and builds the model if the code has changed. If that fails,
+  # the servers still start on the old model.
+  prepare:
+    build: { context: ., dockerfile: Dockerfile.api }
+    environment:
+      <<: *shared
+      GL_USERS_FILE: /app/accounts/users.json
+    volumes: &volumes
+      - accounts:/app/accounts
+      - data:/app/data
+      - reports:/app/reports
+      - exports:/app/exports                  # an export made by one server can be downloaded from another
+    command: sh -c "python -m growthlens.pipeline --if-needed || test -e /app/data/growth_lens.duckdb"
+    depends_on:
+      postgres: { condition: service_healthy }
+  api:
+    environment: *shared
+    volumes: *volumes
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --workers 1
+    deploy: { replicas: "${GL_API_SERVERS:-2}" }
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+  balancer:
+    image: nginx:1.28-alpine
+    volumes: ["./ops/balancer.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [api]
+    restart: unless-stopped
+  web:
+    build:
+      args: { API_URL: "http://balancer:8000" }
+    environment:
+      API_URL: http://balancer:8000
+    depends_on: [balancer]
+volumes:
+  postgres:
+  exports:
