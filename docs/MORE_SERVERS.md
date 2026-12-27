@@ -50,7 +50,8 @@ This gives more pages a second, and survives an API server crashing. It doesn't 
 
 | Failure | What happens |
 |---|---|
-| An API server stops | The balancer asks another. A request that changes something isn't sent twice, so the person may have to press again |
+| An API server stops | The balancer asks another, and the page takes a second longer. A request that changes something isn't sent twice, so the person may have to press again |
+| An API server loses its network | The same, but pages it was working on can take about 7 seconds |
 | The server running a load stops | The live numbers stay. Within about 30 seconds the others say so, and the file goes back |
 | A server loses Postgres during a load | It can't publish. The load fails and can be tried again |
 | Postgres is down | With sign-in on, nobody gets in until it is back, because roles are checked on every request. With sign-in off, pages still show numbers. Loading data, tags and the activity log don't work either way |

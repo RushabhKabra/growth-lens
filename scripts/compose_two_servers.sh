@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Do several API servers act as one? Starts docker-compose.servers.yml, adds a tag through one server and reads it from
-# both and through the website, then stops one while pages are being asked for: none may fail. Runs under its own project name. CI runs it on every push.
+# both and through the website, then kills each in turn while pages are being asked for: none may fail. Runs under its own project name. CI runs it on every push.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME=growthlens-servers-test GL_POSTGRES_PASSWORD=onlyforthistest
@@ -34,10 +34,10 @@ done
 [ "${web:-}" = yes ] || { echo "The website doesn't reach the servers"; docker compose logs web balancer | tail -20; exit 1; }
 echo "The website reaches them through the balancer"
 
-# Pages through the balancer for 20 seconds, asked from the second server, while the first is killed
-docker exec -i "$two" python - > /tmp/growthlens-servers-test.out 2>&1 <<'PY' &
+# Pages through the balancer for 35 seconds, while each server in turn is killed and comes back
+docker compose run --rm -T --no-deps prepare python - > /tmp/growthlens-servers-test.out 2>&1 <<'PY' &
 import time, urllib.request as u
-end, n, bad = time.time() + 20, 0, []
+end, n, bad = time.time() + 35, 0, []
 while time.time() < end:
     try:
         u.urlopen("http://balancer:8000/api/overview", timeout=30).read(); n += 1
@@ -47,7 +47,9 @@ print(f"{n} pages, {len(bad)} failed {bad[:3]}")
 assert n > 20 and not bad
 PY
 asking=$!
-sleep 6; docker kill "$one" >/dev/null
+sleep 8; docker kill "$one" >/dev/null
+sleep 5; docker start "$one" >/dev/null
+sleep 10; docker kill "$two" >/dev/null
 wait $asking || { cat /tmp/growthlens-servers-test.out; docker compose logs balancer | tail -20; exit 1; }
 cat /tmp/growthlens-servers-test.out
-echo "One server was killed and no page failed"
+echo "Each server was killed and no page failed"

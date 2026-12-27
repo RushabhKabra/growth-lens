@@ -194,13 +194,15 @@ DuckDB stays. Only the small things people type in move to Postgres, because tha
 - **Postgres names the live version.** A link in a network folder can look old for a while, and then a page could show old numbers after a load.
 - **Each server reads its own copy** of the version, so pages don't depend on the speed or the locks of the shared folder.
 
+The balancer is HAProxy. nginx was tried first and failed pages when a server's network was cut, because it gave up when its list of servers changed during a retry. HAProxy lost none in 3,697 pages while servers were killed or cut off eight times. [Confirmed]
+
 | API servers on one machine | Pages a second | Usual page | Slowest 5% |
 |---|---|---|---|
-| 1 | 11 | 0.99 s | over 1.9 s |
-| 2 | 30 | 0.31 s | over 0.7 s |
-| 3 | 41 | 0.23 s | over 0.5 s |
+| 1 | 10 | 0.8 s | over 2.2 s |
+| 2 | 22 | 0.4 s | over 0.9 s |
+| 3 | 29 | 0.3 s | over 0.7 s |
 
-[Confirmed] Ten requests at once without a pause, a mix of eight pages, demo data, 12 seconds each, one run, 4 cores. Treat them as rough. Python can use little more than one core for each server, which is why a second one helps even on the same machine. Ten people reading pages ask for far less than this. [Unknown] Several machines with a network folder: not tried.
+[Confirmed] Ten requests at once without a pause, a mix of eight pages, demo data, 12 seconds each, one run, 4 cores. Treat them as rough: an earlier run gave 11, 30 and 41 pages a second. Python can use little more than one core for each server, which is why a second one helps even on the same machine. Ten people reading pages ask for far less than this. [Unknown] Several machines with a network folder: not tried.
 
 ## 6. When things go wrong
 
