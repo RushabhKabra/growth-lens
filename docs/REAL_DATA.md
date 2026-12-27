@@ -131,3 +131,34 @@ make real DATA=~/growth-lens-data/acme-restored
 - **Regions.** The holiday calendar and weather cover Ontario, Quebec, West and Atlantic. Rows for any other region are left out, and the check says how many.
 - **Changing a product list.** Edit the CSV, then press **Re-run pipeline and checks** on Data health.
 - **Tuning.** The promotion baseline starts from default settings. `make tune DATA=...` chooses better ones from your data and saves them in the company's folder.
+
+## Any other sales or price file: Your datasets
+
+The steps above build the full app around one company. For everything else there is **Your datasets**, which takes one
+file at a time and needs no product list. Each dataset stands alone, in `data/datasets/`, and never changes the other pages.
+
+1. Open **Your datasets** and choose a CSV, Excel or Parquet file, up to 25 MB.
+2. Check what each column seems to be. The doubtful ones are marked.
+3. Load it.
+
+For a larger file, or several with the same columns:
+
+```bash
+make dataset FILE="sales-2024.csv sales-2025.csv" NAME="My sales"
+```
+
+`SET="price=VALUE"` corrects a guessed column, and `OPTION="start=2011-01-29"` gives the first date when the columns only count days.
+
+**What a file needs:** one column of numbers, either units sold, sales value or a price. Dates, products, brands, categories,
+stores and regions are used when they are there. Dates can be daily, weekly, monthly or yearly, in rows or as column headings.
+
+**What it shows**, when the columns allow it: totals and change on a year before, the trend, any breakdown, what moved sales
+(price, volume, new and dropped products), promotions, where products are sold, days of the week, and unusual weeks. It lists
+what it can't show, with the reason, and how many rows it left out and why.
+
+**What it doesn't do:** forecasts, the promotion planner, the buyer deck and the Assistant still need the full setup above. A
+price change is measured on the same products in the same places; an average price is not. The backup (`make backup`) leaves
+datasets out, so keep your original files.
+
+It was tested on six public datasets: Iowa liquor sales, Project Hammer grocery prices, Statistics Canada food prices, UCI
+Online Retail II, FreshRetailNet-50K and M5. None of them is in this repository.

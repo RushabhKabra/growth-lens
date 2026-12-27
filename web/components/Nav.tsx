@@ -13,6 +13,7 @@ export const GROUPS: { name: string; links: NavItem[] }[] = [
     { href: "/", label: "Home" },
     { href: "/ask", label: "Assistant" },
     { href: "/products", label: "Products and tags" },
+    { href: "/datasets", label: "Your datasets" },
   ] },
   { name: "Monitor", links: [
     { href: "/alerts", label: "Alerts", count: "alerts" },

@@ -41,13 +41,13 @@ export function Kpi({ label, value, delta, deltaValue, testId }: { label: string
   );
 }
 
-export function Select({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
+export function Select({ label, value, options, labels, onChange }: { label: string; value: string; options: string[]; labels?: Record<string, string>; onChange: (v: string) => void }) {
   return (
     <label className="field">
       {label}
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
-          <option key={o} value={o}>{o.replace("|", ": ")}</option>
+          <option key={o} value={o}>{labels?.[o] ?? o.replace("|", ": ")}</option>
         ))}
       </select>
     </label>
