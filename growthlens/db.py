@@ -11,7 +11,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from . import config
+from . import config, shared
 
 
 def limit(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
@@ -28,12 +28,28 @@ _PINNED: ContextVar[Path | None] = ContextVar("pinned_model", default=None)
 
 def live() -> Path:
     """The model everyone sees now. DB_PATH is a link to it (growthlens/snapshots.py)."""
-    return config.DB_PATH.resolve() if config.DB_PATH.is_symlink() else config.DB_PATH
+    if not config.DB_PATH.is_symlink():
+        return config.DB_PATH
+    if shared.on():                                        # a link in a shared folder can look old for a while
+        try:
+            if (name := shared.live_name()) and (p := config.DB_PATH.parent / "snapshots" / f"{name}.duckdb").exists():
+                return p
+        except shared.Unavailable:                         # the link is good enough until it is back
+            pass
+    return config.DB_PATH.resolve()
+
+
+def current() -> Path | None:
+    """The live model where this server reads it, or None before there is one."""
+    if not config.DB_PATH.exists():
+        return None
+    p = live()
+    return shared.local_copy(p) if shared.on() and config.DB_PATH.is_symlink() else p
 
 
 def model() -> Path:
     """The model to read: the one this request started with, or else the live one."""
-    return _PINNED.get() or live()
+    return _PINNED.get() or current() or config.DB_PATH
 
 
 def model_key() -> float:
@@ -42,9 +58,9 @@ def model_key() -> float:
 
 
 @contextmanager
-def pinned():
+def pinned(path: Path | None = None):
     """Read one model from start to end, even if a new one goes live meanwhile, so a page can't mix the two."""
-    token = _PINNED.set(live() if config.DB_PATH.exists() else None)
+    token = _PINNED.set(path or current())
     try:
         yield
     finally:

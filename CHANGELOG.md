@@ -2,6 +2,14 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.21.0: more than one API server (2026-12-27)
+Phase 5 of docs/SYSTEM_DESIGN.md. Off unless it is set up: one server works as before.
+- With `GL_STATE_URL` set to a Postgres database, several API servers can share one data folder and act as one: the same tags, accounts, sign-ins, lockouts, running load and live version. `docs/MORE_SERVERS.md` has the steps.
+- `docker-compose.servers.yml` starts two API servers, Postgres and a balancer. If one server stops, another answers.
+- The first start brings over tags, history and accounts from the files. Backups include what is in Postgres, and restore on one server too.
+- Two programs starting together on new code no longer build the model twice.
+- New requirement: `psycopg`. Run `make setup` after updating.
+
 ## 0.20.0: faster planner (2026-12-27)
 Phase 4 of docs/SYSTEM_DESIGN.md.
 - The planner takes about 5 s instead of 14 s on the demo, and 11 s instead of 57 s with 40 markets. The numbers are the same.

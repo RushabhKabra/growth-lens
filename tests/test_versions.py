@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
-from growthlens import analytics, audit, auth, backup, config, db, pipeline, planner, prebuild, register, snapshots, state, watch
+from growthlens import analytics, audit, auth, backup, config, db, pipeline, planner, prebuild, register, shared, snapshots, state, watch
 
 client = TestClient(app)
 
@@ -103,9 +103,9 @@ def test_a_request_reads_one_version_to_the_end():
     with db.pinned():
         before = db.model()
         pipeline.run()
-        assert db.model() == before and db.live() != before
+        assert db.model() == before and db.live().stem != before.stem
         assert analytics.overview()["our_dollars_l52"]                  # still readable
-    assert db.model() == db.live()
+    assert db.model().stem == db.live().stem
 
 
 def test_only_the_last_few_are_kept_and_never_the_live_one_removed(monkeypatch):
@@ -163,6 +163,7 @@ def test_a_failed_change_saves_nothing(monkeypatch, tmp_path):
 
 
 def test_the_old_json_files_are_read_in_once(monkeypatch, tmp_path):
+    monkeypatch.setattr(shared, "URL", "")                               # one server's files; tests/test_more_servers.py has the other case
     (tmp_path / "issue_register.json").write_text('{"k": {"status": "acknowledged", "owner": "Priya"}}')
     (tmp_path / "product_attributes.json").write_text('{"attributes": [{"name": "Mine", "upcs": []}]}')
     (tmp_path / "audit.jsonl").write_text('{"at": "2026-12-01T09:00:00", "action": "a", "actor": "x"}\n'
@@ -185,6 +186,8 @@ def test_an_acknowledged_issue_shows_at_once():
 def accounts(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, "USERS_PATH", tmp_path / "users.json")
     auth.add_user("vera", "correct horse battery")
+    yield
+    auth.remove_user("vera")
 
 
 def test_a_backup_rebuilds_to_the_same_numbers(tmp_path, monkeypatch, accounts):

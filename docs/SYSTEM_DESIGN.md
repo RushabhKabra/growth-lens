@@ -1,6 +1,6 @@
 # System design: Growth Lens
 
-_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **Phases 1 to 4 are built (0.17.0 to 0.20.0). Phase 5 is a proposal.** Sections 1 to 3 describe the app before phase 1._
+_Written 26 December 2026 against commit `0c16938`. Labels: [Confirmed] = measured or reproduced for this document, [Code] = read from the code but not reproduced, [Assumption] = a choice to check, [Unknown] = not known. **All five phases are built (0.17.0 to 0.21.0). Phase 5 is off unless it is set up.** Sections 1 to 3 describe the app before phase 1._
 
 ## Summary
 
@@ -184,6 +184,26 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 
 **Choice: DuckDB and SQLite.** Look again if more than one API server is ever needed.
 
+### More than one API server
+
+_Built in phase 5 (`growthlens/shared.py`), and off unless `GL_STATE_URL` is set. [MORE_SERVERS.md](MORE_SERVERS.md) has the steps and what happens when each part fails._
+
+DuckDB stays. Only the small things people type in move to Postgres, because that is what several servers must agree on. The analysis SQL is unchanged.
+
+- **The lock is in Postgres,** because file locks can't be relied on across machines. It goes when its holder's connection does, so a dead server can't leave it stuck. The live version is changed over that same connection, so a server that has lost the lock can't publish.
+- **Postgres names the live version.** A link in a network folder can look old for a while, and then a page could show old numbers after a load.
+- **Each server reads its own copy** of the version, so pages don't depend on the speed or the locks of the shared folder.
+
+The balancer is HAProxy. nginx was tried first and failed pages when a server's network was cut, because it gave up when its list of servers changed during a retry. HAProxy lost none in 3,697 pages while servers were killed or cut off eight times. [Confirmed]
+
+| API servers on one machine | Pages a second | Usual page | Slowest 5% |
+|---|---|---|---|
+| 1 | 10 | 0.8 s | over 2.2 s |
+| 2 | 22 | 0.4 s | over 0.9 s |
+| 3 | 29 | 0.3 s | over 0.7 s |
+
+[Confirmed] Ten requests at once without a pause, a mix of eight pages, demo data, 12 seconds each, one run, 4 cores. Treat them as rough: an earlier run gave 11, 30 and 41 pages a second. Python can use little more than one core for each server, which is why a second one helps even on the same machine. Ten people reading pages ask for far less than this. [Unknown] Several machines with a network folder: not tried.
+
 ## 6. When things go wrong
 
 "Before" is before phase 1. Rows marked * are now as in the last column; the others were fixed in phase 2 (a load dying halfway: phase 3), except the last. The backup and the alert only happen once the jobs in `ops/crontab.example` are scheduled.
@@ -199,7 +219,7 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 | Disk lost | Everything lost | Restored from last night |
 | Load dies halfway | Old model stays, but the file remains in `uploads/` | Old model stays, the file goes back, and the page says so |
 | Monday job never runs | Nobody is told | Alert by 08:00 if there is no new report |
-| API down | Pages fail | Same. One server is acceptable for this use, and restarts are automatic |
+| API down | Pages fail | Same with one server, which is acceptable for this use, and restarts are automatic. With several, another answers |
 
 **Watch four things:** age of the live snapshot, result and length of the last load, slowest pages, and whether the Monday report exists. `/api/health` says only that the process is alive, so `/api/ready` gives the snapshot number, its age, the last load and whether the Monday report is late. `make watch` turns the same facts into an alert. Slowest pages aren't recorded yet.
 
@@ -213,9 +233,9 @@ _Built (`growthlens/nlq.py`, `run_limited`)._ The MCP server and the page share 
 | **2. Safe publishing (built)** | Publish check, snapshots with rollback, planner worked out before publishing, `state.db`, nightly backup with a practised restore, `/api/ready` and the Monday alert | Done |
 | **3. Background loads (built)** | A separate program for each load, with progress on the page | Done |
 | **4. Faster planner (built, differently)** | Do the work in bulk instead of row by row, and skip it when a load changed nothing the planner reads | Done |
-| **5. More API servers** | Snapshots in shared storage, state in Postgres | One server can't keep pages under 3 s, or downtime becomes unacceptable |
+| **5. More API servers (built, off by default)** | Versions in a shared folder, state in Postgres | Turn it on when one server can't keep pages under 3 s, or downtime becomes unacceptable |
 
-Phase 3's tests are in `tests/test_loads.py`. Phase 2's are in `tests/test_versions.py`. Phase 1's are in `tests/test_safe_loading.py`, and `scripts/compose_keeps_data.sh` replaces the container and checks that a tag and a report are still there.
+Phase 5's tests are in `tests/test_more_servers.py`, which runs two real servers and kills one during a load, and `scripts/compose_two_servers.sh`. Phase 3's tests are in `tests/test_loads.py`. Phase 2's are in `tests/test_versions.py`. Phase 1's are in `tests/test_safe_loading.py`, and `scripts/compose_keeps_data.sh` replaces the container and checks that a tag and a report are still there.
 
 ## 8. What not to build
 

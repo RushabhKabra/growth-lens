@@ -12,11 +12,10 @@ import os
 import subprocess
 import sys
 import threading
-import time
 import uuid
 from pathlib import Path
 
-from . import audit, config, pipeline, snapshots, state
+from . import audit, config, pipeline, shared, snapshots, state
 
 BEAT = 3                    # seconds between signs of life
 SILENT = 30                 # no sign for this long means it died: the computer restarted, or it ran out of memory
@@ -45,14 +44,14 @@ def perform(job: dict, tell=lambda step: None) -> dict:
 def _public(job: dict) -> dict | None:
     if not job:
         return None
-    now, last = time.time(), state.get("last_load")
+    now, last = state.clock(), state.get("last_load")
     out = {k: job.get(k) for k in ("id", "kind", "who", "file", "status", "step", "error", "result", "started_at")}
     return {**out, "seconds": round((job.get("ended") or now) - job["began"]), "steps": list(pipeline.STEPS),
             "usual_seconds": last["seconds"] if last.get("result") == "published" else None}
 
 
 def _dead(job: dict) -> bool:
-    return job.get("status") == "running" and time.time() - job["beat"] > SILENT
+    return job.get("status") == "running" and state.clock() - job["beat"] > SILENT
 
 
 def _bury(job_id: str) -> None:
@@ -61,7 +60,7 @@ def _bury(job_id: str) -> None:
         if job.get("id") != job_id or job["status"] != "running":
             return
         job.update(status="failed", error=STOPPED, ended=job["beat"])
-    pipeline.record("failed", time.time() - job["began"])
+    pipeline.record("failed", job["beat"] - job["began"])
     with snapshots.one_at_a_time(wait=False):              # taking the lock tidies up; if another load has it, that one did
         pass
 
@@ -86,7 +85,7 @@ def waiting_upload() -> str | None:
 
 def start(kind: str, who: str, **what) -> dict:
     current()                                              # notices one that died, which would otherwise block this
-    now = time.time()
+    now = state.clock()
     with state.edit("load") as job:
         if job.get("status") == "running":
             raise AlreadyRunning(f"{job['who']} is loading data already. Wait for that to finish, then try again")
@@ -134,15 +133,19 @@ def work(job_id: str) -> None:
         return
 
     def note(**changes) -> None:
+        now = state.clock()
         with state.edit("load") as doc:
             if doc.get("id") == job_id:                    # not if somebody has started another since
-                doc.update(beat=time.time(), **changes)
+                doc.update(beat=now, **changes)
 
     done = threading.Event()
 
     def beat() -> None:
         while not done.wait(BEAT):
-            note()
+            try:
+                note()
+            except shared.Unavailable:                     # the shared database may be back before anyone misses a beat
+                pass
 
     alive = threading.Thread(target=beat, daemon=True)
     alive.start()
@@ -156,7 +159,7 @@ def work(job_id: str) -> None:
         end = {"status": "failed", "error": f"Load failed, nothing changed: {e}"}
     done.set()
     alive.join()
-    note(ended=time.time(), **{"error": None, **end})
+    note(ended=state.clock(), **{"error": None, **end})
 
 
 if __name__ == "__main__":

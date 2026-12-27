@@ -11,6 +11,14 @@ permissions:
 jobs:
   python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      GL_TEST_POSTGRES_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,6 +26,9 @@ jobs:
       - run: pip install -r requirements.txt
       - name: pytest (metrics, quality rules, SQL sandbox, security, weekly run)
         run: python -m pytest -q
+      - name: The parts that keep state, again as one of several servers
+        run: python -m pytest -q tests/test_loads.py tests/test_versions.py tests/test_safe_loading.py
+        env: { GL_TEST_SHARED: "1" }
 
   web:
     runs-on: ubuntu-latest
@@ -51,6 +62,8 @@ jobs:
       - run: docker build -f Dockerfile.web -t growth-lens-web .
       - name: Uploads, tags and reports survive a new container
         run: scripts/compose_keeps_data.sh
+      - name: Two API servers, one of them stopped
+        run: scripts/compose_two_servers.sh
 
   # The free-hosting go or no-go test (docs/FREE_HOSTING.md): 512 MB and a tenth of a processor for each server.
   free-host:

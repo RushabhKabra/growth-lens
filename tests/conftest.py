@@ -9,6 +9,15 @@ os.environ["GL_DATA_DIR"] = _TMP
 os.environ["GL_DB_PATH"] = os.path.join(_TMP, "growth_lens.duckdb")
 os.environ.setdefault("GL_AS_OF", "2026-12-20")
 
+if os.getenv("GL_TEST_SHARED"):                           # run any of these tests as one of several API servers would (tests/pg.py)
+    import atexit
+
+    from pg import new_database, server
+    _pg = server()
+    os.environ["GL_STATE_URL"] = new_database(_pg.__enter__())
+    os.environ["GL_LOCAL_DIR"] = os.path.join(_TMP, "local")
+    atexit.register(_pg.__exit__, None, None, None)
+
 import pytest  # noqa: E402
 
 from growthlens import generate, pipeline  # noqa: E402

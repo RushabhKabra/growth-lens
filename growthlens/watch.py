@@ -14,7 +14,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta
 
-from . import config, db, loads, state
+from . import config, db, loads, shared, state
 
 REPORT_DUE_HOUR = 8         # Mondays
 BACKUP_HOURS = 36
@@ -43,9 +43,11 @@ def ready(now: datetime | None = None) -> dict:
     try:
         loads.current()                                    # notices a load that died without a word
         load = state.get("last_load")
+    except shared.Unavailable as e:
+        return {"ready": False, "reason": str(e)}
     except sqlite3.Error as e:
         return {"ready": False, "reason": f"state.db can't be read: {e}"}
-    live = db.live()
+    live = db.model()                                      # where this server reads it
     built = datetime.fromtimestamp(live.stat().st_mtime)
     return {"ready": True, "snapshot": live.stem, "built_at": built.isoformat(timespec="seconds"),
             "age_hours": round((now - built).total_seconds() / 3600, 1),
