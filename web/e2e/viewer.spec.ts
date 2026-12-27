@@ -10,6 +10,7 @@ const PAGES: [string, string, string][] = [       // page, something everyone se
   ["/alerts", "[data-testid=alert-detail]", "[data-testid=ack-form]"],
   ["/products", "[data-testid=tag-grid] input", "button:text-matches('Delete|Add tag')"],
   ["/hub", "text=Loaded in the current model", "[data-testid=hub-file]"],
+  ["/datasets", "text=Add a file", "[data-testid=dataset-file]"],
 ];
 
 for (const role of ["viewer", "analyst"]) {

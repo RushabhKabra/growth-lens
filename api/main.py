@@ -23,6 +23,8 @@ from growthlens import (
     assortment,
     alerts,
     analytics,
+    anydata,
+    anyview,
     attributes,
     audit,
     availability,
@@ -123,7 +125,7 @@ async def shared_unavailable(_request: Request, e: shared.Unavailable):
 
 
 # What still answers before any data is loaded: signing in, and the pages that load it.
-NO_MODEL_NEEDED = ("/api/health", "/api/ready", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run", "/api/loads/")
+NO_MODEL_NEEDED = ("/api/health", "/api/ready", "/api/auth/", "/api/hub/", "/api/filters", "/api/audit", "/api/pipeline/run", "/api/loads/", "/api/datasets")
 
 
 @app.middleware("http")
@@ -133,7 +135,8 @@ async def saved_answers(request: Request, call_next):        # first here, so it
 
 # The public demo takes no files, so nobody can put a real retailer's data on it. A rebuild would also undo the
 # prebuilt models, and take minutes on a free server.
-OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run", "/api/versions/use", "/api/loads/approve")
+OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run", "/api/versions/use", "/api/loads/approve",
+                      "/api/datasets/look", "/api/datasets/add", "/api/datasets/remove")
 
 
 @app.middleware("http")
@@ -169,6 +172,7 @@ ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api
                "/api/attributes/create": "analyst", "/api/attributes/assign": "analyst", "/api/attributes/delete": "analyst",
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/check": "analyst",
                "/api/hub/commit": "analyst",
+               "/api/datasets/look": "analyst", "/api/datasets/add": "analyst", "/api/datasets/remove": "analyst",
                "/api/versions/use": "analyst", "/api/loads/approve": "analyst", "/api/loads/dismiss": "analyst", "/api/audit": "admin"}
 
 
@@ -798,11 +802,11 @@ def _clean_pending() -> None:
                 p.unlink(missing_ok=True)
 
 
-@app.post("/api/hub/preview")
-async def hub_preview(request: Request, file: UploadFile = File(...)):
+async def _receive(file: UploadFile, suffixes: tuple[str, ...]) -> tuple[str, Path, int]:
+    """Keep an uploaded file in data/pending until it is loaded: (upload id, path, size)."""
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in (".csv", ".xlsx"):
-        raise HTTPException(400, "Upload a .csv or .xlsx file")
+    if suffix not in suffixes:
+        raise HTTPException(400, f"Upload a {', '.join(suffixes[:-1])} or {suffixes[-1]} file")
     _clean_pending()
     PENDING.mkdir(parents=True, exist_ok=True)
     upload_id = uuid.uuid4().hex[:10]
@@ -816,6 +820,12 @@ async def hub_preview(request: Request, file: UploadFile = File(...)):
                 dest.unlink(missing_ok=True)
                 raise HTTPException(413, f"File is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
             fh.write(chunk)
+    return upload_id, dest, size
+
+
+@app.post("/api/hub/preview")
+async def hub_preview(request: Request, file: UploadFile = File(...)):
+    upload_id, dest, size = await _receive(file, (".csv", ".xlsx"))
     try:
         df = await run_in_threadpool(mapping.read_any, dest)       # a big Excel file takes seconds; others carry on
     except Exception as e:
@@ -901,3 +911,83 @@ def hub_commit(body: Commit, request: Request):
         raise
     except Exception as e:
         raise HTTPException(400, f"Load failed, nothing changed: {e}")
+
+
+# ---------------------------------------------------------------- any other sales or price file (growthlens/anydata.py)
+
+@app.get("/api/datasets")
+def datasets():
+    return {"datasets": anydata.saved(), "uploads": not config.PUBLIC_DEMO, "max_mb": MAX_UPLOAD_BYTES // (1024 * 1024),
+            "fields": {r: v[0] for r, v in anydata.ROLES.items()}, "sure": anydata.SURE}
+
+
+@app.get("/api/datasets/view")
+def dataset_view(id: str, measure: str = "", by: str = "", only: str = "", value: str = ""):
+    try:
+        return anyview.view(id, measure, by, only, value)
+    except anydata.CantRead as e:
+        raise HTTPException(404 if "no such dataset" in str(e) else 400, str(e))
+
+
+@app.post("/api/datasets/look")
+async def dataset_look(request: Request, file: UploadFile = File(...)):
+    """What the columns of a new file seem to be. Nothing is loaded yet."""
+    upload_id, dest, size = await _receive(file, anydata.SUFFIXES)
+
+    def read() -> dict:
+        src = anydata.Source([dest])
+        try:
+            return anydata.look(src)
+        finally:
+            src.tidy()
+    try:
+        found = await run_in_threadpool(read)
+    except Exception as e:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(400, str(e) if isinstance(e, anydata.CantRead) else "The file could not be read. Is it a normal table, with one header row?")
+    audit.log("dataset_file_previewed", actor(request), file=file.filename, bytes=size, upload_id=upload_id)
+    return {**found, "upload_id": upload_id, "filename": file.filename, "before": anydata.remember(found["layout"])}
+
+
+class NewDataset(BaseModel):
+    upload_id: str
+    filename: str
+    name: str
+    mapping: dict[str, str]    # field (anydata.ROLES) -> file column
+    comma: bool = False
+    currency: str = ""
+    order: str = "month"
+    start: str = ""
+    wide_measure: str = ""
+
+
+@app.post("/api/datasets/add")
+def dataset_add(body: NewDataset, request: Request):
+    path = _hub_file(body.upload_id)
+    options = body.model_dump(include={"comma", "currency", "order", "start", "wide_measure"})
+    src = None
+    try:
+        src = anydata.Source([path])
+        meta = anydata.load(src, body.name, body.mapping, options, actor(request), [Path(body.filename).name[:120]])
+    except anydata.CantRead as e:
+        raise HTTPException(400, str(e))
+    finally:
+        if src:
+            src.tidy()
+    path.unlink(missing_ok=True)
+    audit.log("dataset_added", actor(request), dataset=meta["id"], file=body.filename, rows=meta["used"])
+    return meta
+
+
+class WhichDataset(BaseModel):
+    id: str
+
+
+@app.post("/api/datasets/remove")
+def dataset_remove(body: WhichDataset, request: Request):
+    try:
+        name = anydata.remove(body.id)
+    except anydata.CantRead as e:
+        raise HTTPException(404, str(e))
+    audit.log("dataset_removed", actor(request), dataset=body.id)
+    return {"removed": name}
