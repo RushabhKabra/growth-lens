@@ -10,7 +10,12 @@ import { AXIS, C, num, pct, tone } from "@/lib/format";
 type Measure = "sales" | "units" | "price";
 type Meta = {
   id: string; name: string; rows: number; used: number; files: string[]; first: string | null; last: string | null; loaded_at: string; currency: string;
-  left_out: { rows: number; text: string }[]; notes: string[]; measures: Measure[]; dims: string[]; counts: Record<string, number>;
+  left_out: { rows: number; text: string }[]; notes: string[]; parts?: Part[]; measures: Measure[]; dims: string[]; counts: Record<string, number>;
+};
+type Part = { part: number; files: string[]; by: string; at: string; replaces: boolean; rows: number; first: string | null; last: string | null };
+type More = {
+  upload_id: string; filename: string; usable: number; first: string | null; last: string | null; have_first: string | null; have_last: string | null;
+  overlap: { days: number; rows: number } | null; suggest: "add" | "replace"; stranger: boolean;
 };
 type List = { datasets: Meta[]; uploads: boolean; max_mb: number; fields: Record<string, string>; sure: number };
 type Total = { value: number | null; now: number | null; was: number | null; change: number | null };
@@ -86,7 +91,7 @@ export default function DatasetsPage() {
             </Card>}
           {look && <DatasetForm key={look.upload_id} look={look} fields={list.data.fields} sure={list.data.sure} onCancel={() => setLook(null)}
             onDone={(id) => { setLook(null); setPicked(id); setNonce((n) => n + 1); }} />}
-          {!look && current && <Dataset key={current.id} meta={current} canEdit={!!canEdit && list.data.uploads} onRemoved={() => { setPicked(""); setNonce((n) => n + 1); }} />}
+          {!look && current && <Dataset key={current.id} meta={current} maxMb={list.data.max_mb} canEdit={!!canEdit && list.data.uploads} onChanged={() => setNonce((n) => n + 1)} onRemoved={() => { setPicked(""); setNonce((n) => n + 1); }} />}
           {!look && !current && list.data.uploads && <p className="muted" data-testid="no-datasets">No datasets yet.</p>}
         </div>
       )}
@@ -94,14 +99,14 @@ export default function DatasetsPage() {
   );
 }
 
-function Dataset({ meta, canEdit, onRemoved }: { meta: Meta; canEdit: boolean; onRemoved: () => void }) {
+function Dataset({ meta, maxMb, canEdit, onChanged, onRemoved }: { meta: Meta; maxMb: number; canEdit: boolean; onChanged: () => void; onRemoved: () => void }) {
   const [measure, setMeasure] = useState<Measure>(meta.measures[0]);
   const [by, setBy] = useState(meta.dims.find((d) => d !== "product") ?? meta.dims[0] ?? "");
   const [only, setOnly] = useState("");
   const [value, setValue] = useState("");
   const [asking, setAsking] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const { data: v, loading, error } = useApi<View>(`/api/datasets/view?${qs({ id: meta.id, measure, by, ...(only && value ? { only, value } : {}) })}`);
+  const { data: v, loading, error } = useApi<View>(`/api/datasets/view?${qs({ id: meta.id, measure, by, ...(only && value ? { only, value } : {}), at: meta.loaded_at })}`);
   const f = (x: number | null | undefined, m: Measure = v?.measure ?? measure) => show(x, m, meta.currency);
 
   const remove = async () => {
@@ -118,12 +123,78 @@ function Dataset({ meta, canEdit, onRemoved }: { meta: Meta; canEdit: boolean; o
       </div>
       <Status loading={loading && !v} error={error} />
       {v && <Results v={v} f={f} />}
+      {canEdit && <AddMore meta={meta} maxMb={maxMb} onChanged={onChanged} />}
       {canEdit && <div className="toolbar" style={{ marginTop: 16, alignItems: "center" }}>
         {asking ? <><span>Remove {meta.name} from Growth Lens? Your original file isn&apos;t touched.</span>
           <button onClick={remove} data-testid="dataset-remove-yes">Remove it</button><button className="secondary" onClick={() => setAsking(false)}>Keep it</button></>
           : <button className="secondary" onClick={() => setAsking(true)} data-testid="dataset-remove">Remove this dataset</button>}
         {err && <span className="error" role="alert">{err}</span>}
       </div>}
+    </div>
+  );
+}
+
+/** Newer files for a dataset that is already loaded: what they hold, then what to do with days that are there already. */
+function AddMore({ meta, maxMb, onChanged }: { meta: Meta; maxMb: number; onChanged: () => void }) {
+  const [found, setFound] = useState<More | null>(null);
+  const [how, setHow] = useState<"add" | "replace">("add");
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const parts = meta.parts ?? [], last = parts[parts.length - 1];
+  const span = (a: string | null, b: string | null) => (a ? (a === b ? a : `${a} to ${b}`) : "no dates");
+
+  const run = async (label: string, work: () => Promise<void>) => {
+    setBusy(label); setErr(null);
+    try { await work(); } catch (e) { setErr(String((e as Error).message)); } finally { setBusy(""); }
+  };
+  const check = (file: File) => run("Reading the file…", async () => {
+    setFound(null);
+    if (file.size > maxMb * 1024 * 1024) throw new Error(`This file is larger than ${maxMb} MB. Add it from the terminal instead: make dataset-more FILE=path TO="${meta.name}"`);
+    const fd = new FormData();
+    fd.append("file", file);
+    const r = await fetch(`/api/datasets/more/look?${qs({ id: meta.id })}`, { method: "POST", body: fd });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? "The file could not be read");
+    const m: More = await r.json();
+    setFound(m); setHow(m.suggest);
+  });
+  const add = () => run("Adding…", async () => {
+    await postJSON("/api/datasets/more", { id: meta.id, upload_id: found!.upload_id, filename: found!.filename, how: found!.overlap ? how : "add" });
+    setFound(null); onChanged();
+  });
+  const undo = () => run("Taking it out…", async () => { await postJSON("/api/datasets/undo", { id: meta.id }); setAsking(false); onChanged(); });
+
+  if (!parts.length) return <div style={{ marginTop: 16 }}><Card title="Add newer data"><p data-testid="more-old">This dataset was loaded before files could be added to it. Load its file again as a new dataset, then you can add to that one.</p></Card></div>;
+  return (
+    <div style={{ marginTop: 16 }}>
+      <Card title="Add newer data" note="Use a file with the same columns, such as next week's export. It is read the same way as the first one.">
+        {!found && <label className="field">Choose a file to add to {meta.name}
+          <input type="file" accept=".csv,.tsv,.txt,.xlsx,.parquet" disabled={!!busy} data-testid="more-file"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) check(f); }} /></label>}
+        {found && <div data-testid="more-found">
+          <p><strong>{found.filename}</strong> has {num(found.usable)} usable rows, {span(found.first, found.last)}. {meta.name} has {span(found.have_first, found.have_last)}.</p>
+          {found.stranger && <p className="error">Almost nothing in this file is in {meta.name} already. Check that it&apos;s the right file.</p>}
+          {found.overlap && <fieldset style={{ border: 0, padding: 0, margin: "10px 0" }}>
+            <legend>{num(found.overlap.rows)} rows are already there for {found.first ? `the same ${found.overlap.days === 1 ? "day" : `${num(found.overlap.days)} days`} in the same shops` : "the same shops"}. What should happen to them?</legend>
+            <label style={{ display: "block", marginTop: 6 }}><input type="radio" name="how" checked={how === "replace"} onChange={() => setHow("replace")} data-testid="more-replace" /> Replace them with this file{found.suggest === "replace" && " (suggested: it has the same products)"}</label>
+            <label style={{ display: "block", marginTop: 6 }}><input type="radio" name="how" checked={how === "add"} onChange={() => setHow("add")} data-testid="more-add" /> Keep both and add them up{found.suggest === "add" && " (suggested: it has different products)"}</label>
+          </fieldset>}
+          <div className="toolbar"><button onClick={add} disabled={!!busy} data-testid="more-go">{busy || "Add to this dataset"}</button>
+            <button className="secondary" onClick={() => setFound(null)} disabled={!!busy}>Cancel</button></div>
+        </div>}
+        {busy && !found && <p className="muted" role="status">{busy}</p>}
+        {parts.length > 1 && <>
+          <div className="table-wrap" style={{ marginTop: 12 }}><table data-testid="more-files">
+            <thead><tr><th>File</th><th>Dates</th><th className="n">Rows</th><th>Added</th></tr></thead>
+            <tbody>{parts.map((p) => <tr key={p.part}><td>{p.files.join(", ")}</td><td>{span(p.first, p.last)}</td><td className="n">{num(p.rows)}</td><td>{p.at.slice(0, 10)}{p.replaces && ", replaced earlier rows"}</td></tr>)}</tbody></table></div>
+          {!found && <div className="toolbar" style={{ marginTop: 10, alignItems: "center" }}>
+            {asking ? <><span>Take {last.files.join(", ")} out again?{last.replaces && " The rows it replaced come back."}</span>
+              <button onClick={undo} disabled={!!busy} data-testid="more-undo-yes">Take it out</button><button className="secondary" onClick={() => setAsking(false)} disabled={!!busy}>Keep it</button></>
+              : <button className="secondary" onClick={() => setAsking(true)} data-testid="more-undo">Undo the last file</button>}
+          </div>}
+        </>}
+        {err && <p className="error" role="alert">{err}</p>}
+      </Card>
     </div>
   );
 }

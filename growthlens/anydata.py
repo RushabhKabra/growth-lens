@@ -463,10 +463,10 @@ def _tidy(con, col: str) -> int:
     con.execute(f"""CREATE OR REPLACE TEMP TABLE spell AS
         WITH c AS (SELECT {col} AS v, count(*) AS n FROM line WHERE {col} IS NOT NULL GROUP BY 1),
         k AS (SELECT v, n, CASE WHEN regexp_matches(v, '\\pL') THEN regexp_replace(strip_accents(lower(v)), '[\\s''’`.®™©]+', '', 'g') ELSE v END AS key FROM c)
-        SELECT v, key, n, arg_max(v, n) OVER (PARTITION BY key) AS best FROM k""")
+        SELECT v, key, n, arg_max(v, (n, v)) OVER (PARTITION BY key) AS best FROM k""")
     if col == "brand":                      # one letter off a much bigger brand: "County Harvest" for "Country Harvest"
         con.execute("""UPDATE spell SET best = t.best FROM (WITH g AS (SELECT key, best, sum(n) AS n FROM spell WHERE length(key) >= 8 GROUP BY 1, 2)
-            SELECT a.key, arg_max(b.best, b.n) AS best FROM g a JOIN g b ON a.n * 5 <= b.n AND a.key[1] = b.key[1] AND abs(length(a.key) - length(b.key)) <= 1
+            SELECT a.key, arg_max(b.best, (b.n, b.best)) AS best FROM g a JOIN g b ON a.n * 5 <= b.n AND a.key[1] = b.key[1] AND abs(length(a.key) - length(b.key)) <= 1
                 AND NOT regexp_matches(a.key || b.key, '\\d') AND levenshtein(a.key, b.key) = 1 GROUP BY 1) t WHERE spell.key = t.key""")
     changed = con.execute("SELECT count(*) FROM spell WHERE v <> best").fetchone()[0]
     if changed:
@@ -491,13 +491,13 @@ def _brands_from_names(con, name: str, coded: bool) -> int:
         return 0
     n = 0
     if coded:
-        n = con.execute("""UPDATE line SET brand = b.brand FROM (SELECT product, mode(brand) AS brand FROM line WHERE product IS NOT NULL AND brand IS NOT NULL GROUP BY 1) b
+        n = con.execute("""UPDATE line SET brand = b.brand FROM (SELECT product, mode(brand ORDER BY brand) AS brand FROM line WHERE product IS NOT NULL AND brand IS NOT NULL GROUP BY 1) b
             WHERE line.brand IS NULL AND line.product = b.product""").fetchone()[0]
     plain = "regexp_replace(strip_accents(lower({})), '[''’`.®™]+', '', 'g')"
     con.execute(f"""CREATE OR REPLACE TEMP TABLE named AS WITH
         p AS (SELECT DISTINCT {name} AS product_name, brand, regexp_extract_all({plain.format(name)}, '[\\pL\\d&!]+') AS w FROM line WHERE {name} IS NOT NULL),
         s AS (SELECT product_name, brand, k, array_to_string(w[1:k], '') AS start FROM p, range(1, 6) t(k) WHERE len(w) >= k),
-        b AS (SELECT any_value(brand) AS known, array_to_string(regexp_extract_all({plain.format('brand')}, '[\\pL\\d&!]+'), '') AS key FROM (SELECT DISTINCT brand FROM line WHERE brand IS NOT NULL) GROUP BY key),
+        b AS (SELECT min(brand) AS known, array_to_string(regexp_extract_all({plain.format('brand')}, '[\\pL\\d&!]+'), '') AS key FROM (SELECT DISTINCT brand FROM line WHERE brand IS NOT NULL) GROUP BY key),
         hit AS (SELECT s.*, known FROM s JOIN b ON s.start = b.key WHERE length(key) >= 3),
         good AS (SELECT known FROM hit GROUP BY 1 HAVING count(DISTINCT product_name) FILTER (WHERE brand IS NOT NULL AND brand <> known)
                  <= count(DISTINCT product_name) FILTER (WHERE brand = known))
@@ -542,7 +542,7 @@ def _label(con, code: str, name: str) -> None:
     """Show codes by name. A name shared by two codes keeps the code beside it, so they stay two products."""
     con.execute(f"""CREATE OR REPLACE TEMP TABLE label AS
         WITH c AS (SELECT {code} AS id, {name} AS nm, count(*) AS n FROM line WHERE {code} IS NOT NULL AND {name} IS NOT NULL GROUP BY 1, 2),
-        b AS (SELECT id, arg_max(nm, n) AS nm FROM c GROUP BY 1)
+        b AS (SELECT id, arg_max(nm, (n, nm)) AS nm FROM c GROUP BY 1)
         SELECT id, CASE WHEN count(*) OVER (PARTITION BY nm) > 1 THEN nm || ' (' || id || ')' ELSE nm END AS nm FROM b""")
     con.execute(f"UPDATE line SET {code} = label.nm FROM label WHERE line.{code} = label.id")
     con.execute(f"UPDATE line SET {code} = {name} WHERE {code} IS NULL")
@@ -558,9 +558,13 @@ def load(src: Source, name: str, mapping: dict[str, str], options: dict, who: st
     tmp.mkdir(parents=True)
     con = duckdb.connect(str(tmp / "work.duckdb"))
     try:
-        meta = _load(con, src, tmp, name, mapping, options)
-        meta |= {"id": folder.name, "by": who, "files": files or [p.name for p in src.paths],
-                 "loaded_at": datetime.now().isoformat(timespec="seconds"), "layout": layout(src.columns)}
+        got = _read(con, src, mapping, options, tmp / "lines-1.parquet")
+        now = datetime.now().isoformat(timespec="milliseconds")
+        files = files or [p.name for p in src.paths]
+        kept = options | got["options"]
+        parts = [{"part": 1, "files": files, "by": who, "at": now, "replaces": False, **got["part"]}]
+        meta = {"name": name, "id": folder.name, "by": who, "files": files, "loaded_at": now, "layout": layout(src.columns), "mapping": mapping, "options": kept,
+                "roles": got["roles"], "parts": parts} | _build(con, tmp, parts, got["roles"], kept)
         con.close()
         for p in tmp.glob("work.duckdb*"):
             shutil.rmtree(p) if p.is_dir() else p.unlink()
@@ -576,7 +580,7 @@ def load(src: Source, name: str, mapping: dict[str, str], options: dict, who: st
 def _when(con, cols: dict[str, str], mapping: dict[str, str], options: dict, wide: dict | None, table: str) -> str:
     order = "day" if options.get("order") == "day" else "month"
     if wide and wide["kind"] != "dates":
-        n = f"(CAST(regexp_extract(_when, '(\\d+)$', 1) AS INT) - {int(wide['first'])})"
+        n = f"(CAST(regexp_extract(_when, '(\\d+)$', 1) AS INT) - {int(options.get('first', wide['first']))})"
         step = {"day": f"to_days({n})", "week": f"to_days(7 * {n})", "period": f"to_days(28 * {n})", "month": f"to_months({n})"}[wide["kind"]]
         return f"CAST(DATE {lit(options['start'])} + {step} AS DATE)"
     if wide:
@@ -584,38 +588,66 @@ def _when(con, cols: dict[str, str], mapping: dict[str, str], options: dict, wid
     if "date" not in cols:
         return "NULL::DATE"
     if "part" in cols:
-        top = con.execute(f"SELECT max(TRY_CAST({cols['part']} AS DOUBLE)) FROM {table}").fetchone()[0]
-        weekly = bool({"week", "wk"} & set(words(mapping["part"]))) or (top or 0) > 12
-        return _year_and_part_sql(cols["date"], cols["part"], weekly)
+        return _year_and_part_sql(cols["date"], cols["part"], options["weekly"])
     return date_sql(cols["date"], order)
 
 
-def _load(con, src: Source, tmp: Path, name: str, mapping: dict[str, str], options: dict) -> dict:
+TEXT = ("product", "product_name", "brand", "category", "store", "store_name", "region", "size", "promo")
+
+
+def _read(con, src: Source, mapping: dict[str, str], options: dict, to: Path) -> dict:
+    """The file's rows with dates and numbers read, and nothing left out yet. Kept beside the dataset, so that a file
+    added later gives exactly what loading them all together would."""
     wide = _wide(con, src.columns)
     _check(src, mapping, options, wide)
     comma = bool(options.get("comma"))
-    table, cols = src.sql, {r: q(c) for r, c in mapping.items()}
+    table, cols, extra = src.sql, {r: q(c) for r, c in mapping.items()}, {}
     if wide:
         table = (f"(SELECT * FROM (SELECT {', '.join([*cols.values(), *map(q, wide['columns'])])} FROM {src.sql}) "
                  f"UNPIVOT (_value FOR _when IN ({', '.join(map(q, wide['columns']))})))")
         cols[options["wide_measure"]] = "_value"
+        if wide["kind"] != "dates":
+            extra["first"] = options.get("first", wide["first"])             # the number that the start date belongs to
+    if "part" in cols and "weekly" not in options:
+        top = con.execute(f"SELECT max(TRY_CAST({cols['part']} AS DOUBLE)) FROM {table}").fetchone()[0]
+        extra["weekly"] = bool({"week", "wk"} & set(words(mapping["part"]))) or (top or 0) > 12
     if {"sales", "units", "price"} <= set(cols) and "old_price" not in cols:
         del cols["price"]                    # what was really paid is sales over units; a list price would only compete
-    text = ("product", "product_name", "brand", "category", "store", "store_name", "region", "size", "promo")
-    picks = [f"{_when(con, cols, mapping, options, wide, table)} AS d"]
-    picks += [f"nullif(trim({cols[r]}), '') AS {r}" if r in cols else f"NULL::VARCHAR AS {r}" for r in text]
+    picks = [f"{_when(con, cols, mapping, options | extra, wide, table)} AS d"]
+    picks += [f"nullif(trim({cols[r]}), '') AS {r}" if r in cols else f"NULL::VARCHAR AS {r}" for r in TEXT]
     picks += [f"{number_sql(cols[r], comma, 'price' in r)} AS {r}" if r in cols else f"NULL::DOUBLE AS {r}" for r in NUMERIC]
-    con.execute(f"CREATE TABLE line AS SELECT {', '.join(picks)} FROM {table}")
-    total = con.execute("SELECT count(*) FROM line").fetchone()[0]
+    con.execute(f"COPY (SELECT {', '.join(picks)} FROM {table}) TO {lit(to)} (FORMAT parquet, COMPRESSION zstd)")
+    bad = _unreadable(con)
+    rows, first, last = con.execute(f"SELECT count(*), min(d), max(d) FROM read_parquet({lit(to)})").fetchone()
+    return {"roles": [*cols, *(["date"] if wide else [])], "options": extra,
+            "part": {"rows": rows, "bad": bad, "repeated": src.repeated, "first": first and str(first), "last": last and str(last)}}
+
+
+def _lines(folder: Path, parts: list[dict]) -> str:
+    """Every row that counts. A part that replaces takes the place of earlier rows for the same day in the same shop."""
+    out = []
+    for i, p in enumerate(parts):
+        mine = f"SELECT * FROM read_parquet({lit(folder / f'lines-{p["part"]}.parquet')})"
+        for later in (x for x in parts[i + 1:] if x["replaces"]):
+            mine = (f"SELECT a.* FROM ({mine}) a WHERE NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT d, store, region FROM read_parquet({lit(folder / f'lines-{later["part"]}.parquet')})) b "
+                    "WHERE a.d IS NOT DISTINCT FROM b.d AND a.store IS NOT DISTINCT FROM b.store AND a.region IS NOT DISTINCT FROM b.region)")
+        out.append(mine)
+    return " UNION ALL ".join(f"({x})" for x in out)
+
+
+def _build(con, tmp: Path, parts: list[dict], roles: list[str], options: dict) -> dict:
+    """Clean all the rows together and save the facts the page reads. Every row left out is counted, with the reason."""
+    cols = {r: r for r in roles}
+    con.execute(f"CREATE TABLE line AS {_lines(tmp, parts)}")
+    total = sum(p["rows"] + p["bad"] + p["repeated"] for p in parts)
     left_out: list[dict] = []
     notes: list[str] = []
-    if n := _unreadable(con):
-        total += n
+    if n := sum(p["bad"] for p in parts):
         left_out.append({"rows": n, "text": "didn't have the same columns as the header"})
-
-    if src.repeated:
-        total += src.repeated
-        left_out.append({"rows": src.repeated, "text": "were already in an earlier sheet of the workbook"})
+    if n := sum(p["repeated"] for p in parts):
+        left_out.append({"rows": n, "text": "were already in an earlier sheet of the workbook"})
+    if n := sum(p["rows"] for p in parts) - con.execute("SELECT count(*) FROM line").fetchone()[0]:
+        left_out.append({"rows": n, "text": "were replaced by a file added later"})
 
     def drop(where: str, why: str) -> None:
         if n := con.execute(f"DELETE FROM line WHERE {where}").fetchone()[0]:
@@ -624,9 +656,9 @@ def _load(con, src: Source, tmp: Path, name: str, mapping: dict[str, str], optio
     has = {m: m in cols for m in MEASURES}
     nothing = " AND ".join(f"{m} IS NULL" for m in MEASURES)
     drop(nothing, "had no number to measure")
-    if wide or "date" in cols:
+    if "date" in cols:
         drop("d IS NULL", "had no date that could be read")
-    named = [r for r in text[:-2] if r in cols]
+    named = [r for r in TEXT[:-2] if r in cols]
     if named:
         drop(" OR ".join(f"coalesce(regexp_full_match(lower({r}), {lit(TOTALS)}), false)" for r in named),
              "were totals of other rows, which would count sales twice")
@@ -675,7 +707,7 @@ def _load(con, src: Source, tmp: Path, name: str, mapping: dict[str, str], optio
     con.execute(f"COPY (SELECT d, sum(units) AS units, sum(sales) AS sales, count(*) AS n FROM line WHERE d IS NOT NULL GROUP BY 1 ORDER BY 1) "
                 f"TO {lit(tmp / 'days.parquet')} (FORMAT parquet)")
     counts = {d: con.execute(f"SELECT count(DISTINCT {d}) FROM line").fetchone()[0] for d in dims}
-    return {"name": name, "rows": total, "used": used, "left_out": left_out, "notes": notes, "mapping": mapping, "options": options,
+    return {"rows": total, "used": used, "left_out": left_out, "notes": notes,
             "measures": [m for m in ("sales", "units", "price") if has[m] or (m == "price" and has["sales"] and has["units"])],
             "dims": dims, "counts": counts, "grain": grain, "first": first and str(first), "last": last and str(last),
             "promo": promo, "sized": bool(sized), "one_row_each": repeats is not None and repeats < 0.05, "currency": str(options.get("currency") or "")[:3]}
@@ -767,6 +799,120 @@ def remember(layout_id: str) -> dict | None:
     return next(({"mapping": m["mapping"], "options": m["options"], "name": m["name"]} for m in saved() if m["layout"] == layout_id), None)
 
 
+def _parts(dataset_id: str) -> tuple[Path, dict]:
+    folder = folder_of(dataset_id)
+    meta = json.loads((folder / "meta.json").read_text())
+    if not meta.get("parts"):
+        raise CantRead("This dataset was loaded before files could be added to it. Load its file again as a new dataset, then add to that one")
+    return folder, meta
+
+
+def _fit(con, src: Source, meta: dict) -> tuple[dict, dict]:
+    """The dataset's own way of reading, for a new file: the same columns, whatever their order or capitals."""
+    have = {" ".join(words(c)) or c: c for c in src.columns}
+    mapping = {r: next((x for x in (c, have.get(" ".join(words(c)) or c)) if x in src.columns), None) for r, c in meta["mapping"].items()}
+    if gone := [f"{meta['mapping'][r]} ({ROLES[r][0].lower()})" for r, c in mapping.items() if not c]:
+        raise CantRead(f"This file doesn't fit {meta['name']}. It has no column called {', '.join(gone)}")
+    wide = _wide(con, src.columns)
+    if bool(wide) != bool(meta["options"].get("wide_measure")):
+        raise CantRead(f"This file doesn't fit {meta['name']}. One has a column for each date and the other doesn't")
+    options = dict(meta["options"])
+    if "date" in mapping:
+        found = _date_order(con, src, mapping["date"])
+        if found["read"] and not found["unsure"]:
+            options["order"] = found["order"]              # a few dates that read both ways follow the dataset
+    return mapping, options
+
+
+KEYS = ("d", "product", "product_name", "brand", "category", "store", "region")
+
+
+def check_more(dataset_id: str, src: Source) -> dict:
+    """What a new file would add to a dataset, and whether it covers days that are already there. Changes nothing."""
+    folder, meta = _parts(dataset_id)
+    tmp = root() / f".check-{uuid.uuid4().hex[:8]}"
+    tmp.mkdir(parents=True)
+    con = duckdb.connect()
+    try:
+        got = _read(con, src, *_fit(con, src, meta), tmp / "new.parquet")
+        dated = "d IS NOT NULL" if "date" in meta["roles"] else "true"
+        con.execute(f"CREATE VIEW new AS SELECT * FROM read_parquet({lit(tmp / 'new.parquet')}) WHERE {dated} AND ({' OR '.join(f'{m} IS NOT NULL' for m in MEASURES)})")
+        con.execute(f"CREATE VIEW old AS {_lines(folder, meta['parts'])}")
+        usable, first, last = con.execute("SELECT count(*), min(d), max(d) FROM new").fetchone()
+        if not usable:
+            raise CantRead("None of the rows in this file can be used. Check that it has dates and numbers in the same columns as before")
+        con.execute("CREATE TEMP TABLE met AS SELECT DISTINCT d, store, region FROM new")
+        join = "a.d IS NOT DISTINCT FROM b.d AND a.store IS NOT DISTINCT FROM b.store AND a.region IS NOT DISTINCT FROM b.region"
+        con.execute(f"CREATE TEMP TABLE hit AS SELECT a.* FROM old a SEMI JOIN met b ON {join}")
+        there, days = con.execute("SELECT count(*), count(DISTINCT d) FROM hit").fetchone()
+        same = con.execute(f"SELECT count(*) FROM (SELECT {', '.join(KEYS)} FROM new) a SEMI JOIN (SELECT DISTINCT {', '.join(KEYS)} FROM hit) b ON "
+                           + " AND ".join(f"a.{k} IS NOT DISTINCT FROM b.{k}" for k in KEYS)).fetchone()[0] if there else 0
+        inside = con.execute("SELECT count(*) FROM new a SEMI JOIN hit b ON " + join).fetchone()[0] if there else 0
+        what = next((r for r in ("product", "product_name", "brand", "store") if r in meta["roles"]), None)
+        known = con.execute(f"SELECT avg(CASE WHEN {what} IN (SELECT DISTINCT {what} FROM old WHERE {what} IS NOT NULL) THEN 1.0 ELSE 0 END) FROM new WHERE {what} IS NOT NULL").fetchone()[0] if what else None
+        return {"rows": got["part"]["rows"] + got["part"]["bad"], "usable": usable, "first": first and str(first), "last": last and str(last), "have_first": meta["first"], "have_last": meta["last"],
+                "overlap": {"days": days, "rows": there, "same": same} if there else None,
+                "suggest": "replace" if there and same >= 0.5 * inside else "add", "stranger": known is not None and known < 0.1}
+    finally:
+        con.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _again(folder: Path, meta: dict, parts: list[dict], tmp: Path) -> dict:
+    """Build the dataset from these parts and put it in place of the old one. Readers see the old one until then."""
+    for p in parts:
+        if not (tmp / f"lines-{p['part']}.parquet").exists():
+            (tmp / f"lines-{p['part']}.parquet").symlink_to(folder / f"lines-{p['part']}.parquet")
+    con = duckdb.connect(str(tmp / "work.duckdb"))
+    try:
+        made = _build(con, tmp, parts, meta["roles"], meta["options"])
+    finally:
+        con.close()
+    now = json.loads((folder / "meta.json").read_text())
+    if now["loaded_at"] != meta["loaded_at"]:
+        raise CantRead("Someone else changed this dataset at the same time. Try again")
+    new = now | made | {"parts": parts, "files": [f for p in parts for f in p["files"]], "loaded_at": datetime.now().isoformat(timespec="milliseconds")}
+    (tmp / "meta.json").write_text(json.dumps(new, indent=2, default=str))
+    fresh = tmp / f"lines-{parts[-1]['part']}.parquet"
+    for name in ([] if fresh.is_symlink() else [fresh.name]) + ["facts.parquet", "days.parquet", "meta.json"]:
+        (tmp / name).replace(folder / name)
+    return new
+
+
+def add_more(dataset_id: str, src: Source, how: str, who: str = "", files: list[str] | None = None) -> dict:
+    """Add a file to a dataset. how: "add" counts its rows beside the ones there, "replace" puts them in the place of
+    earlier rows for the same days in the same shops."""
+    if how not in ("add", "replace"):
+        raise CantRead("Say whether to add to the days already there or replace them")
+    folder, meta = _parts(dataset_id)
+    tmp = root() / f".more-{uuid.uuid4().hex[:8]}"
+    tmp.mkdir(parents=True)
+    con = duckdb.connect()
+    try:
+        n = meta["parts"][-1]["part"] + 1
+        got = _read(con, src, *_fit(con, src, meta), tmp / f"lines-{n}.parquet")
+        part = {"part": n, "files": files or [p.name for p in src.paths], "by": who, "at": datetime.now().isoformat(timespec="milliseconds"), "replaces": how == "replace", **got["part"]}
+        return _again(folder, meta, [*meta["parts"], part], tmp)
+    finally:
+        con.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def undo_more(dataset_id: str) -> dict:
+    """Take the file added last out again."""
+    folder, meta = _parts(dataset_id)
+    if len(meta["parts"]) < 2:
+        raise CantRead("Nothing has been added to this dataset since it was loaded")
+    tmp = root() / f".more-{uuid.uuid4().hex[:8]}"
+    tmp.mkdir(parents=True)
+    try:
+        new = _again(folder, meta, meta["parts"][:-1], tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    (folder / f"lines-{meta['parts'][-1]['part']}.parquet").unlink(missing_ok=True)
+    return new
+
+
 def choose_brands(dataset_id: str, brands: list[str]) -> dict:
     """Which brands are "ours" on the brand prices page. Kept with the dataset."""
     path = folder_of(dataset_id) / "meta.json"
@@ -798,6 +944,12 @@ def main() -> None:
         p.add_argument("--option", action="append", default=[], metavar="NAME=VALUE", help="order=day, start=2024-01-31, currency=£, wide_measure=sales")
         if cmd == "add":
             p.add_argument("--name", required=True)
+    p = sub.add_parser("more", help="add files to a dataset that is already loaded")
+    p.add_argument("dataset", help="its name or id")
+    p.add_argument("files", nargs="+", type=Path)
+    p.add_argument("--overlap", choices=("add", "replace"), help="what to do with days that are already there")
+    p = sub.add_parser("undo", help="take the files added last out again")
+    p.add_argument("dataset", help="its name or id")
     sub.add_parser("list")
     args = a.parse_args()
     if args.cmd == "list":
@@ -806,10 +958,31 @@ def main() -> None:
         return
     src = None
     try:
+        if args.cmd in ("more", "undo"):
+            found = [m for m in saved() if args.dataset in (m["id"], m["name"])]
+            if len(found) != 1:
+                raise CantRead(f"{'More than one' if found else 'No'} dataset is called {args.dataset}. Use its id from the list")
+            which = found[0]
+        if args.cmd == "undo":
+            m = undo_more(which["id"])
+            print(f"Took out {', '.join(which['parts'][-1]['files'])}. {m['name']} has {m['used']:,} rows, {m['first'] or ''} to {m['last'] or ''}")
+            return
         for f in args.files:
             if not f.is_file():
                 raise CantRead(f"{f} is not a file")
         src = Source(args.files)
+        if args.cmd == "more":
+            c = check_more(which["id"], src)
+            print(f"{c['usable']:,} rows" + (f", {c['first']} to {c['last']}" if c["first"] else ""))
+            if c["stranger"]:
+                print("  Hardly anything in it is in this dataset already. Is it the right file?")
+            if c["overlap"]:
+                print(f"  {c['overlap']['rows']:,} rows are already there for the same {'days' if c['first'] else 'shops'}")
+                if not args.overlap:
+                    raise CantRead(f"Say what to do with them: --overlap replace or --overlap add. This file looks like \"{c['suggest']}\"")
+            m = add_more(which["id"], src, args.overlap or "add")
+            print(f"{m['name']} now has {m['used']:,} rows, {m['first'] or ''} to {m['last'] or ''}")
+            return
         found = look(src)
         mapping = {r: m["column"] for r, m in found["mapping"].items()}
         for role, _, col in (s.partition("=") for s in args.set):

@@ -28,6 +28,20 @@ test("any sales file can be loaded, looked at and removed", async ({ page }) => 
   await expect(page.getByTestId("dataset-breakdown")).toContainText("71.4%");
   await expect(page.getByTestId("synthetic-banner")).toHaveCount(0);
 
+  // next week's file: two days are there already
+  const next = ["Day;Artikel Name;Item;Shop;Qty;Price"];
+  for (let i = 68; i < 77; i++) next.push(`${new Date(Date.UTC(2024, 0, 7 + i)).toISOString().slice(0, 10)};x;Loaf;North;10;2,50`);
+  await page.getByTestId("more-file").setInputFiles({ name: "next.csv", mimeType: "text/csv", buffer: Buffer.from(next.join("\n")) });
+  await expect(page.getByTestId("more-found")).toContainText("4 rows are already there for the same 2 days");
+  await expect(page.getByTestId("more-replace")).toBeChecked();
+  await page.getByTestId("more-go").click();
+  await expect(page.getByTestId("more-files")).toContainText("next.csv");
+  await expect(page.getByTestId("total-units")).toContainText("1,042");            // 68 days x 14 + 9 days x 10
+  await page.getByTestId("more-undo").click();
+  await page.getByTestId("more-undo-yes").click();
+  await expect(page.getByTestId("more-files")).toHaveCount(0);
+  await expect(page.getByTestId("total-units")).toContainText("980");
+
   await page.getByTestId("dataset-remove").click();
   await page.getByTestId("dataset-remove-yes").click();
   await expect(page.getByText(NAME)).toHaveCount(0);

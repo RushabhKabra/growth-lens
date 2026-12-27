@@ -126,7 +126,8 @@ async def saved_answers(request: Request, call_next):        # first here, so it
 # The public demo takes no files, so nobody can put a real retailer's data on it. A rebuild would also undo the
 # prebuilt models, and take minutes on a free server.
 OFF_IN_PUBLIC_DEMO = ("/api/hub/preview", "/api/hub/check", "/api/hub/commit", "/api/pipeline/run", "/api/versions/use", "/api/loads/approve",
-                      "/api/datasets/look", "/api/datasets/add", "/api/datasets/remove", "/api/datasets/brands")
+                      "/api/datasets/look", "/api/datasets/add", "/api/datasets/remove", "/api/datasets/brands",
+                      "/api/datasets/more/look", "/api/datasets/more", "/api/datasets/undo")
 
 
 @app.middleware("http")
@@ -163,6 +164,7 @@ ROLE_NEEDED = {"/api/quality/ack": "analyst", "/api/alerts/ack": "analyst","/api
                "/api/powerbi": "analyst", "/api/hub/preview": "analyst", "/api/hub/check": "analyst",
                "/api/hub/commit": "analyst",
                "/api/datasets/look": "analyst", "/api/datasets/add": "analyst", "/api/datasets/remove": "analyst", "/api/datasets/brands": "analyst",
+               "/api/datasets/more/look": "analyst", "/api/datasets/more": "analyst", "/api/datasets/undo": "analyst",
                "/api/versions/use": "analyst", "/api/loads/approve": "analyst", "/api/loads/dismiss": "analyst", "/api/audit": "admin"}
 
 
@@ -992,6 +994,61 @@ def dataset_add(body: NewDataset, request: Request):
 
 class WhichDataset(BaseModel):
     id: str
+
+
+@app.post("/api/datasets/more/look")
+async def dataset_more_look(request: Request, id: str, file: UploadFile = File(...)):
+    """What a new file would add to a dataset that is already loaded. Nothing changes yet."""
+    upload_id, dest, size = await _receive(file, anydata.SUFFIXES)
+
+    def read() -> dict:
+        src = anydata.Source([dest])
+        try:
+            return anydata.check_more(id, src)
+        finally:
+            src.tidy()
+    try:
+        found = await run_in_threadpool(read)
+    except Exception as e:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(400, str(e) if isinstance(e, anydata.CantRead) else "The file could not be read. Is it a normal table, with one header row?")
+    audit.log("dataset_file_previewed", actor(request), file=file.filename, bytes=size, upload_id=upload_id, dataset=id)
+    return {**found, "upload_id": upload_id, "filename": file.filename}
+
+
+class MoreData(BaseModel):
+    id: str
+    upload_id: str
+    filename: str
+    how: str                   # "add" or "replace": what happens to days that are already there
+
+
+@app.post("/api/datasets/more")
+def dataset_more(body: MoreData, request: Request):
+    path = _hub_file(body.upload_id)
+    src = None
+    try:
+        src = anydata.Source([path])
+        meta = anydata.add_more(body.id, src, body.how, actor(request), [Path(body.filename).name[:120]])
+    except anydata.CantRead as e:
+        raise HTTPException(400, str(e))
+    finally:
+        if src:
+            src.tidy()
+    path.unlink(missing_ok=True)
+    audit.log("dataset_file_added", actor(request), dataset=body.id, file=body.filename, how=body.how, rows=meta["used"])
+    return meta
+
+
+@app.post("/api/datasets/undo")
+def dataset_undo(body: WhichDataset, request: Request):
+    """Take the file added last out of a dataset."""
+    try:
+        meta = anydata.undo_more(body.id)
+    except anydata.CantRead as e:
+        raise HTTPException(400, str(e))
+    audit.log("dataset_file_taken_out", actor(request), dataset=body.id, rows=meta["used"])
+    return meta
 
 
 @app.post("/api/datasets/remove")

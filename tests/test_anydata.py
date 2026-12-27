@@ -258,6 +258,106 @@ def test_load_look_at_and_remove_over_the_api(client, tmp_path):
     assert client.get("/api/datasets/view", params={"id": made["id"]}).status_code == 404
 
 
+HEAD = "Date,Product,Shop,Units,Sales\n"
+
+
+def rows(first, n, units=2, shop="North", items=("Loaf", "Bun")):
+    return "".join(f"{d},{i},{shop},{units},{units * 3}\n" for d in days(first, n) for i in items)
+
+
+def facts(meta):
+    return pd.read_parquet(anydata.folder_of(meta["id"]) / "facts.parquet").sort_values(["period", "product", "store"]).reset_index(drop=True)
+
+
+def more(tmp_path, meta, text, how="add", name="more.csv"):
+    return anydata.add_more(meta["id"], anydata.Source([write(tmp_path, text, name)]), how)
+
+
+def test_adding_a_file_gives_what_loading_both_together_gives(tmp_path):
+    a, b = rows("2024-01-01", 40), rows("2024-02-10", 30, 5)
+    whole = add(write(tmp_path, HEAD + a + b, "whole.csv"))
+    part = add(write(tmp_path, HEAD + a))
+    src = anydata.Source([write(tmp_path, HEAD + b, "next.csv")])
+    found = anydata.check_more(part["id"], src)
+    assert (found["usable"], found["first"], found["overlap"], found["suggest"], found["stranger"]) == (60, "2024-02-10", None, "add", False)
+    both = anydata.add_more(part["id"], src, "add")
+    pd.testing.assert_frame_equal(facts(whole), facts(both))
+    assert (both["used"], both["last"], both["files"]) == (140, "2024-03-10", ["f.csv", "next.csv"])
+
+
+def test_days_already_there_are_replaced_or_added_up_and_undo_brings_them_back(tmp_path):
+    first = add(write(tmp_path, HEAD + rows("2024-01-01", 40) + rows("2024-01-01", 40, 7, "South")))
+    before = facts(first)
+    text = HEAD + rows("2024-02-05", 10, 9)                                     # 5 days are there already, in North only
+    found = anydata.check_more(first["id"], anydata.Source([write(tmp_path, text, "n.csv")]))
+    assert found["overlap"] == {"days": 5, "rows": 10, "same": 10} and found["suggest"] == "replace"
+    done = more(tmp_path, first, text, "replace")
+    assert facts(done)["units"].sum() == 35 * 2 * 2 + 10 * 2 * 9 + 40 * 2 * 7      # South keeps its days
+    assert {"rows": 10, "text": "were replaced by a file added later"} in done["left_out"]
+    back = anydata.undo_more(first["id"])
+    pd.testing.assert_frame_equal(before, facts(back))
+    assert len(back["parts"]) == 1 and not (anydata.folder_of(first["id"]) / "lines-2.parquet").exists()
+    assert facts(more(tmp_path, first, text, "add"))["units"].sum() == before["units"].sum() + 180
+    with pytest.raises(anydata.CantRead, match="replace"):
+        more(tmp_path, first, text, "overwrite")
+
+
+def test_other_products_for_the_same_days_are_suggested_as_an_addition(tmp_path):
+    first = add(write(tmp_path, HEAD + rows("2024-01-01", 40)))
+    found = anydata.check_more(first["id"], anydata.Source([write(tmp_path, HEAD + rows("2024-01-01", 40, items=("Bagel",)), "b.csv")]))
+    assert found["suggest"] == "add" and found["overlap"]["same"] == 0 and found["stranger"]
+
+
+def test_columns_may_move_but_not_go_missing(tmp_path):
+    first = add(write(tmp_path, HEAD + rows("2024-01-01", 40)))
+    moved = more(tmp_path, first, "SHOP,units,sales,product,date\nNorth,4,12,Loaf,2024-02-10\n")
+    assert (moved["used"], moved["last"]) == (81, "2024-02-10")
+    with pytest.raises(anydata.CantRead, match="no column called Sales"):
+        more(tmp_path, first, "Date,Product,Shop,Units\n2024-02-11,Loaf,North,4\n")
+    with pytest.raises(anydata.CantRead, match="None of the rows"):
+        anydata.check_more(first["id"], anydata.Source([write(tmp_path, HEAD + "x,Loaf,North,,\n", "bad.csv")]))
+    assert [d["used"] for d in anydata.saved()] == [81] and not list(anydata.root().glob(".*"))
+
+
+def test_dates_that_read_both_ways_follow_the_dataset(tmp_path):
+    first = add(write(tmp_path, "Date,Product,Units\n" + "".join(f"{d:%d/%m/%Y},Loaf,2\n" for d in days("2024-01-01", 60))))
+    done = more(tmp_path, first, "Date,Product,Units\n03/04/2024,Loaf,2\n04/04/2024,Loaf,2\n")
+    assert done["last"] == "2024-04-04"
+
+
+def test_numbered_days_carry_on_from_where_the_first_file_stopped(tmp_path):
+    wide = lambda a, b: "item," + ",".join(f"d_{i}" for i in range(a, b)) + "\nLoaf," + ",".join("1" for _ in range(a, b)) + "\n"
+    first = add(write(tmp_path, wide(1, 11)), {"start": "2024-01-01"})
+    assert first["last"] == "2024-01-10"
+    done = more(tmp_path, first, wide(11, 21))
+    assert (done["first"], done["last"], done["used"]) == ("2024-01-01", "2024-01-20", 20)
+
+
+def test_a_dataset_from_before_has_to_be_loaded_again(tmp_path):
+    first = add(write(tmp_path, HEAD + rows("2024-01-01", 40)))
+    p = anydata.folder_of(first["id"]) / "meta.json"
+    p.write_text(json.dumps({k: v for k, v in json.loads(p.read_text()).items() if k != "parts"}))
+    with pytest.raises(anydata.CantRead, match="Load its file again"):
+        more(tmp_path, first, HEAD + rows("2024-03-01", 2))
+    with pytest.raises(anydata.CantRead, match="Load its file again"):
+        anydata.undo_more(first["id"])
+
+
+def test_files_are_added_and_undone_over_the_api_and_the_page_shows_it(client, tmp_path):
+    first = add(write(tmp_path, HEAD + rows("2024-01-01", 40)))
+    units = lambda: client.get("/api/datasets/view", params={"id": first["id"], "measure": "units"}).json()["totals"]["units"]["value"]
+    assert units() == 160
+    found = client.post("/api/datasets/more/look", params={"id": first["id"]}, files={"file": ("w.csv", io.BytesIO((HEAD + rows("2024-02-10", 5)).encode()))}).json()
+    ask = {"id": first["id"], "upload_id": found["upload_id"], "filename": "w.csv", "how": found["suggest"]}
+    assert client.post("/api/datasets/more", json=ask | {"how": "x"}).status_code == 400
+    assert client.post("/api/datasets/more", json=ask).json()["used"] == 90 and units() == 180
+    assert not list((tmp_path / "pending").iterdir())
+    assert client.post("/api/datasets/undo", json={"id": first["id"]}).status_code == 200 and units() == 160
+    assert client.post("/api/datasets/undo", json={"id": first["id"]}).status_code == 400
+    bad = client.post("/api/datasets/more/look", params={"id": first["id"]}, files={"file": ("c.csv", io.BytesIO(b"Colour\nred\n"))})
+    assert bad.status_code == 400 and not list((tmp_path / "pending").iterdir())
+
+
 def test_bad_requests_are_refused(client):
     assert client.post("/api/datasets/look", files={"file": ("x.exe", io.BytesIO(b"x"))}).status_code == 400
     assert client.get("/api/datasets/view", params={"id": "../../etc"}).status_code == 404
@@ -266,5 +366,5 @@ def test_bad_requests_are_refused(client):
 
 def test_only_analysts_load_and_the_online_demo_never_does():
     from api import main
-    for path in ("/api/datasets/look", "/api/datasets/add", "/api/datasets/remove"):
+    for path in ("/api/datasets/look", "/api/datasets/add", "/api/datasets/remove", "/api/datasets/more/look", "/api/datasets/more", "/api/datasets/undo"):
         assert main.ROLE_NEEDED[path] == "analyst" and path in main.OFF_IN_PUBLIC_DEMO
