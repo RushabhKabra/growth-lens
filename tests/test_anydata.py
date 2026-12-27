@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pandas as pd
 import pytest
 
-from growthlens import anydata, anyview, config
+from growthlens import anydata, anyview
 
 
 @pytest.fixture(autouse=True)
@@ -234,11 +234,12 @@ def test_one_part_of_the_data_can_be_looked_at_alone(tmp_path):
 # ------------------------------------------------------------ the API
 
 @pytest.fixture()
-def client():
+def client(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from api.main import app
-    return TestClient(app)
+    from api import main
+    monkeypatch.setattr(main, "PENDING", tmp_path / "pending")            # uploads that are never loaded stay out of other tests
+    return TestClient(main.app)
 
 
 def test_load_look_at_and_remove_over_the_api(client, tmp_path):
@@ -250,7 +251,7 @@ def test_load_look_at_and_remove_over_the_api(client, tmp_path):
     made = client.post("/api/datasets/add", json=ask).json()
     assert [d["name"] for d in client.get("/api/datasets").json()["datasets"]] == ["My sales"]
     assert client.get("/api/datasets/view", params={"id": made["id"]}).json()["totals"]["units"]["value"] == 21840
-    assert not list((config.DATA_DIR / "pending").glob(f"{look['upload_id']}*"))
+    assert not list((tmp_path / "pending").iterdir())
     again = client.post("/api/datasets/look", files={"file": ("next.csv", io.BytesIO(body))}).json()
     assert again["before"]["name"] == "My sales"                                                # the same layout is remembered
     assert client.post("/api/datasets/remove", json={"id": made["id"]}).json() == {"removed": "My sales"}
