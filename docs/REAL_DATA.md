@@ -149,6 +149,17 @@ make dataset FILE="sales-2024.csv sales-2025.csv" NAME="My sales"
 
 `SET="price=VALUE"` corrects a guessed column, and `OPTION="start=2011-01-29"` gives the first date when the columns only count days.
 
+**Adding newer data:** open the dataset, go to **Add newer data** and choose a file with the same columns, such as next week's export.
+It is read the same way as the first one. If some of its days are already there for the same shops, choose whether it replaces those
+rows or is added to them. The result is the same as loading every file together. **Undo the last file** takes it out again. From the terminal:
+
+```bash
+make dataset-more FILE="week-32.csv" TO="My sales" OVERLAP=replace
+make dataset-undo TO="My sales"
+```
+
+A dataset loaded before this was added has to be loaded once more first.
+
 **What a file needs:** one column of numbers, either units sold, sales value or a price. Dates, products, brands, categories,
 stores and regions are used when they are there. Dates can be daily, weekly, monthly or yearly, in rows or as column headings.
 

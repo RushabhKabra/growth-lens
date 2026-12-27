@@ -31,6 +31,7 @@ test("our brands are compared with others from a loaded price file", async ({ pa
   await expect(page.getByTestId("same-product")).toContainText("White Bread");
 
   await page.goto("/datasets");
+  await page.locator("label", { hasText: /^Dataset/ }).locator("select").selectOption({ label: NAME });       // another test may have loaded one since
   await page.getByTestId("dataset-remove").click();
   await page.getByTestId("dataset-remove-yes").click();
   await expect(page.getByText(NAME)).toHaveCount(0);

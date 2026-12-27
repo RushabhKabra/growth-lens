@@ -65,6 +65,15 @@ dataset:
 	@test -n "$(FILE)" -a -n "$(NAME)" || (echo 'Usage: make dataset FILE=path NAME="its name" [SET="price=VALUE"]'; exit 2)
 	@$(PY) -m growthlens.anydata add $(FILE) --name "$(NAME)" $(foreach s,$(SET),--set "$(s)") $(foreach o,$(OPTION),--option "$(o)")
 
+# Newer files for a loaded dataset. OVERLAP=replace or OVERLAP=add when some days are already there
+dataset-more:
+	@test -n "$(FILE)" -a -n "$(TO)" || (echo 'Usage: make dataset-more FILE=path TO="dataset name" [OVERLAP=replace]'; exit 2)
+	@$(PY) -m growthlens.anydata more "$(TO)" $(FILE) $(if $(OVERLAP),--overlap $(OVERLAP))
+
+dataset-undo:
+	@test -n "$(TO)" || (echo 'Usage: make dataset-undo TO="dataset name"'; exit 2)
+	@$(PY) -m growthlens.anydata undo "$(TO)"
+
 datasets:
 	@$(PY) -m growthlens.anydata list
 
