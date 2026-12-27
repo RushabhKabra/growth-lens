@@ -13,12 +13,13 @@ else
 DEMO_DATA := data/raw/syndicated_market.csv
 endif
 
-.PHONY: backup watch help setup data model dev real demo-only api web test e2e report powerbi weekly weather calibrate frat tune plan bi bi-dev
+.PHONY: dataset datasets backup watch help setup data model dev real demo-only api web test e2e report powerbi weekly weather calibrate frat tune plan bi bi-dev
 
 help:
 	@echo "make setup   install Python and Node dependencies (once)"
 	@echo "make dev     generate data if needed, build the model, start API :8000 + web :3000"
 	@echo "make real DATA=folder  the same app on a real company's data folder (docs/REAL_DATA.md)"
+	@echo "make dataset FILE=path NAME=\"its name\"  load any sales or price file, of any size, for the Your datasets page"
 	@echo "make test    pytest (metrics, quality rules, NLQ guard, API, report)"
 	@echo "make e2e     Playwright end-to-end tests + screenshots into docs/screenshots"
 	@echo "make report  build this week's PDF + Excel report into reports/"
@@ -58,6 +59,14 @@ real:
 	@test -n "$(GL_DATA_DIR)" || (echo "Usage: make real DATA=/path/to/company-folder"; exit 2)
 	@$(PY) -m growthlens.company check
 	@$(MAKE) serve
+
+# FILE can be several files with the same columns; SET="price=VALUE" corrects a guessed column
+dataset:
+	@test -n "$(FILE)" -a -n "$(NAME)" || (echo 'Usage: make dataset FILE=path NAME="its name" [SET="price=VALUE"]'; exit 2)
+	@$(PY) -m growthlens.anydata add $(FILE) --name "$(NAME)" $(foreach s,$(SET),--set "$(s)") $(foreach o,$(OPTION),--option "$(o)")
+
+datasets:
+	@$(PY) -m growthlens.anydata list
 
 .PHONY: serve
 serve:

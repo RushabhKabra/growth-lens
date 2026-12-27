@@ -97,7 +97,7 @@ def main(demo: Path, folder: Path, mode: str, out: Path) -> None:
 
         fx = c.get("/api/filters").json()
         paths = sorted({r.path for r in app.routes if "GET" in getattr(r, "methods", ()) and r.path.startswith("/api")
-                        and "{" not in r.path and "auth" not in r.path and r.path not in ("/api/deck", "/api/quality/stream")})
+                        and "{" not in r.path and "auth" not in r.path and r.path not in ("/api/deck", "/api/quality/stream", "/api/datasets/view")})
         paths += [f"/api/assortment?banner={b}" for b in fx["banners"]]
         paths += [f"/api/pricing?brand={b}&segment={s}" for b, s in (x.split("|") for x in fx["our_segments"])]
         paths += [f"/api/quality/stream?banner={b}&region={r}" for b, r in (m.split(" - ") for m in fx["markets"][:2])]
