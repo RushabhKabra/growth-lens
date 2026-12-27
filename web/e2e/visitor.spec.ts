@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { NextRequest } from "next/server";
-import { middleware } from "../middleware";
+import { proxy } from "../proxy";
 
 // Wrong passwords are counted per visitor, so a visitor mustn't be able to choose their own address.
 function passedOn(headers: Record<string, string>): string | null {
-  const res = middleware(new NextRequest("http://localhost/api/auth/login", { method: "POST", headers }));
+  const res = proxy(new NextRequest("http://localhost/api/auth/login", { method: "POST", headers }));
   return res.headers.get("x-middleware-request-x-gl-client");
 }
 
