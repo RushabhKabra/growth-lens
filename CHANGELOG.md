@@ -6,6 +6,7 @@ Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 Phase 4 of docs/SYSTEM_DESIGN.md.
 - The planner takes about 5 s instead of 14 s on the demo, and 11 s instead of 57 s with 40 markets. The numbers are the same.
 - A load that changes nothing the planner reads, such as store sales, keeps the finished plan. It takes about 3 s in all, instead of 18 s.
+- Fixed: checking a file could fail now and then when several requests opened the database at the same moment.
 - Promotions are always listed in the same order. Before, the order could change from one rebuild to the next.
 
 ## 0.19.0: loads in the background (2026-12-26)

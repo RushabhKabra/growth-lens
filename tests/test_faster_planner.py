@@ -1,6 +1,8 @@
 """Phase 4 of docs/SYSTEM_DESIGN.md: the planner's work is done in bulk instead of row by row, and isn't done at all
 when a load changed nothing it reads. The slow, plain versions are kept here, and the fast ones must match them."""
 import shutil
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -178,3 +180,23 @@ def test_a_real_load_takes_the_plan_over_from_the_live_version(monkeypatch):
     assert first != db.live().stem and a["inputs"] == b["inputs"] and a["fingerprint"] != b["fingerprint"]
     assert list(a["caches"]["plan"].values())[0]["slots"] == list(b["caches"]["plan"].values())[0]["slots"]
     assert prebuild.load()
+
+
+def test_the_model_is_opened_by_one_request_at_a_time(monkeypatch):
+    """Two opens at the same moment could leave one unable to read pandas tables, which failed a file check now and then."""
+    real, inside, most = db.duckdb.connect, [], []
+
+    def slow(*a, **k):
+        inside.append(1)
+        most.append(len(inside))
+        time.sleep(0.02)
+        try:
+            return real(*a, **k)
+        finally:
+            inside.pop()
+
+    monkeypatch.setattr(db.duckdb, "connect", slow)
+    with ThreadPoolExecutor(6) as pool:
+        for con in pool.map(lambda _: db.connect(read_only=True), range(6)):
+            con.close()
+    assert most == [1] * 6

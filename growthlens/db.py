@@ -51,10 +51,17 @@ def pinned():
         _PINNED.reset(token)
 
 
+_OPENING = threading.Lock()
+
+
 def connect(read_only: bool = False, path=None) -> duckdb.DuckDBPyConnection:
     path = path or model()
     path.parent.mkdir(parents=True, exist_ok=True)
-    return limit(duckdb.connect(str(path), read_only=read_only))
+    # One at a time: a second open of the same file can get DuckDB's shared database before the first has finished
+    # setting it up, and then can't read pandas tables ("Table Function with name pandas_scan does not exist").
+    with _OPENING:
+        con = duckdb.connect(str(path), read_only=read_only)
+    return limit(con)
 
 
 def sql_text(name: str) -> str:
