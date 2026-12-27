@@ -156,6 +156,11 @@ stores and regions are used when they are there. Dates can be daily, weekly, mon
 (price, volume, new and dropped products), promotions, where products are sold, days of the week, and unusual weeks. It lists
 what it can't show, with the reason, and how many rows it left out and why.
 
+**Brand prices** appears in the menu once a loaded file has prices, products, brands, shops and pack sizes ("675 g", in a column of its own or
+in the product's name). Choose which brands are yours, and it compares them with other brands: price per 100 g, how often each is on sale,
+price changes on a year ago, and the same product in different shops. Brands are only compared in the same shop and the same kind of product:
+the file's own category, or else the kind of bread read from the product's name. It uses middle prices, with sale prices included.
+
 **What it doesn't do:** forecasts, the promotion planner, the buyer deck and the Assistant still need the full setup above. A
 price change is measured on the same products in the same places; an average price is not. The backup (`make backup`) leaves
 datasets out, so keep your original files.

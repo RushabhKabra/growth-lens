@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useCompany } from "@/lib/company";
 import type { Me } from "@/lib/me";
 
-type NavItem = { href: string; label: string; count?: "alerts" | "issues" };
+type NavItem = { href: string; label: string; count?: "alerts" | "issues"; needs?: "prices" };
 
 /** The product's modules, grouped by job. PageHead reads this for its breadcrumb. */
 export const GROUPS: { name: string; links: NavItem[] }[] = [
@@ -14,6 +14,7 @@ export const GROUPS: { name: string; links: NavItem[] }[] = [
     { href: "/ask", label: "Assistant" },
     { href: "/products", label: "Products and tags" },
     { href: "/datasets", label: "Your datasets" },
+    { href: "/brand-prices", label: "Brand prices", needs: "prices" },      // shown once a price file is loaded
   ] },
   { name: "Monitor", links: [
     { href: "/alerts", label: "Alerts", count: "alerts" },
@@ -90,16 +91,17 @@ function Brand() {
 
 /** Firing alerts and open data issues, for the sidebar badges. Missing counts just hide the badge. */
 function useCounts(path: string) {
-  const [c, setC] = useState<{ alerts?: number; high?: number; issues?: number }>({});
+  const [c, setC] = useState<{ alerts?: number; high?: number; issues?: number; prices?: boolean }>({});
   useEffect(() => {
     let live = true;
     Promise.all([
       fetch("/api/alerts", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch("/api/overview", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    ]).then(([a, o]) => {
+      fetch("/api/datasets", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([a, o, d]) => {
       if (!live) return;
       const firing = a?.alerts as { severity: string }[] | undefined;
-      setC({ alerts: firing?.length, high: firing?.filter((x) => x.severity === "high").length, issues: o?.dq_total });
+      setC({ alerts: firing?.length, high: firing?.filter((x) => x.severity === "high").length, issues: o?.dq_total, prices: d?.brand_prices });
     });
     return () => { live = false; };
   }, [path]);
@@ -126,7 +128,7 @@ export default function Nav() {
       {GROUPS.map((g) => (
         <div key={g.name}>
           <div className="group">{g.name}</div>
-          {g.links.map((l) => {
+          {g.links.filter((l) => !l.needs || counts[l.needs] || path === l.href).map((l) => {
             const n = l.count === "alerts" ? counts.alerts : l.count === "issues" ? counts.issues : undefined;
             const hot = l.count === "alerts" && (counts.high ?? 0) > 0;
             return (

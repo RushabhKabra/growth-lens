@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // Phone layout: nothing cut off at the right edge, the page title near the top, the menu behind a button.
 const PAGES = ["/", "/hub", "/quality", "/sales", "/share", "/pricing", "/promotions", "/panel", "/opportunities", "/reports", "/ask",
   "/exports", "/trade-spend", "/premium", "/talking-points", "/calendar", "/planner", "/alerts", "/forecast", "/products",
-  "/availability", "/stores", "/assortment", "/datasets"];
+  "/availability", "/stores", "/assortment", "/datasets", "/brand-prices"];
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } });
 
