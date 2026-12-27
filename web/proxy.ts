@@ -12,7 +12,7 @@ import { NextResponse, type NextRequest } from "next/server";
 const OPEN = new Set(["/login", "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/health", "/api/ready",
   "/api/auth/sso/start", "/api/auth/sso/callback"]);
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   // GL_AUTH=accounts: per-person sign-in (growthlens/auth.py). The API checks the session cookie
   // and the role on every call; here we only send a browser with no session to the sign-in page.
   if (process.env.GL_AUTH === "accounts" && !OPEN.has(req.nextUrl.pathname) && !req.cookies.get("gl_session")) {

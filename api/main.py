@@ -143,7 +143,7 @@ async def require_model(request: Request, call_next):
 @app.middleware("http")
 async def require_api_key(request: Request, call_next):
     """If GL_API_KEY is set, every /api route except /api/health and /api/ready needs the X-API-Key header.
-    The Next.js server adds it for the browser (web/middleware.ts), so the key never reaches the page."""
+    The Next.js server adds it for the browser (web/proxy.ts), so the key never reaches the page."""
     if API_KEY and request.url.path.startswith("/api") and request.url.path not in ("/api/health", "/api/ready"):
         sent = request.headers.get("x-api-key", "")
         if not hmac.compare_digest(sent, API_KEY):
@@ -203,7 +203,7 @@ class Login(BaseModel):
 
 def visitor(request: Request) -> str:
     """The visitor's address. Behind the web server every request comes from the web server's own address, so it
-    passes the visitor's on (web/middleware.ts). Believed only with an API key: without one, anyone could send it."""
+    passes the visitor's on (web/proxy.ts). Believed only with an API key: without one, anyone could send it."""
     passed_on = request.headers.get("x-gl-client", "")[:64] if API_KEY else ""
     return passed_on or (request.client.host if request.client else "")
 

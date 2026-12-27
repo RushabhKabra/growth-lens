@@ -34,6 +34,15 @@ export async function postJSON<T>(path: string, body?: unknown): Promise<T> {
   return r.json();
 }
 
+/** Several parts of a page often need the same answer. While one request for it is on its way, they share it: a browser
+ *  sends only six at a time, so repeats would hold up everything behind them. */
+const onTheWay = new Map<string, Promise<unknown>>();
+function share<T>(path: string): Promise<T> {
+  let asked = onTheWay.get(path);
+  if (!asked) onTheWay.set(path, asked = getJSON<T>(path).finally(() => onTheWay.delete(path)));
+  return asked as Promise<T>;
+}
+
 /** Fetch on mount and whenever `path` changes. */
 export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
@@ -44,7 +53,7 @@ export function useApi<T>(path: string | null) {
     let live = true;
     setLoading(true);
     setError(null);
-    getJSON<T>(path)
+    share<T>(path)
       .then((d) => live && setData(d))
       .catch((e) => live && setError(String(e.message ?? e)))
       .finally(() => live && setLoading(false));
