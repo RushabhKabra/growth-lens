@@ -12,7 +12,7 @@ Use it when pages are slow with many people on at once, or when the app has to s
 | Accounts, and the count of wrong passwords | `users.json`, and memory | Postgres |
 | One rebuild at a time | A file lock | A Postgres lock |
 | Which version is live | A link in the data folder | Postgres, with the link as a fallback |
-| Vendor files, versions, reports, exports | The data folder | The same folder, shared by all servers |
+| Vendor files, versions, datasets, reports, exports | The data folder | The same folder, shared by all servers |
 | The model that pages read | The data folder | Each server's own copy, made when a version goes live |
 
 ## On one machine, with Docker

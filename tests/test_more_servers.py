@@ -281,6 +281,17 @@ def test_two_servers_act_as_one(two, tmp_path):
     assert a.post("/api/attributes/create", json={"name": "Shared tag", "description": ""}).status_code == 200
     assert "Shared tag" in b.get("/api/attributes").text
 
+    # a dataset of its own: looked at on one, loaded by the other, seen on both, and gone from both once removed
+    csv = "date,product,units\n" + "".join(f"2026-{m:02d}-01,Bread,{m}\n" for m in range(1, 13))
+    seen = a.post("/api/datasets/look", files={"file": ("mine.csv", csv.encode(), "text/csv")}).json()
+    r = b.post("/api/datasets/add", json={"upload_id": seen["upload_id"], "filename": "mine.csv", "name": "Mine",
+                                          "mapping": {"date": "date", "product": "product", "units": "units"}})
+    assert r.status_code == 200, r.text
+    which = {"id": r.json()["id"]}
+    assert all(c.get("/api/datasets/view", params=which).status_code == 200 for c in (a, b))
+    assert b.post("/api/datasets/remove", json=which).status_code == 200
+    assert [c.get("/api/datasets/view", params=which).status_code for c in (a, b)] == [404, 404]
+
     load = upload(a, market(tmp_path, "2026-12-19"))       # previewed on one, loaded by the other, watched on both
     assert b.post("/api/hub/commit", json=load).status_code == 202
     assert a.get("/api/loads/current").json()["status"] == "running"
