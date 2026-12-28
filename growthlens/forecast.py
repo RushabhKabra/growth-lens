@@ -150,6 +150,11 @@ def backtest(s: pd.DataFrame, H: pd.DataFrame, origins=ORIGINS) -> dict:
         if ok.sum() < HORIZON:
             continue
         runs.append({"f": f.forecast.to_numpy(), "a": a, "ly": ly})
+    return score(runs)
+
+
+def score(runs: list[dict]) -> dict:
+    """How far off past forecasts (f) and "same week last year" (ly) were from what happened (a)."""
     if len(runs) < 3:
         return {}
     f = np.concatenate([r["f"] for r in runs]); a = np.concatenate([r["a"] for r in runs])

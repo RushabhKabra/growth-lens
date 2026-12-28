@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import DatasetForm, { type Look } from "@/components/DatasetForm";
+import ForecastChart, { type Ahead } from "@/components/ForecastChart";
 import { Card, Kpi, PageHead, Select, Status } from "@/components/ui";
 import { postJSON, qs, upload, useApi } from "@/lib/api";
 import { useCanEdit } from "@/lib/me";
@@ -24,6 +25,11 @@ type View = {
   dataset: Meta; measure: Measure; by: string; one: string; partial: string[]; gaps: number;
   compare: { label: string; against: string; seasonal: boolean; left_out: number } | null;
   totals: Partial<Record<Measure, Total>>; trend: { period: string; value: number | null; partial: boolean }[]; breakdown: Row[];
+  forecast: {
+    n: number; one: string; tested: number; history: { period: string; value: number | null }[]; next: Ahead[];
+    total: { value: number; low: number; high: number; year_ago: number; change: number };
+    backtest: { origins: number; total_error: number; naive_total_error: number };
+  } | null;
   few: { products: number; few: number; measure: Measure } | null;
   drivers: { was: number; price: number; volume: number; new: number; gone: number; now: number } | null;
   promotions: { share: number | null; depth: number | null; lift: number | null; lift_why: string | null; by: { name: string; share: number; depth: number | null }[] } | null;
@@ -191,6 +197,20 @@ function AddMore({ meta, maxMb, onChanged }: { meta: Meta; maxMb: number; onChan
   );
 }
 
+function Outlook({ o, what, f }: { o: NonNullable<View["forecast"]>; what: string; f: (x: number) => string }) {
+  const { total: t, backtest: b } = o;
+  const worse = b.total_error >= b.naive_total_error;
+  const off = (x: number) => pct(x, 1, false);
+  return (
+    <section className="card span2" data-testid="dataset-forecast">
+      <ForecastChart testId="dataset-forecast-chart" title={`${what}: the next ${o.n} ${o.one}s`} history={o.history} next={o.next} one={o.one} show={f} />
+      <p><strong>{f(t.value)}</strong> expected in total, likely between {f(t.low)} and {f(t.high)}. That is {pct(t.change)} on the same {o.one}s last year ({f(t.year_ago)}).</p>
+      <p className={worse ? "neg" : ""} data-testid="dataset-forecast-trust">Tested on {b.origins} past starting points, the {o.n}-{o.one} total was {off(b.total_error)} off on average. Repeating last year&apos;s figures was {off(b.naive_total_error)} off{worse ? ", so last year is the better guide here." : "."}</p>
+      <p className="muted small">It takes the same {o.one}s last year, moves them by the growth in the latest {o.n} {o.one}s, and softens the ups and downs. It doesn&apos;t know about planned promotions, price changes or holidays that move, such as Easter. The test only covers the latest {o.tested} {o.one}s, so other times of the year may go differently.</p>
+    </section>
+  );
+}
+
 function Results({ v, f }: { v: View; f: (x: number | null | undefined, m?: Measure) => string }) {
   const { dataset: meta, measure, compare } = v;
   const added = measure !== "price";                       // units and sales add up; prices only average
@@ -223,6 +243,8 @@ function Results({ v, f }: { v: View; f: (x: number | null | undefined, m?: Meas
               <Line dataKey="value" name={LABEL[measure]} stroke={C.ours} strokeWidth={2} dot={false} isAnimationActive={false} />
             </LineChart></ResponsiveContainer></div>
         </Card>}
+
+        {v.forecast && <Outlook o={v.forecast} what={LABEL[measure]} f={f} />}
 
         {v.breakdown.length > 0 && <Card title={`${LABEL[measure]} by ${DIM[v.by].toLowerCase()}`} className="span2" note={[
           compare && `Figures are for the ${compare.label}.`, meta.counts[v.by] > v.breakdown.length && `Showing ${v.breakdown.length} of ${num(meta.counts[v.by])}.`,

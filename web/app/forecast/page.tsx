@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Card, Kpi, Legend, PageHead, Select, Status, TagSelect } from "@/components/ui";
+import { useEffect, useState } from "react";
+import ForecastChart from "@/components/ForecastChart";
+import { Card, Kpi, PageHead, Select, Status, TagSelect } from "@/components/ui";
 import { qs, useApi } from "@/lib/api";
-import { AXIS, C, money, pct, tone } from "@/lib/format";
+import { money, pct, tone } from "@/lib/format";
 
 type Week = { week_ending: string; forecast: number; low: number; high: number; year_ago: number | null; promo_share: number; holidays: string[] };
 type Backtest = {
@@ -21,7 +21,6 @@ type Series = {
 type Forecast = { scope: string; by: string; horizon: number; last_actual_week: string; first_week: string; last_week: string; series: Series[]; method: string };
 
 const BY: Record<string, string> = { Total: "total", Retailer: "banner", Region: "region", Segment: "segment" };
-const BAND = "#dbe5ef";
 
 /** How far to trust it, in words. */
 function trust(b: Backtest): { neg: boolean; text: string } {
@@ -39,15 +38,6 @@ export default function ForecastPage() {
   const { data, loading, error } = useApi<Forecast>(`/api/forecast?${qs({ scope: scope === "Our brands" ? "ours" : "all", by: BY[by], attr })}`);
   useEffect(() => setKey(null), [scope, by]);
   const s = data?.series.find((x) => x.key === key) ?? data?.series[0];
-
-  const chart = useMemo(() => {
-    if (!s) return [];
-    const hist = s.history.map((h) => ({ week_ending: h.week_ending, actual: h.dollars }));
-    const last = hist[hist.length - 1];          // join the forecast to the latest actual so the lines meet
-    const bridge = last ? [{ ...last, forecast: last.actual, band: [last.actual, last.actual] as [number, number] }] : [];
-    return [...hist.slice(0, -1), ...bridge,
-      ...s.forecast.map((f) => ({ week_ending: f.week_ending, forecast: f.forecast, band: [f.low, f.high] as [number, number], year_ago: f.year_ago }))];
-  }, [s]);
 
   const t = s?.total;
   const b = s?.backtest;
@@ -74,25 +64,8 @@ export default function ForecastPage() {
 
           <div className="row" style={{ marginBottom: 16 }}>
             <section className="card wide">
-              <div className="card-head">
-                <h2>{by === "Total" ? "Weekly sales and forecast" : `${s.key}: weekly sales and forecast`}</h2>
-                <Legend items={[{ name: "Actual", colour: C.ours }, { name: "Forecast", colour: C.ours2 }, { name: "Likely range", colour: BAND }, { name: "Same week last year", colour: C.comp2 }]} />
-              </div>
-              <div style={{ height: 300 }} data-testid="fc-chart">
-                <ResponsiveContainer>
-                  <ComposedChart data={chart} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
-                    <CartesianGrid stroke={C.line} vertical={false} />
-                    <XAxis dataKey="week_ending" tick={AXIS} minTickGap={40} />
-                    <YAxis tick={AXIS} tickFormatter={(v) => money(v)} width={62} domain={["auto", "auto"]} />
-                    <Tooltip formatter={(v: number | [number, number]) => (Array.isArray(v) ? `${money(v[0])} to ${money(v[1])}` : money(v))} />
-                    <ReferenceLine x={data.last_actual_week} stroke={C.muted} strokeDasharray="2 3" />
-                    <Area dataKey="band" name="Likely range" stroke="none" fill={BAND} fillOpacity={0.9} isAnimationActive={false} />
-                    <Line dataKey="year_ago" name="Same week last year" stroke={C.comp2} dot={false} strokeWidth={1.5} isAnimationActive={false} />
-                    <Line dataKey="actual" name="Actual" stroke={C.ours} dot={false} strokeWidth={2.5} isAnimationActive={false} />
-                    <Line dataKey="forecast" name="Forecast" stroke={C.ours2} strokeDasharray="6 4" dot={false} strokeWidth={2.5} isAnimationActive={false} />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
+              <ForecastChart testId="fc-chart" title={by === "Total" ? "Weekly sales and forecast" : `${s.key}: weekly sales and forecast`} show={money}
+                history={s.history.map((h) => ({ period: h.week_ending, value: h.dollars }))} next={s.forecast.map((x) => ({ ...x, period: x.week_ending, value: x.forecast }))} />
             </section>
             <section className="card side" data-testid="fc-trust">
               <h2>How far to trust it</h2>
