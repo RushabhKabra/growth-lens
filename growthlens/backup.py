@@ -6,6 +6,7 @@
 
 The model isn't in it, because it is rebuilt from the files. The test does exactly that: it unpacks the backup into a
 temporary folder, rebuilds, and compares 52-week sales, the latest week and the number of tags with what was live.
+Files loaded on Your datasets are in it too, and the test opens each of them.
 
 Point GL_BACKUP_DIR at another disk or a synced folder. A backup on the same disk is lost with it.
 With GL_BACKUP_PASSWORD set the file is encrypted and includes the accounts. Without it the accounts are left out.
@@ -23,10 +24,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
-from . import auth, config, db, snapshots, state
+import duckdb
+
+from . import anydata, anyview, auth, config, db, snapshots, state
 
 KEEP = 14
 MAGIC = b"GLBACKUP1"
@@ -50,11 +54,47 @@ def _headline() -> dict:
     return out
 
 
+def _dataset(folder: Path) -> dict[str, bytes]:
+    """One dataset's files, all from the same moment. Somebody may add a file to it, or remove it, while it is read."""
+    look = lambda: {p: (s.st_ino, s.st_size, s.st_mtime_ns) for p in sorted(folder.glob("[!.]*")) for s in [p.stat()]}
+    for wait in (0.1, 0.5, 2, 5, 0):
+        try:
+            before = look()
+            out = {f"datasets/{folder.name}/{p.name}": p.read_bytes() for p in before}
+            if look() == before:
+                return out
+        except FileNotFoundError:
+            pass
+        if not (folder / "meta.json").exists():
+            return {}                                      # removed meanwhile
+        time.sleep(wait)
+    raise ValueError(f"The dataset {folder.name} kept changing during the backup. Try again when nobody is adding to it")
+
+
+def _bad_dataset() -> str | None:
+    """Opens every dataset the way its page does. Says which one doesn't work, if any."""
+    for meta in anydata.saved():
+        folder = anydata.root() / meta["id"]
+        try:
+            with duckdb.connect() as con:
+                rows = con.execute(f"SELECT sum(n) FROM read_parquet({anydata.lit(folder / 'facts.parquet')})").fetchone()[0]
+                for part in meta.get("parts", []):         # needed to add to it, or to take a file out again
+                    con.execute(f"SELECT count(d) FROM read_parquet({anydata.lit(folder / f'lines-{part["part"]}.parquet')})")
+            anyview.view(meta["id"])
+        except Exception as e:
+            return f"The dataset {meta['name']} doesn't open after a restore: {type(e).__name__}"
+        if rows != meta["used"]:
+            return f"The dataset {meta['name']} would have {rows:,} rows after a restore, not {meta['used']:,}"
+    return None
+
+
 def _contents() -> dict[str, bytes]:
     paths = {f: config.DATA_DIR / f for f in FILES}
     for base, root in [(d, config.DATA_DIR / d) for d in FOLDERS] + [("reports", config.REPORT_DIR)]:
         paths |= {f"{base}/{p.relative_to(root).as_posix()}": p for p in root.rglob("*") if p.is_file()}
     out = {name: p.read_bytes() for name, p in paths.items() if p.is_file()}
+    for meta in anydata.root().glob("[!.]*/meta.json"):
+        out |= _dataset(meta.parent)
     with tempfile.TemporaryDirectory() as tmp:
         state.copy_to(Path(tmp) / "state.db")
         out["state.db"] = (Path(tmp) / "state.db").read_bytes()
@@ -96,7 +136,7 @@ def make(dest: Path) -> dict:
     for old in sorted(dest.glob("growthlens-backup-*.tar.gz*"), reverse=True)[KEEP:]:
         old.unlink()
     return {"file": str(out), "files": len(files), "mb": round(len(body) / 1e6, 1), "encrypted": bool(password),
-            "accounts": "users.json" in files}
+            "accounts": "users.json" in files, "datasets": sum(n.startswith("datasets/") and n.endswith("/meta.json") for n in files)}
 
 
 def restore(file: Path, folder: Path) -> dict:
@@ -142,10 +182,12 @@ def check(file: Path) -> str | None:
         for module in steps:
             if (r := run("-m", module)).returncode:
                 return f"The restored files don't build: {r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'no message'}"
-        r = run("-c", "import json; from growthlens import backup; print(json.dumps(backup._headline()))")
+        r = run("-c", "import json; from growthlens import backup; print(json.dumps([backup._headline(), backup._bad_dataset()]))")
         if r.returncode:
             return "The restored tags and history can't be read"
-        got = json.loads(r.stdout.strip().splitlines()[-1])
+        got, bad = json.loads(r.stdout.strip().splitlines()[-1])
+        if bad:
+            return bad
         wrong = [k for k in want if got.get(k) != want[k]]
         return None if not wrong else (f"After a restore, {', '.join(wrong)} would differ from what is live. If files or settings "
                                        "changed since the last load, press Re-run on Data health and back up again")
@@ -182,7 +224,8 @@ def main(argv: list[str] | None = None) -> None:
         else:
             out = run()
             problem = out["problem"]
-            print(f"Backed up {out['files']} files ({out['mb']} MB{', encrypted' if out['encrypted'] else ''}) to {out['file']}")
+            with_sets = f", with {out['datasets']} from Your datasets" if out["datasets"] else ""
+            print(f"Backed up {out['files']} files{with_sets} ({out['mb']} MB{', encrypted' if out['encrypted'] else ''}) to {out['file']}")
             if auth.load_users() and not out["accounts"]:
                 print("Accounts were left out. Set GL_BACKUP_PASSWORD to encrypt the backup and include them.")
     except (ValueError, OSError) as e:
