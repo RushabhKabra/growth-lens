@@ -2,6 +2,10 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.22.0: datasets in the backup (2026-12-28)
+- `make backup` now includes everything on Your datasets: the data, the column corrections, the files added later and the choice of our brands. Before, they were left out.
+- The restore test opens every dataset and counts its rows. Backups made before this still restore.
+
 ## 0.21.0: more than one API server (2026-12-27)
 Phase 5 of docs/SYSTEM_DESIGN.md. Off unless it is set up: one server works as before.
 - With `GL_STATE_URL` set to a Postgres database, several API servers can share one data folder and act as one: the same tags, accounts, sign-ins, lockouts, running load and live version. `docs/MORE_SERVERS.md` has the steps.

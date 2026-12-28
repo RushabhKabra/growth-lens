@@ -173,8 +173,8 @@ price changes on a year ago, and the same product in different shops. Brands are
 the file's own category, or else the kind of bread read from the product's name. It uses middle prices, with sale prices included.
 
 **What it doesn't do:** forecasts, the promotion planner, the buyer deck and the Assistant still need the full setup above. A
-price change is measured on the same products in the same places; an average price is not. The backup (`make backup`) leaves
-datasets out, so keep your original files.
+price change is measured on the same products in the same places; an average price is not. The backup (`make backup`) includes
+the datasets with your column corrections and brand choices, but not the original files, so keep those too.
 
 It was tested on six public datasets: Iowa liquor sales, Project Hammer grocery prices, Statistics Canada food prices, UCI
 Online Retail II, FreshRetailNet-50K and M5. None of them is in this repository.

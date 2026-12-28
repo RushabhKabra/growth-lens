@@ -6,13 +6,14 @@ import shutil
 import subprocess
 import sys
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from api.main import app
-from growthlens import analytics, audit, auth, backup, config, db, pipeline, planner, prebuild, register, shared, snapshots, state, watch
+from growthlens import analytics, anydata, anyview, audit, auth, backup, config, db, pipeline, planner, prebuild, register, shared, snapshots, state, watch
 
 client = TestClient(app)
 
@@ -211,6 +212,72 @@ def test_an_encrypted_backup_opens_only_with_its_password(tmp_path, monkeypatch,
     assert "users.json" in backup.restore(out["file"], tmp_path / "ok")["files"]
     monkeypatch.setenv("GL_BACKUP_PASSWORD", "another password")
     assert "Wrong GL_BACKUP_PASSWORD" in backup.check(out["file"])
+
+
+def loaf_csv(path, day, units):
+    path.write_text("Date,Product,Brand,Store,Units\n" + "".join(f"{day},Loaf {i},Acme,Shop A,{units}\n" for i in range(5)))
+    return anydata.Source([path])
+
+
+@pytest.fixture
+def dataset(tmp_path):
+    src = loaf_csv(tmp_path / "first.csv", "2026-01-03", 10)
+    columns = {"date": "Date", "product": "Product", "brand": "Brand", "store": "Store", "units": "Units"}
+    meta = anydata.load(src, "Backed up", columns, {})
+    anydata.add_more(meta["id"], loaf_csv(tmp_path / "second.csv", "2026-01-10", 20), "add")
+    anydata.choose_brands(meta["id"], ["Acme"])
+    yield meta["id"]
+    shutil.rmtree(anydata.root() / meta["id"], ignore_errors=True)
+
+
+def test_datasets_come_back_from_a_backup(tmp_path, monkeypatch, dataset):
+    (anydata.root() / ".tmp-half").mkdir()                              # somebody is loading another one
+    (anydata.root() / ".tmp-half" / "meta.json").write_text("{")
+    try:
+        out = backup.run(str(tmp_path / "b"))
+    finally:
+        shutil.rmtree(anydata.root() / ".tmp-half")
+    assert out["problem"] is None and out["datasets"] == len(anydata.saved())
+    live = anyview.view(dataset)
+    files = backup.restore(out["file"], tmp_path / "new")["files"]
+    assert not [n for n in files if "/." in n]
+    monkeypatch.setattr(anydata, "root", lambda: tmp_path / "new" / "datasets")
+    anyview._view.cache_clear()
+    assert anyview.view(dataset) == live and live["totals"]["units"]["value"] == 150
+    assert anydata.meta_of(dataset)["ours"] == ["Acme"]
+    assert anydata.undo_more(dataset)["used"] == 5                      # the files behind it came back too
+    anyview._view.cache_clear()
+
+
+def test_a_dataset_that_does_not_come_back_whole_is_noticed(tmp_path, dataset):
+    folder = anydata.root() / dataset
+    meta = json.loads((folder / "meta.json").read_text())
+    (folder / "meta.json").write_text(json.dumps(meta | {"used": 99}))
+    assert "Backed up would have 10 rows after a restore, not 99" in backup.check(backup.make(tmp_path / "b")["file"])
+    (folder / "meta.json").write_text(json.dumps(meta))
+    (folder / "lines-2.parquet").unlink()
+    assert "Backed up doesn't open" in backup.check(backup.make(tmp_path / "b2")["file"])
+
+
+def test_a_dataset_that_changes_during_the_backup_is_read_again(tmp_path, monkeypatch, dataset):
+    folder, real, reads = anydata.root() / dataset, Path.read_bytes, []
+
+    def changing(path):
+        body = real(path)
+        if path.parent == folder and not reads:                         # a file is added just after the first one is read
+            reads.append(path)
+            anydata.add_more(dataset, loaf_csv(tmp_path / "third.csv", "2026-01-17", 30), "add")
+        return body
+    monkeypatch.setattr(Path, "read_bytes", changing)
+    monkeypatch.setattr(backup.time, "sleep", lambda s: None)
+    got = backup._dataset(folder)
+    assert json.loads(got[f"datasets/{dataset}/meta.json"])["used"] == 15 and f"datasets/{dataset}/lines-3.parquet" in got
+    assert got[f"datasets/{dataset}/facts.parquet"] == real(folder / "facts.parquet")
+    monkeypatch.setattr(Path, "read_bytes", lambda p: (_ for _ in ()).throw(FileNotFoundError()))
+    with pytest.raises(ValueError, match="kept changing"):
+        backup._dataset(folder)
+    anydata.remove(dataset)
+    assert backup._dataset(folder) == {}
 
 
 def test_a_bad_backup_is_noticed(tmp_path, monkeypatch):
