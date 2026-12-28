@@ -150,7 +150,7 @@ make dataset FILE="sales-2024.csv sales-2025.csv" NAME="My sales"
 `SET="price=VALUE"` corrects a guessed column, and `OPTION="start=2011-01-29"` gives the first date when the columns only count days.
 
 **Forecast:** with sales or units by day, week or month, the page also shows the next 13 weeks (or 3 months). It needs 86 weeks
-(or 22 months) of history, and says how far off it would have been on your own past. It doesn't know about planned promotions.
+(or 22 months) of history, and says how far off it would have been on your own past. **Break down by** compares the products, stores or regions side by side. It doesn't know about planned promotions.
 
 **Adding newer data:** open the dataset, go to **Add newer data** and choose a file with the same columns, such as next week's export.
 It is read the same way as the first one. If some of its days are already there for the same shops, choose whether it replaces those

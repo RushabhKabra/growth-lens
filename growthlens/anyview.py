@@ -297,19 +297,30 @@ class View:
         return sorted(odd, key=lambda o: -abs(o["gap"]))[:8]
 
     def forecast(self) -> dict | None:
-        """The next quarter, with ranges from how far off the same rule was on this data's own past.
-
-        One fixed rule (_ahead), not the best of several: picking per dataset would flatter the errors shown.
-        shortcut: holidays that move (Easter) and planned promotions are not known, add them when a dataset can carry a calendar.
-        """
         name = "Forecast"
         if self.measure == "price":
             return self.skip(name, "it is for sales or units, not prices")
         if self.grain not in AHEAD:
             return self.skip(name, "it needs dates by day, week or month")
+        out = self._outlook({r["period"]: r["v"] or 0.0 for r in self.rows(f"SELECT period, sum({self.measure}) AS v FROM f GROUP BY 1")})
+        return self.skip(name, out) if isinstance(out, str) else out
+
+    def forecasts(self, names: list[str]) -> list[dict]:
+        """The same forecast for each product, store or other part, or why it has none."""
+        got: dict[str, dict] = {name: {} for name in names}
+        for r in self.rows(f"SELECT coalesce({self.by}, 'Not given') AS name, period, sum({self.measure}) AS v FROM f WHERE list_contains(?, coalesce({self.by}, 'Not given')) GROUP BY 1, 2", [names]):
+            got[r["name"]][r["period"]] = r["v"] or 0.0
+        found = ((name, self._outlook(sold)) for name, sold in got.items())
+        return [{"name": name, "why": o} if isinstance(o, str) else {"name": name, "total": o["total"], "backtest": o["backtest"]} for name, o in found]
+
+    def _outlook(self, got: dict[date, float]) -> dict | str:
+        """The next quarter, with ranges from how far off the same rule was on this data's own past. Text says why there is none.
+
+        One fixed rule (_ahead), not the best of several: picking per dataset would flatter the errors shown.
+        shortcut: holidays that move (Easter) and planned promotions are not known, add them when a dataset can carry a calendar.
+        """
         n, step = AHEAD[self.grain]
         year, one = PER_YEAR[self.grain], ONE[self.grain]
-        got = {r["period"]: r["v"] or 0.0 for r in self.rows(f"SELECT period, sum({self.measure}) AS v FROM f GROUP BY 1")}
         have = set(self.periods)
         ps = [_shift(self.periods[0], i, self.grain) for i in range(_steps(self.periods[0], self.periods[-1], self.grain) + 1)] if have else []
         y = np.array([got.get(p, 0.0) if p in have else np.nan for p in ps], dtype=float)
@@ -317,12 +328,12 @@ class View:
         ps, y = (ps[sold[0]:], y[sold[0]:]) if len(sold) else ([], y[:0])            # from its first sale on
         need = year + 2 * n + 4 * step                                                 # a year, its growth, and five tests
         if len(y) < need:
-            return self.skip(name, f"it needs {need} {one}s of sales to learn the season and test itself, and there are {len(y)}")
+            return f"it needs {need} {one}s of sales to learn the season and test itself, and there are {len(y)}"
         known = ~np.isnan(y)
         if known.mean() < 0.9:
-            return self.skip(name, f"too many {one}s are missing")
+            return f"too many {one}s are missing"
         if (y[known] <= 0).any():
-            return self.skip(name, f"some {one}s have no sales")
+            return f"some {one}s have no sales"
         full = np.interp(np.arange(len(y)), np.flatnonzero(known), y[known])           # a missing week is read off its neighbours
         runs = []
         for cut in range(len(y) - n, max(year + n, len(y) - n - len(ORIGINS) * step + 1) - 1, -step):
@@ -331,7 +342,7 @@ class View:
                 runs.append({"f": _ahead(full[:cut], year, n)[ok], "a": y[cut:cut + n][ok], "ly": full[cut - year:cut - year + n][ok]})
         tested = score(runs)
         if not tested:
-            return self.skip(name, f"too many {one}s are missing")
+            return f"too many {one}s are missing"
         f, was = _ahead(full, year, n), full[-year:][:n]
         (lo, hi), (tlo, thi) = np.exp(tested.pop("week_band")), np.exp(tested.pop("total_band"))
         return {"n": n, "one": one, "tested": len(y) - cut, "backtest": tested,
@@ -350,9 +361,11 @@ class View:
             self.skip("Change over time", "the file has no date column" if self.grain == "none" else "it needs at least 4 full weeks, months or other periods")
         trend = self.trend()
         w = self.windows
+        breakdown, forecast = self.breakdown(), self.forecast()
         out = {"dataset": self.meta, "measure": self.measure, "by": self.by, "one": ONE.get(self.grain, ""),
                "compare": w and {"label": w["label"], "against": w["against"], "left_out": w["n"] - w["used"], "seasonal": w["seasonal"], "from": str(w["start"]), "to": str(w["end"])},
-               "partial": [str(p) for p in self.partial], "gaps": self._gaps(), "totals": self.totals(), "trend": trend, "forecast": self.forecast(), "breakdown": self.breakdown(),
+               "partial": [str(p) for p in self.partial], "gaps": self._gaps(), "totals": self.totals(), "trend": trend, "forecast": forecast, "breakdown": breakdown,
+               "forecasts": self.forecasts([r["name"] for r in breakdown]) if forecast and len(breakdown) > 1 else [],
                "few": self.few(), "drivers": self.drivers(), "promotions": self.promotions(), "reach": self.reach(), "weekdays": self.weekdays(),
                "unusual": self.unusual(trend) if trend else [], "choices": self.choices(), "missing": self.missing}
         if "price" not in self.meta["measures"]:
