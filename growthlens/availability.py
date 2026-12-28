@@ -15,6 +15,7 @@ from __future__ import annotations
 import pandas as pd
 
 from . import attributes, company
+from .analytics import _records
 from .db import connect, model_key, one_at_a_time_alone, q
 
 MIN_EXPECTED = 4      # units: below this a zero week can be chance
@@ -35,11 +36,8 @@ def store_weeks() -> pd.DataFrame:
 
 
 def latest_week() -> pd.Timestamp:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         return pd.Timestamp(con.execute("SELECT max(week_ending) FROM fact_pos").fetchone()[0])
-    finally:
-        con.close()
 
 
 def events(d: pd.DataFrame | None = None, latest: pd.Timestamp | None = None) -> pd.DataFrame:
@@ -64,22 +62,11 @@ def events(d: pd.DataFrame | None = None, latest: pd.Timestamp | None = None) ->
 
 
 def coverage() -> dict:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         pos = [r[0] for r in con.execute("SELECT DISTINCT banner FROM fact_pos ORDER BY 1").fetchall()]
         allb = [r[0] for r in con.execute("SELECT DISTINCT banner FROM dim_market ORDER BY 1").fetchall()]
         stores = con.execute("SELECT count(DISTINCT store) FROM fact_pos").fetchone()[0]
-    finally:
-        con.close()
     return {"retailers": pos, "not_covered": [b for b in allb if b not in pos], "stores": int(stores)}
-
-
-def _rec(df: pd.DataFrame) -> list[dict]:
-    df = df.copy()
-    for c in df.columns:
-        if pd.api.types.is_datetime64_any_dtype(df[c]):
-            df[c] = df[c].dt.strftime("%Y-%m-%d")
-    return df.round(2).to_dict(orient="records")
 
 
 def view(banner: str = "All", attr: str = "All") -> dict:
@@ -118,8 +105,8 @@ def view(banner: str = "All", attr: str = "All") -> dict:
                     "lost_13": float(d[d.week_ending > q13].lost_dollars.sum()),
                     "outages_52": int(len(e52)), "lost_52": float(d52.lost_dollars.sum()),
                     "chronic": int(len(chronic))},
-        "out_now": _rec(now), "events": _rec(e52), "by_item": _rec(by_item), "chronic": _rec(chronic),
-        "weekly": _rec(weekly),
+        "out_now": _records(now.round(2)), "events": _records(e52.round(2)), "by_item": _records(by_item.round(2)), "chronic": _records(chronic.round(2)),
+        "weekly": _records(weekly.round(2)),
         "method": (f"A store-item week is flagged when it sold under {MAX_RATIO:.0%} of what the store normally "
                    "sells, judged against the retailer's other stores in the same region that week, so promotions, "
                    "holidays and seasons cancel out. A store that sent no data that week is a Data health issue, "

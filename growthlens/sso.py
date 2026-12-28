@@ -26,7 +26,6 @@ published keys, with its issuer, audience, expiry and nonce.
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import json
@@ -84,40 +83,16 @@ def discovery() -> dict:
     return _DISCOVERY[iss]
 
 
-def _b64(b: bytes) -> str:
-    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
-
-
-def _sign(payload: dict) -> str:
-    body = json.dumps(payload, separators=(",", ":")).encode()
-    return f"{_b64(body)}.{_b64(hmac.new(auth.secret(), b'sso|' + body, hashlib.sha256).digest())}"
-
-
-def _unsign(token: str | None) -> dict | None:
-    if not token or "." not in token:
-        return None
-    b, s = token.split(".", 1)
-    try:
-        body = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4))
-        sig = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
-    except (ValueError, TypeError):
-        return None
-    if not hmac.compare_digest(sig, hmac.new(auth.secret(), b"sso|" + body, hashlib.sha256).digest()):
-        return None
-    d = json.loads(body)
-    return d if d.get("exp", 0) >= time.time() else None
-
-
 def start(next_path: str = "/") -> tuple[str, str]:
     """(the provider's sign-in address, the signed state cookie)."""
     verifier = secrets.token_urlsafe(48)
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     nxt = next_path if next_path.startswith("/") and not next_path.startswith("//") else "/"
-    cookie = _sign({"state": state, "nonce": nonce, "verifier": verifier, "next": nxt,
-                    "exp": int(time.time() + STATE_MINUTES * 60)})
+    cookie = auth.sign({"state": state, "nonce": nonce, "verifier": verifier, "next": nxt,
+                        "exp": int(time.time() + STATE_MINUTES * 60)}, b"sso|")
     q = {"response_type": "code", "client_id": os.environ["GL_OIDC_CLIENT_ID"], "redirect_uri": redirect_uri(),
          "scope": "openid email profile", "state": state, "nonce": nonce,
-         "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256"}
+         "code_challenge": auth._b64(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256"}
     return f"{discovery()['authorization_endpoint']}?{urllib.parse.urlencode(q)}", cookie
 
 
@@ -131,7 +106,7 @@ def _keys() -> jwt.PyJWKClient:
 def finish(code: str, state: str, cookie: str | None) -> dict:
     """Check the answer from the provider and find the account. {"user", "role", "next"};
     raises PermissionError with a message fit to show."""
-    st = _unsign(cookie)
+    st = auth.unsign(cookie, b"sso|")
     if not st or not hmac.compare_digest(st["state"], state or ""):
         raise PermissionError("The sign-in expired or didn't start here; try again")
     tok = _get_json(discovery()["token_endpoint"], {

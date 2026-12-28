@@ -84,7 +84,7 @@ def test_a_full_new_question_starts_over():
 
 
 def test_fresh_questions_unchanged_by_follow_up_support():
-    sql, how = nlq.rule_based("share by brand in Quebec last 13 weeks")
+    sql, how = nlq.build(nlq.parse("share by brand in Quebec last 13 weeks"))
     assert how == "Rule-based translation: dollar_share_pct by brand, last 13 weeks"
     assert sql == ("SELECT brand, 100 * sum(dollars) / sum(sum(dollars)) OVER () AS dollar_share_pct\nFROM v_sales\n"
                    "WHERE region IN ('Quebec') AND week_ending > (SELECT max(week_ending) FROM v_sales) - INTERVAL 91 DAY\n"

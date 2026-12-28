@@ -93,8 +93,7 @@ def profile() -> dict:
 
 def _read() -> dict:
     from .db import connect
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         rows = lambda sql, *p: con.execute(sql, list(p)).fetchall()      # noqa: E731
         brands = rows("""SELECT p.brand, bool_or(p.is_ours), bool_or(p.is_private_label)
                          FROM dim_product p LEFT JOIN v_sales s ON s.upc = p.upc AND s.l52_bucket = 'L52'
@@ -112,8 +111,6 @@ def _read() -> dict:
         empty = [f for f, t in (("pos", "fact_pos"), ("shipments", "fact_shipments"), ("panel", "fact_panel"),
                                 ("switching", "fact_switching")) if not rows(f"SELECT 1 FROM {t} LIMIT 1")]
         empty += [k for k, (col, _) in COLUMNS.items() if not rows(f"SELECT 1 FROM stg_syndicated WHERE {col} IS NOT NULL LIMIT 1")]
-    finally:
-        con.close()
     s = settings()
     st = s.get("start") or {}
     premium = s.get("premium_brand")
@@ -156,12 +153,9 @@ def price_change_week(brand: str, segment: str) -> str | None:
     if fixed:
         return fixed
     from .db import connect
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         d = con.execute("""SELECT week_ending, sum(base_price * units) / nullif(sum(units), 0) AS p FROM v_sales
                            WHERE brand = ? AND segment = ? AND NOT on_promo GROUP BY 1 ORDER BY 1""", [brand, segment]).df()
-    finally:
-        con.close()
     if len(d) < 17:
         return None
     before = d.p.rolling(8).median().shift(1)

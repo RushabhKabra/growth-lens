@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Card, PageHead, Status } from "@/components/ui";
 import LoadStatus from "@/components/LoadStatus";
-import { postJSON, useApi } from "@/lib/api";
+import { postJSON, upload, useApi } from "@/lib/api";
 import { useLoad } from "@/lib/load";
 import { useCanEdit } from "@/lib/me";
 import { useCompany } from "@/lib/company";
@@ -31,14 +31,10 @@ export default function HubPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const upload = async (file: File) => {
+  const choose = async (file: File) => {
     setErr(null); setMsg(null); setBusy(true);
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const r = await fetch("/api/hub/preview", { method: "POST", body: fd });
-      if (!r.ok) throw new Error((await r.json()).detail);
-      const p: Preview = await r.json();
+      const p = await upload<Preview>("/api/hub/preview", file);
       setPreview(p);
       setType(p.proposal.source_type);
       setMap(Object.fromEntries(Object.entries(p.proposal.mapping).map(([f, m]) => [f, m.column])));
@@ -100,7 +96,7 @@ export default function HubPage() {
           <Card title="Add a file"><p>Only an analyst or admin can load files.</p></Card>
         ) : <Card title="Add a file" note={co?.demo && <>Try <span className="mono">data/samples/lakeshore_on_resend_2025-12-27.csv</span>: the POS week that was missing, resent in a different layout.</>}>
           <label className="field">Choose a .csv or .xlsx file
-            <input type="file" accept=".csv,.xlsx" data-testid="hub-file" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />
+            <input type="file" accept=".csv,.xlsx" data-testid="hub-file" onChange={(e) => e.target.files?.[0] && choose(e.target.files[0])} disabled={busy} />
           </label>
           {busy && <p className="muted">Working…</p>}
           {err && <p className="error" role="alert">{err}</p>}

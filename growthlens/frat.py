@@ -31,8 +31,6 @@ import numpy as np
 import pandas as pd
 import statsmodels.formula.api as smf
 
-from . import config
-
 OUT_JSON = Path(__file__).with_name("priors") / "promo_priors.json"
 OUT_MD = Path(__file__).with_name("priors") / "promo_calibration.md"
 # Both outputs are kept out of git (.gitignore): dunnhumby's terms don't say whether derived numbers

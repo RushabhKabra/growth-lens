@@ -117,14 +117,11 @@ def plan(year: int | None = None, overrides: dict | None = None) -> dict:
     normal = pd.DataFrame({"region": np.repeat(list(calendar.REGION_SUBDIV), len(weeks)),
                            "week_ending": np.tile(weeks, len(calendar.REGION_SUBDIV)),
                            "temp_anomaly_c": 0.0, "temp_normal_c": 0.0})
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         combos = con.execute("""SELECT s.brand, s.segment, s.market, sum(p.list_price * s.units) / sum(s.units)
                                 FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL ORDER BY 1, 2, 3""").fetchall()
         load_all_promo_series(con)
         series = {(b, s, m): promo_series(b, s, m, con) for b, s, m, _ in combos}
-    finally:
-        con.close()
     htab = calendar.holidays_table()
     hol_names = htab.groupby(["region", "week_ending"]).holiday.agg(", ".join)
     slots = []

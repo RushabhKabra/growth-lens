@@ -26,19 +26,13 @@ GROW_ACV = 80        # under this %ACV with a top-half rate: worth more distribu
 
 
 def banners() -> list[str]:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         return [r[0] for r in con.execute("SELECT DISTINCT banner FROM v_sales ORDER BY 1").fetchall()]
-    finally:
-        con.close()
 
 
 def _switching() -> pd.DataFrame:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         return con.execute("SELECT from_brand, to_brand, share_pct / 100.0 AS share FROM fact_switching").df()
-    finally:
-        con.close()
 
 
 def _where_shoppers_go(brand: str, present: set[str], sw: pd.DataFrame) -> tuple[float, float]:

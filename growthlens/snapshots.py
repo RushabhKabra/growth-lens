@@ -114,8 +114,7 @@ def problems(new: Path) -> list[str]:
     """Why the new model shouldn't go live as it is, compared with the live one. No sales figures, only percentages."""
     if not config.DB_PATH.exists():
         return []
-    con = duckdb.connect()
-    try:
+    with duckdb.connect() as con:
         for name, path in (("old", db.live()), ("new", new)):
             con.execute(f"ATTACH '{str(path).replace(chr(39), chr(39) * 2)}' AS {name} (READ_ONLY)")
         for name in ("old", "new"):                        # what the pages add up: sales of products in the list
@@ -150,8 +149,6 @@ def problems(new: Path) -> list[str]:
         if b > MAX_ISSUES * a and b - a >= MIN_MORE and kinds[1] <= kinds[0]:      # a first POS file brings checks of its own
             out.append(f"Data issues would go from {a} to {b}")
         return out
-    finally:
-        con.close()
 
 
 # ------------------------------------------------------------------ going live
@@ -160,12 +157,9 @@ def _info_path(p: Path) -> Path:
 
 
 def _describe(p: Path) -> dict:
-    con = db.connect(read_only=True, path=p)
-    try:
+    with db.connect(read_only=True, path=p) as con:
         week, issues = con.execute("SELECT (SELECT max(week_ending) FROM dim_week), (SELECT count(*) FROM dq_issues)").fetchall()[0]
         files = con.execute("SELECT file, source_type FROM load_log").fetchall()
-    finally:
-        con.close()
     return {"built_at": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds"), "latest_week": str(week),
             "issues": issues, "files": [{"file": f, "source_type": t} for f, t in files]}
 
@@ -180,11 +174,8 @@ def publish(p: Path, **extra) -> None:
             _info_path(old).write_text(json.dumps(_describe(old), indent=1))
     if extra or not _info_path(p).exists():
         _info_path(p).write_text(json.dumps({**_describe(p), **extra}, indent=1, default=str))
-    con = db.connect(read_only=True, path=p)
-    try:
+    with db.connect(read_only=True, path=p) as con:
         issues = con.execute("SELECT * FROM dq_issues").df()
-    finally:
-        con.close()
     if shared.on():
         shared.set_live(p.stem)
     link = config.DB_PATH.with_suffix(".next")

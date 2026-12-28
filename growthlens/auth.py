@@ -231,30 +231,34 @@ def _b64(b: bytes) -> str:
     return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 
 
+def sign(payload: dict, purpose: bytes = b"") -> str:
+    """payload.signature. The purpose is part of what is signed, so a token made for one can't be used for another."""
+    body = json.dumps(payload, separators=(",", ":")).encode()
+    return f"{_b64(body)}.{_b64(hmac.new(secret(), purpose + body, hashlib.sha256).digest())}"
+
+
+def unsign(token: str | None, purpose: bytes = b"", now: float | None = None) -> dict | None:
+    """The payload when the signature is ours and it hasn't expired, else None."""
+    if not token or "." not in token:
+        return None
+    try:
+        body, sig = (base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)) for x in token.split(".", 1))
+    except (ValueError, TypeError):
+        return None
+    if not hmac.compare_digest(sig, hmac.new(secret(), purpose + body, hashlib.sha256).digest()):
+        return None
+    d = json.loads(body)
+    return d if d.get("exp", 0) >= (now or time.time()) else None
+
+
 def make_session(name: str, now: float | None = None) -> str:
-    u = load_users()[name]
-    body = json.dumps({"u": name, "exp": int((now or time.time()) + SESSION_HOURS * 3600),
-                       "s": u.get("session", 1)}, separators=(",", ":")).encode()
-    sig = hmac.new(secret(), body, hashlib.sha256).digest()
-    return f"{_b64(body)}.{_b64(sig)}"
+    return sign({"u": name, "exp": int((now or time.time()) + SESSION_HOURS * 3600), "s": load_users()[name].get("session", 1)})
 
 
 def read_session(token: str | None, now: float | None = None) -> dict | None:
     """{"user", "role"} for a valid, unexpired session of an account that still exists, else None."""
-    if not token or "." not in token:
-        return None
-    try:
-        b, s = token.split(".", 1)
-        body = base64.urlsafe_b64decode(b + "=" * (-len(b) % 4))
-        sig = base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
-    except (ValueError, TypeError):
-        return None
-    if not hmac.compare_digest(sig, hmac.new(secret(), body, hashlib.sha256).digest()):
-        return None
-    d = json.loads(body)
-    if d.get("exp", 0) < (now or time.time()):
-        return None
-    u = load_users().get(d.get("u"))
+    d = unsign(token, now=now)
+    u = d and load_users().get(d.get("u"))
     if not u or u.get("session", 1) != d.get("s"):
         return None
     return {"user": d["u"], "role": u["role"]}

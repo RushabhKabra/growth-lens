@@ -31,8 +31,7 @@ GRID = {"baseline_window_weeks": [4, 6, 8, 10, 13], "baseline_trend": [False, Tr
 
 
 def _our_series() -> list[dict]:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         combos = con.execute("SELECT DISTINCT brand, segment, market FROM v_sales WHERE is_ours").fetchall()
         out = []
         for brand, seg, market in combos:
@@ -43,8 +42,6 @@ def _our_series() -> list[dict]:
                         "exclude": (s.competitor_promo.astype(bool) | s.sibling_promo.astype(bool)).to_numpy(),
                         "frame": s})
         return out
-    finally:
-        con.close()
 
 
 def post_promo_weeks(series: list[dict], max_lag: int = 4) -> dict:

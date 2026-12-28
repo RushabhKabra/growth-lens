@@ -28,12 +28,9 @@ STARTERS = [
 
 
 def products() -> list[dict]:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         df = con.execute("SELECT upc, description, brand, segment, is_ours, is_private_label "
                          "FROM dim_product ORDER BY is_ours DESC, brand, segment, description").df()
-    finally:
-        con.close()
     return df.to_dict(orient="records")
 
 

@@ -56,11 +56,8 @@ def history(scope: str = "ours", by: str = "total", attr: str = "All") -> pd.Dat
     if by not in BYS:
         raise ValueError("by must be total, banner, region or segment")
     key = "'Total'" if by == "total" else by
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         df = con.execute(_SQL.format(key=key, cond=SCOPES[scope]), {"attr_upcs": attributes.sql_filter(attr)}).df()
-    finally:
-        con.close()
     if df.empty:
         raise ValueError(f"No sales for products tagged '{attr}'" + (" among our brands" if scope == "ours" else ""))
     df["week_ending"] = pd.to_datetime(df.week_ending)

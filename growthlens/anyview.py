@@ -7,7 +7,6 @@ Weeks missing or cut short in one of the two stretches are left out of both.
 from __future__ import annotations
 
 import functools
-import json
 from datetime import date, timedelta
 
 import duckdb
@@ -18,8 +17,6 @@ TOP = 25
 PER_YEAR = {"days": 52, "week": 52, "month": 12, "quarter": 4, "year": 1}
 ONE = {"day": "day", "days": "week", "week": "week", "month": "month", "quarter": "quarter", "year": "year"}
 MONTHS = {"month": 1, "quarter": 3, "year": 12}
-NAMES = {"product": "product", "brand": "brand", "category": "category", "store": "store", "region": "region"}
-MANY = {"product": "products", "brand": "brands", "category": "categories", "store": "stores", "region": "regions"}
 WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 
@@ -57,7 +54,7 @@ def _windows(first: date, last: date, grain: str) -> dict | None:
 class View:
     def __init__(self, dataset_id: str, measure: str = "", by: str = "", only: str = "", value: str = "", latest: int = 0):
         folder = anydata.folder_of(dataset_id)
-        self.meta = m = json.loads((folder / "meta.json").read_text())
+        self.meta = m = anydata.meta_of(dataset_id)
         self.con = duckdb.connect()
         self.measure = measure or m["measures"][0]
         self.by = by or (m["dims"] or [""])[0]
@@ -327,5 +324,5 @@ def _view(dataset_id: str, loaded_at: str, measure: str, by: str, only: str, val
 
 
 def view(dataset_id: str, measure: str = "", by: str = "", only: str = "", value: str = "") -> dict:
-    meta = json.loads((anydata.folder_of(dataset_id) / "meta.json").read_text())
+    meta = anydata.meta_of(dataset_id)
     return _view(dataset_id, meta["loaded_at"], measure, by, only, value)

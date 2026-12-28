@@ -80,11 +80,8 @@ def banners() -> list[str]:
 
 
 def _df(sql: str, *params) -> pd.DataFrame:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         return con.execute(sql, list(params)).df()
-    finally:
-        con.close()
 
 
 def gather(banner: str) -> dict:

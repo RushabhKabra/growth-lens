@@ -84,11 +84,8 @@ def fit(segment: str, k: int | None = None, warm_c: float | None = None, cutoff=
     key = (segment, k, warm_c, str(cutoff), model_key())
     if key in _CACHE:
         return _CACHE[key]
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         d = con.execute(_SQL, [segment]).df()
-    finally:
-        con.close()
     d = d[(~d.on_promo) & (~d.post_promo.fillna(False).astype(bool)) & (d.units > 0)]
     if cutoff is not None:
         d = d[pd.to_datetime(d.week_ending) < pd.Timestamp(cutoff)]
@@ -172,11 +169,8 @@ def index(segment: str, region: str, week_endings, weather_df: pd.DataFrame | No
 
 def _weather() -> pd.DataFrame:
     if model_key() not in _WEATHER:
-        con = connect(read_only=True)
-        try:
+        with connect(read_only=True) as con:
             d = con.execute("SELECT region, week_ending, temp_anomaly_c, temp_normal_c FROM fact_weather").df()
-        finally:
-            con.close()
         _WEATHER.clear()
         _WEATHER[model_key()] = d
         return d

@@ -34,6 +34,14 @@ export async function postJSON<T>(path: string, body?: unknown): Promise<T> {
   return r.json();
 }
 
+export async function upload<T>(path: string, file: File): Promise<T> {
+  const body = new FormData();
+  body.append("file", file);
+  const r = await call(path, { method: "POST", body });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? "The file could not be read");
+  return r.json();
+}
+
 /** Several parts of a page often need the same answer. While one request for it is on its way, they share it: a browser
  *  sends only six at a time, so repeats would hold up everything behind them. */
 const onTheWay = new Map<string, Promise<unknown>>();

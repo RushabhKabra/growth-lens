@@ -43,12 +43,9 @@ def _headline() -> dict:
     """What a rebuild must reproduce."""
     out = {"tags": len(state.get("tags").get("attributes", []))}
     if config.DB_PATH.exists():
-        con = db.connect(read_only=True, path=db.live())
-        try:
+        with db.connect(read_only=True, path=db.live()) as con:
             week, dollars = con.execute("SELECT (SELECT max(week_ending) FROM dim_week), "
                                         "(SELECT sum(dollars) FROM v_sales WHERE l52_bucket = 'L52')").fetchall()[0]
-        finally:
-            con.close()
         out.update(latest_week=str(week), dollars_l52=round(float(dollars or 0)))
     return out
 

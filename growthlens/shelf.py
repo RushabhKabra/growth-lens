@@ -5,7 +5,6 @@ discount shops looks cheap. So brands are compared by price per 100 g, in the sa
 over the same weeks. The prices are the ones on the shelf, with sale prices included.
 """
 import functools
-import json
 import re
 
 from . import anydata, anyview
@@ -112,7 +111,7 @@ class Shelf:
 
 @functools.lru_cache(maxsize=32)
 def _view(dataset_id: str, stamp: str, weeks: int, against: str) -> dict:
-    s = Shelf(json.loads((anydata.folder_of(dataset_id) / "meta.json").read_text()), weeks, against)
+    s = Shelf(anydata.meta_of(dataset_id), weeks, against)
     try:
         return s.all()
     finally:

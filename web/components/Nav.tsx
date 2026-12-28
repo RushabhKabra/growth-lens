@@ -8,7 +8,7 @@ import type { Me } from "@/lib/me";
 type NavItem = { href: string; label: string; count?: "alerts" | "issues"; needs?: "prices" };
 
 /** The product's modules, grouped by job. PageHead reads this for its breadcrumb. */
-export const GROUPS: { name: string; links: NavItem[] }[] = [
+const GROUPS: { name: string; links: NavItem[] }[] = [
   { name: "Workspace", links: [
     { href: "/", label: "Home" },
     { href: "/ask", label: "Assistant" },

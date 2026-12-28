@@ -16,28 +16,16 @@ from __future__ import annotations
 import pandas as pd
 
 from . import availability, company
+from .analytics import _records
 from .db import connect, q
 
 LISTING_GAP_CARRY = 0.5      # an item most of the region's stores sell, missing here, is a listing gap
 LOW_INDEX = 90
 
 
-def _rec(df: pd.DataFrame) -> list[dict]:
-    """JSON-ready rows: dates as YYYY-MM-DD, missing values as None, floats rounded."""
-    df = df.copy()
-    for c in df.columns:
-        if pd.api.types.is_datetime64_any_dtype(df[c]):
-            df[c] = df[c].dt.strftime("%Y-%m-%d")
-    df = df.astype(object).where(df.notna(), None)
-    return [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()} for r in df.to_dict("records")]
-
-
 def markets() -> list[dict]:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         d = con.execute("SELECT DISTINCT banner, region FROM dim_store ORDER BY 1, 2").df()
-    finally:
-        con.close()
     return d.to_dict("records")
 
 
@@ -74,7 +62,7 @@ def scorecard(banner: str = "All", region: str = "All") -> dict:
                     "dollars_l52": float(data.dollars_l52.sum()),
                     "median_yoy": None if data.yoy_pct.isna().all() else float(data.yoy_pct.median()),
                     "low_index": int((data.size_index < LOW_INDEX).sum())},
-        "stores": _rec(s.drop(columns=["weekly_dollars"])),
+        "stores": _records(s.drop(columns=["weekly_dollars"]).round(4)),
         "method": ("Our sales only: the retailer's store feed carries our items, not the whole category. "
                    "Size index = the store's share of our weekly sales in its retailer-region divided by its share "
                    "of the retailer's volume there (from the store master); 100 = sells what its size predicts. "
@@ -85,11 +73,8 @@ def scorecard(banner: str = "All", region: str = "All") -> dict:
 
 
 def detail(store: str) -> dict:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         row = con.execute("SELECT banner, region FROM dim_store WHERE store = ?", [store]).fetchone()
-    finally:
-        con.close()
     if row is None:
         raise ValueError(f"Unknown store '{store}'")
     banner, region = row
@@ -121,5 +106,5 @@ def detail(store: str) -> dict:
         why.append(f"The feed is missing {52 - int(me['weeks_l52'])} of the latest 52 weeks for this store; "
                    "year-on-year uses only weeks with data in both years.")
     return {"store": me, "banner": banner, "region": region, "why": why, "peers": peers,
-            "trend": _rec(trend), "items": _rec(items), "outages": _rec(outages),
+            "trend": _records(trend.round(4)), "items": _records(items.round(4)), "outages": _records(outages.round(4)),
             "listing_gap_sales": float(gaps.est_annual_if_listed.sum())}
