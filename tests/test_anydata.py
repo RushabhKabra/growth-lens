@@ -218,6 +218,40 @@ def test_promotions_are_read_from_a_discount_or_a_flag(tmp_path, on, off, name):
     assert p["share"] == 0.25 and p["lift"] == pytest.approx(0.5) and p["depth"] == (None if name == "promo" else pytest.approx(0.2))
 
 
+def seasonal(tmp_path, n=130, monthly=False, start="2023-07-08"):
+    """Growing 10% a year, with sales three times as high in December."""
+    ds = pd.date_range(start, periods=n, freq="MS" if monthly else "7D")
+    p = tmp_path / "seasonal.csv"
+    pd.DataFrame({"Date": ds.strftime("%Y-%m-%d"), "Product": "White",
+                  "Sales $": [round(1000 * 1.1 ** ((d - ds[0]).days / 365) * (3 if d.month == 12 else 1), 2) for d in ds]}).to_csv(p, index=False)
+    return p
+
+
+def test_a_forecast_after_christmas_does_not_carry_christmas_on(tmp_path):
+    meta = add(seasonal(tmp_path, 131))                                            # ends on 3 January 2026
+    f = anyview.view(meta["id"])["forecast"]
+    assert meta["last"] == "2026-01-03" and f["next"][0]["period"] == "2026-01-10" and len(f["next"]) == 13
+    assert f["total"]["change"] == pytest.approx(0.10, abs=0.03)
+    assert f["total"]["low"] <= f["total"]["value"] <= f["total"]["high"] and f["backtest"]["origins"] == 13 and f["tested"] == 37
+
+
+def test_a_forecast_by_month(tmp_path):
+    f = anyview.view(add(seasonal(tmp_path, 30, monthly=True, start="2023-01-01"))["id"])["forecast"]
+    assert (f["n"], f["one"], [x["period"] for x in f["next"]]) == (3, "month", ["2025-07-01", "2025-08-01", "2025-09-01"])
+    assert f["total"]["change"] == pytest.approx(0.10, abs=0.02)
+
+
+def test_no_forecast_is_explained(tmp_path):
+    def why(**k):
+        v = anyview.view(**k)
+        assert v["forecast"] is None
+        return next(m["why"] for m in v["missing"] if m["name"] == "Forecast")
+    short = add(weekly(tmp_path, 60))["id"]
+    assert "needs 86 weeks" in why(dataset_id=short) and "there are 60" in why(dataset_id=short)
+    assert "not prices" in why(dataset_id=short, measure="price")
+    assert "there are 52" in why(dataset_id=add(weekly(tmp_path, 104))["id"], only="product", value="Rye")      # counted from its first sale
+
+
 def test_what_a_file_cannot_show_is_listed_with_the_reason(tmp_path):
     v = anyview.view(add(write(tmp_path, "Product,Price\nLoaf,3\nBun,4\n"))["id"])
     why = {m["name"]: m["why"] for m in v["missing"]}

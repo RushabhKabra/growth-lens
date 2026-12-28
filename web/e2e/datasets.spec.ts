@@ -54,3 +54,20 @@ test("a file it can't use is explained", async ({ page }) => {
   await expect(page.getByText("Choose the column with units sold, sales value or the price.")).toBeVisible();
   await expect(page.getByTestId("dataset-load")).toBeDisabled();
 });
+
+test("two years of weekly sales get a forecast, and a price doesn't", async ({ page }) => {
+  const weeks = Array.from({ length: 104 }, (_, i) => new Date(Date.UTC(2024, 0, 6 + 7 * i)).toISOString().slice(0, 10));
+  const rows = ["Week,Product,Units,Sales", ...weeks.map((w, i) => `${w},Loaf,${100 + i},${(100 + i) * 2}`)];
+  await page.goto("/datasets");
+  await page.getByTestId("dataset-file").setInputFiles({ name: "weeks.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n")) });
+  await page.getByTestId("dataset-name").fill(`E2E made-up weeks ${Date.now()}`);
+  await page.getByTestId("dataset-load").click();
+  await expect(page.getByTestId("dataset-forecast")).toContainText("Sales: the next 13 weeks");
+  await expect(page.getByTestId("dataset-forecast-trust")).toContainText("13 past starting points");
+  await expect(page.getByTestId("dataset-forecast-chart").locator("path.recharts-line-curve").first()).toBeVisible();
+  await page.getByLabel("Measure").selectOption("price");
+  await expect(page.getByTestId("dataset-missing")).toContainText("not prices");
+  await expect(page.getByTestId("dataset-forecast")).toHaveCount(0);
+  await page.getByTestId("dataset-remove").click();
+  await page.getByTestId("dataset-remove-yes").click();
+});
