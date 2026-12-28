@@ -175,7 +175,7 @@ in the product's name). Choose which brands are yours, and it compares them with
 price changes on a year ago, and the same product in different shops. Brands are only compared in the same shop and the same kind of product:
 the file's own category, or else the kind of bread read from the product's name. It uses middle prices, with sale prices included.
 
-**What it doesn't do:** forecasts, the promotion planner, the buyer deck and the Assistant still need the full setup above. A
+**What it doesn't do:** the promotion planner, the buyer deck and the Assistant still need the full setup above. A
 price change is measured on the same products in the same places; an average price is not. The backup (`make backup`) includes
 the datasets with your column corrections and brand choices, but not the original files, so keep those too.
 
