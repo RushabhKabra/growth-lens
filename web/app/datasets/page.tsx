@@ -34,7 +34,7 @@ type View = {
   few: { products: number; few: number; measure: Measure } | null;
   drivers: { was: number; price: number; volume: number; new: number; gone: number; now: number } | null;
   promotions: { share: number | null; depth: number | null; lift: number | null; lift_why: string | null; by: { name: string; share: number; depth: number | null }[] } | null;
-  reach: { stores: number; measure: Measure; everywhere: number; products: number; gaps: { name: string; stores: number; value: number; per_store: number }[] } | null;
+  reach: { stores: number; measure: Measure; everywhere: number; products: number; left_out: number; gaps: { name: string; stores: number; value: number; per_store: number }[] } | null;
   weekdays: { name: string; value: number | null }[]; unusual: { period: string; value: number; usual: number; gap: number }[];
   choices: Record<string, string[]>; missing: { name: string; why: string }[];
 };
@@ -294,7 +294,7 @@ function Results({ v, f }: { v: View; f: (x: number | null | undefined, m?: Meas
         </Card>}
 
         {v.reach && <Card title="Where products are sold" note={v.reach.gaps.length > 0 ? "Strong sellers that fewer than half the stores have. Some may be another chain's own brand." : undefined}>
-          <p>{num(v.reach.everywhere)} of {num(v.reach.products)} products are in at least 90% of the {num(v.reach.stores)} stores.</p>
+          <p>{num(v.reach.everywhere)} of {num(v.reach.products)} products are in at least 90% of the {num(v.reach.stores)} stores.{v.reach.left_out > 0 && ` Not counted: ${plural(v.reach.left_out, "product")} sold in fewer than 5 stores.`}</p>
           {v.reach.gaps.length > 0 && <div className="table-wrap"><table>
             <thead><tr><th>Product</th><th className="n">Stores</th><th className="n">{LABEL[v.reach.measure]} per store</th></tr></thead>
             <tbody>{v.reach.gaps.map((r) => <tr key={r.name}><td>{r.name}</td><td className="n">{num(r.stores)}</td><td className="n">{f(r.per_store, v.reach!.measure)}</td></tr>)}</tbody></table></div>}

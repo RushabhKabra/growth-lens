@@ -272,6 +272,12 @@ def test_what_a_file_cannot_show_is_listed_with_the_reason(tmp_path):
     assert v["trend"] == [] and v["compare"] is None and [r["value"] for r in v["breakdown"]] == [4, 3]                  # equal, so by name
 
 
+def test_products_in_too_few_stores_are_counted_as_left_out(tmp_path):
+    lines = [f"{d},{item},Shop {s},10" for d in days("2025-01-04", 10, 7) for item, n in (("Loaf", 6), ("Bun", 5), ("Rye", 4)) for s in range(n)]
+    reach = anyview.view(add(write(tmp_path, "date,product,store,units\n" + "\n".join(lines)))["id"])["reach"]
+    assert (reach["stores"], reach["products"], reach["everywhere"], reach["left_out"]) == (6, 2, 1, 1)
+
+
 def test_one_part_of_the_data_can_be_looked_at_alone(tmp_path):
     v = anyview.view(add(weekly(tmp_path))["id"], measure="units", by="product", only="store", value="Shop 1")
     assert v["totals"]["units"]["value"] == 104 * 100 + 52 * 10
