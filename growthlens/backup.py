@@ -182,10 +182,12 @@ def check(file: Path) -> str | None:
         for module in steps:
             if (r := run("-m", module)).returncode:
                 return f"The restored files don't build: {r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'no message'}"
-        r = run("-c", "import json; from growthlens import backup; print(json.dumps([backup._headline(), backup._bad_dataset()]))")
+        answer = Path(tmp) / "answer.json"                 # not printed: DuckDB draws progress bars there when a query is slow
+        r = run("-c", "import json, sys; from pathlib import Path; from growthlens import backup; "
+                "Path(sys.argv[1]).write_text(json.dumps([backup._headline(), backup._bad_dataset()]))", str(answer))
         if r.returncode:
             return "The restored tags and history can't be read"
-        got, bad = json.loads(r.stdout.strip().splitlines()[-1])
+        got, bad = json.loads(answer.read_text())
         if bad:
             return bad
         wrong = [k for k in want if got.get(k) != want[k]]
