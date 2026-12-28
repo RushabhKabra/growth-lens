@@ -255,12 +255,13 @@ class View:
         if stores < 5:
             return self.skip(name, "it needs at least 5 stores")
         got = self.rows(f"""WITH g AS (SELECT product, store, sum({m}) AS s FROM f WHERE {self.now} AND product IS NOT NULL AND store IS NOT NULL GROUP BY 1, 2 HAVING s > 0)
-            SELECT product AS name, count(*) AS stores, sum(s) AS value, median(s) AS per_store FROM g GROUP BY 1 HAVING count(*) >= 5 ORDER BY per_store DESC, name""")
+            SELECT product AS name, count(*) AS stores, sum(s) AS value, median(s) AS per_store FROM g GROUP BY 1 ORDER BY per_store DESC, name""")
+        found, got = len(got), [r for r in got if r["stores"] >= 5]
         if not got:
             return self.skip(name, "no product is sold in 5 stores or more")
         strong = got[:max(1, len(got) // 4)]
         gaps = sorted((r for r in strong if r["stores"] < 0.5 * stores), key=lambda r: -r["per_store"] * (stores - r["stores"]))
-        return {"stores": stores, "measure": m, "gaps": gaps[:10], "everywhere": sum(r["stores"] >= 0.9 * stores for r in got), "products": len(got)}
+        return {"stores": stores, "measure": m, "gaps": gaps[:10], "everywhere": sum(r["stores"] >= 0.9 * stores for r in got), "products": len(got), "left_out": found - len(got)}
 
     def weekdays(self) -> list[dict]:
         name = "Days of the week"
