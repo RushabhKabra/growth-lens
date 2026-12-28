@@ -1,6 +1,6 @@
 import pytest
 
-from growthlens import nlq
+from growthlens import analytics, nlq
 
 
 @pytest.mark.parametrize("sql", [
@@ -102,3 +102,38 @@ def test_context_from_the_browser_is_cleaned():
 def test_follow_up_without_a_previous_question_explains():
     with pytest.raises(ValueError):
         nlq.ask("now just Quebec")
+
+
+def test_losing_and_growing_ask_for_the_change_and_match_home():
+    r = nlq.ask("which retailer is losing the most of our sales?")
+    assert r["understood"] == "change in sales by retailer · our brands · latest 52 weeks against a year earlier, biggest falls first"
+    home = {b["name"]: b["yoy_pct"] for b in analytics.sales(dim="banner", scope="ours")["by"]}
+    assert {x["banner"]: x["change_pct"] for x in r["rows"]} == {k: pytest.approx(100 * v, abs=0.06) for k, v in home.items()}
+    assert [x["change"] for x in r["rows"]] == sorted(x["change"] for x in r["rows"])
+    up = nlq.ask("which products are growing")["rows"]                 # sales, when no measure is named
+    assert up[0]["change"] == max(x["change"] for x in up)
+
+
+def test_who_is_taking_share_from_us_matches_home():
+    r = nlq.ask("who is taking share from us?")
+    home = {b["brand"]: b["share_chg_pts"] for b in analytics.share()["change"]}
+    assert {x["brand"]: x["change"] for x in r["rows"]} == {k: pytest.approx(v, abs=0.01) for k, v in home.items()}
+
+
+def test_our_share_is_of_everything_sold_not_of_our_own_brands():
+    everyone = {x["brand"]: x["dollar_share_pct"] for x in nlq.ask("share by brand")["rows"]}
+    ours = {x["brand"]: x["dollar_share_pct"] for x in nlq.ask("what is our share?")["rows"]}
+    assert 0 < len(ours) < len(everyone) and ours == {k: pytest.approx(everyone[k]) for k in ours}
+    for x in nlq.ask("our share by retailer")["rows"]:
+        there = nlq.ask(f"share by brand at {x['banner']}")["rows"]
+        assert x["dollar_share_pct"] == pytest.approx(sum(b["dollar_share_pct"] for b in there if b["brand"] in ours))
+
+
+def test_change_follows_on_and_says_what_it_cannot_do():
+    a, b = _chain("which retailer is losing our sales", "last 4 weeks")
+    assert b["follow_up"] and "change in sales by retailer · our brands · last 4 weeks" in b["understood"]
+    assert "change" not in nlq.parse("sales in the fall by brand") and "change" not in nlq.parse("share by brand")
+    assert nlq.ask("weekly sales drop for our brands")["understood"].startswith("change in sales by brand")
+    assert "change" not in nlq.clean({"change": "1; DROP TABLE v_sales"}, nlq._vocab())
+    with pytest.raises(ValueError, match="52 weeks"):
+        nlq.ask("which brand is losing units last 60 weeks")
