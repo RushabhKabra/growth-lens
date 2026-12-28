@@ -159,9 +159,10 @@ CLEAR = {"brand": r"all brands|every brand|any brand", "segment": r"all segments
          "tag": r"all tags|any tag|every tag|no tag|untagged"}
 
 
+LOW = re.compile(r"\b(lowest|(?<!at )least|smallest|cheapest|fewest|bottom)\b")
 # Words that ask for the change on a year ago, not the level. "In the fall" is a season.
 DOWN = re.compile(r"\b(los(?:e|es|ing|t|s|ses)|declin\w*|(?<!the )(?<!last )(?<!this )fall(?:s|ing|en)?|fell|dropp?\w*|shr[iau]nk\w*|decreas\w*|down|worst)\b")
-UP = re.compile(r"\b(gain\w*|gr(?:ow\w*|ew)|ris(?:e|es|ing|en)|rose|increas\w*|tak(?:e|es|ing|en) (?:our )?share|up(?! to)|yoy|year.(?:over|on).year|"
+UP = re.compile(r"\b(gain\w*|gr(?:ow\w*|ew)|ris(?:e|es|ing|en)|rose|rais(?:e|es|ed|ing)|chang(?:e|es|ed|ing)|increas\w*|tak(?:e|es|ing|en) (?:our )?share|up(?! to)|yoy|year.(?:over|on).year|"
                 r"(?:vs|versus|than|against|compared (?:to|with)|on) (?:last year|the year before|(?:a )?year ago|a year earlier))\b")
 
 
@@ -179,12 +180,12 @@ def _metric(text: str):
     return next((lbl for kws, _e, lbl in METRICS if any(k in text for k in kws)), None)
 
 
-def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> dict:
+def parse(question: str, follow_up: bool = False, vocab: dict | None = None, dims: list = DIMS) -> dict:
     """The parts of a question: measure, breakdown, filters, brand scope, time window, top N.
     Only parts the text mentions are returned, so a follow-up can change just those.
     In a follow-up the breakdown is only taken from 'by ...' (so 'only our brands' is a filter, not a breakdown)."""
     text = question.lower()
-    vocab = vocab or _vocab()
+    vocab = _vocab() if vocab is None else vocab
     slots: dict = {}
     if (m := _metric(text)) is not None:
         slots["metric"] = m
@@ -195,9 +196,9 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
         slots["change"] = "down" if DOWN.search(words) else "up"
         if m is None and not follow_up:
             slots["metric"] = "dollars"
-    by = re.search(r"\b(?:by|per|each|which|what|top(?:\s+\d+)?)\s+(\w+)", text)
+    by = re.search(r"\b(?:by|per|each|which|what|top(?:\s+\d+)?|bottom(?:\s+\d+)?)\s+(\w+)", text)
     dim = None
-    for kws, col in DIMS:
+    for kws, col in dims:
         if by and by.group(1) in kws:
             dim = col
     if dim is None and follow_up:
@@ -206,7 +207,7 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
         elif re.search(r"\b(monthly|by month|by period)\b", text):
             dim = "period_4wk"
     if dim is None and not follow_up:
-        dim = next((col for kws, col in DIMS if any(re.search(rf"\b{k}\b", text) for k in kws)), None)
+        dim = next((col for kws, col in dims if any(re.search(rf"\b{k}\b", text) for k in kws)), None)
     if dim:
         slots["dim"] = dim
 
@@ -239,7 +240,11 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
         slots["time"] = {"kind": "year", "y": int(y.group(1))}
     elif follow_up and re.search(r"\b(all weeks|all time|2 years|two years|whole history)\b", text):
         slots["time"] = {"kind": "all"}
-    if top := re.search(r"\btop\s+(\d+)", text):
+    if LOW.search(text):
+        slots["low"] = True
+    elif follow_up and re.search(r"\b(highest|most|best|biggest|largest|top)\b", text):
+        slots["low"] = False
+    if top := re.search(r"\b(?:top|bottom|lowest)\s+(\d+)", text):
         slots["top"] = int(top.group(1))
     elif follow_up and re.search(r"\b(all rows|no limit|show all|everything)\b", text):
         slots["top"] = None
@@ -249,7 +254,7 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
 def merge(previous: dict, change: dict) -> dict:
     """Apply a follow-up's parts to the previous question's parts."""
     out = {**previous, "filters": {k: list(v) for k, v in previous.get("filters", {}).items()}}
-    for k in ("metric", "dim", "time", "change"):
+    for k in ("metric", "dim", "time", "change", "low"):
         if k in change:
             out[k] = change[k]
     if "top" in change:
@@ -291,7 +296,7 @@ def clean(context: dict | None, vocab: dict) -> dict:
         ok = {k: v for k, v in ok.items() if v}
         if ok:
             out["filters"] = ok
-    for b in ("ours", "pl"):
+    for b in ("ours", "pl", "low"):
         if context.get(b) is True:
             out[b] = True
     t = context.get("time")
@@ -354,7 +359,7 @@ def build(slots: dict) -> tuple[str, str]:
     elif dim != "week_ending":
         where.append("l52_bucket = 'L52'")
         notes.append("latest 52 weeks (default)")
-    order = f"{dim}" if dim in ("week_ending", "period_4wk") else f"{label} DESC"
+    order = f"{dim}" if dim in ("week_ending", "period_4wk") else f"{label} {'ASC' if slots.get('low') else 'DESC'}"
     top = slots.get("top")
     sql = (f"SELECT {dim}, {expr} AS {label}\nFROM v_sales\n"
            + (f"WHERE {' AND '.join(where)}\n" if where else "")
@@ -394,7 +399,7 @@ def describe(slots: dict) -> str:
     dim = slots.get("dim") or "brand"
     parts = [f"{'change in ' if _compares(slots) else ''}{LABEL_WORDS[slots['metric']]} by {DIM_WORDS[dim]}"]
     if slots.get("top"):
-        parts[0] = f"top {slots['top']}: " + parts[0]
+        parts[0] = f"{'lowest' if slots.get('low') else 'top'} {slots['top']}: " + parts[0]
     for field in FIELDS:
         vals = slots.get("filters", {}).get(field)
         if vals and field == "tag":
@@ -408,6 +413,8 @@ def describe(slots: dict) -> str:
     t = slots.get("time") or {}
     parts.append({"weeks": f"last {t.get('n')} weeks", "latest": "latest week", "year": str(t.get("y")),
                   "all": "all weeks"}.get(t.get("kind"), "latest 52 weeks" if dim != "week_ending" else "all weeks"))
+    if slots.get("low") and not _compares(slots):
+        parts[-1] += ", lowest first"
     if _compares(slots):
         if dim not in ("brand", "description") and not (slots.get("ours") or slots.get("pl") or slots.get("filters", {}).get("brand")):
             parts.insert(1, "all brands")

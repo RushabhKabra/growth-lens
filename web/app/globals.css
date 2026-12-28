@@ -217,6 +217,7 @@ tr.selected { background: var(--c-accent-bg); }
   .kpi .value { font-size: 22px; }
 
   /* 16px stops iPhones zooming in when a field is tapped; 44px is a comfortable touch target. */
+  label.field { max-width: 100%; grid-template-columns: minmax(0, 1fr); }          /* a long name in a menu stays on the screen */
   select, textarea, input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px; min-height: 44px; max-width: 100%; }
   input[type="number"] { font-family: inherit; padding: 6px 9px; border: 1px solid var(--c-line-strong); border-radius: var(--radius); }
   input[type="checkbox"] { width: 20px; height: 20px; }

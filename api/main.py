@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from api import answers
 from growthlens import (
+    askfile,
     assortment,
     alerts,
     analytics,
@@ -928,6 +929,19 @@ def datasets():
     found = anydata.saved()
     return {"datasets": found, "brand_prices": any(map(shelf.usable, found)), "uploads": not config.PUBLIC_DEMO, "max_mb": MAX_UPLOAD_BYTES // (1024 * 1024),
             "fields": {r: v[0] for r, v in anydata.ROLES.items()}, "sure": anydata.SURE}
+
+
+class AskFile(BaseModel):
+    id: str
+    question: str
+    context: dict | None = None
+
+
+@app.post("/api/datasets/ask")
+def dataset_ask(body: AskFile, request: Request):
+    out = askfile.ask(body.id, body.question, body.context)
+    audit.log("question", actor(request), dataset=body.id, question=body.question[:200], follow_up=out["follow_up"], rows=out["row_count"])
+    return out
 
 
 @app.get("/api/datasets/view")
