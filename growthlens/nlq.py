@@ -29,7 +29,7 @@ import pandas as pd
 from . import attributes, company, db
 from .analytics import _records
 
-ALLOWED_TABLES = {"v_sales", "dim_product", "dim_market", "dim_week", "dim_store", "fact_market_sales",
+ALLOWED_TABLES = {"v_sales", "v_sales_lfl", "dim_product", "dim_market", "dim_week", "dim_store", "fact_market_sales",
                   "fact_pos", "fact_shipments", "fact_panel", "fact_switching", "dq_issues", "recon_weekly"}
 FORBIDDEN = r"\b(insert|update|delete|drop|alter|create|attach|detach|copy|export|import|pragma|install|load|call|set|reset|use|checkpoint|vacuum|replace|grant|truncate|read_\w+|parquet_scan|csv_scan|sniff_csv|glob|httpfs|sqlite_scan|postgres_scan)\b"
 
@@ -159,6 +159,12 @@ CLEAR = {"brand": r"all brands|every brand|any brand", "segment": r"all segments
          "tag": r"all tags|any tag|every tag|no tag|untagged"}
 
 
+# Words that ask for the change on a year ago, not the level. "In the fall" is a season.
+DOWN = re.compile(r"\b(los(?:e|es|ing|t|s|ses)|declin\w*|(?<!the )(?<!last )(?<!this )fall(?:s|ing|en)?|fell|dropp?\w*|shr[iau]nk\w*|decreas\w*|down|worst)\b")
+UP = re.compile(r"\b(gain\w*|gr(?:ow\w*|ew)|ris(?:e|es|ing|en)|rose|increas\w*|tak(?:e|es|ing|en) (?:our )?share|up(?! to)|yoy|year.(?:over|on).year|"
+                r"(?:vs|versus|than|against|compared (?:to|with)|on) (?:last year|the year before|(?:a )?year ago|a year earlier))\b")
+
+
 def _named(text: str, values: list[str]) -> list[str]:
     """Which of these names the text uses. The longest name wins, so 'Acme Gold' isn't also 'Acme'."""
     found = set()
@@ -182,6 +188,13 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
     slots: dict = {}
     if (m := _metric(text)) is not None:
         slots["metric"] = m
+    words = text
+    for v in (v for f in FIELDS for v in vocab.get(f, [])):          # a brand called 'Growing Good' isn't a question about growth
+        words = words.replace(v.lower(), " ")
+    if DOWN.search(words) or UP.search(words):
+        slots["change"] = "down" if DOWN.search(words) else "up"
+        if m is None and not follow_up:
+            slots["metric"] = "dollars"
     by = re.search(r"\b(?:by|per|each|which|what|top(?:\s+\d+)?)\s+(\w+)", text)
     dim = None
     for kws, col in DIMS:
@@ -210,7 +223,7 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
             slots["clear"] = cleared
         if re.search(r"\b(also|plus|add|as well)\b", text):
             slots["add"] = True
-    if re.search(rf"\b(our|we|us|{re.escape(company.settings()['name'].lower())})\b", text):
+    if re.search(rf"\b(our|we|us|{re.escape(company.settings()['name'].lower())})\b", re.sub(r"\bfrom (us|our brands?)\b", "", text)):
         slots["ours"] = True
     if "private label" in text or "store brand" in text:
         slots["pl"] = True
@@ -236,7 +249,7 @@ def parse(question: str, follow_up: bool = False, vocab: dict | None = None) -> 
 def merge(previous: dict, change: dict) -> dict:
     """Apply a follow-up's parts to the previous question's parts."""
     out = {**previous, "filters": {k: list(v) for k, v in previous.get("filters", {}).items()}}
-    for k in ("metric", "dim", "time"):
+    for k in ("metric", "dim", "time", "change"):
         if k in change:
             out[k] = change[k]
     if "top" in change:
@@ -270,6 +283,8 @@ def clean(context: dict | None, vocab: dict) -> dict:
         out["metric"] = context["metric"]
     if context.get("dim") in DIM_WORDS:
         out["dim"] = context["dim"]
+    if context.get("change") in ("down", "up"):
+        out["change"] = context["change"]
     f = context.get("filters")
     if isinstance(f, dict):
         ok = {k: [v for v in vals if v in vocab.get(k, [])] for k, vals in f.items() if k in FIELDS and isinstance(vals, list)}
@@ -300,7 +315,7 @@ def build(slots: dict) -> tuple[str, str]:
                          "Try: 'share by brand in Quebec last 13 weeks'.")
     expr = next(e for _k, e, lbl in METRICS if lbl == label)
     dim = slots.get("dim") or "brand"
-    where, notes = [], []
+    where, who, notes = [], [], []             # who: whose sales, kept out of the total a share is taken of
     for field in FIELDS:
         hits = slots.get("filters", {}).get(field)
         if hits and field == "tag":                  # products carrying any of these tags
@@ -308,11 +323,21 @@ def build(slots: dict) -> tuple[str, str]:
             where.append(f"upc IN ({', '.join(_lit(u) for u in upcs)})")
             notes.append(f"tagged {' or '.join(hits)}")
         elif hits and field != dim:
-            where.append(f"{field} IN ({', '.join(_lit(h) for h in hits)})")
+            (who if field == "brand" else where).append(f"{field} IN ({', '.join(_lit(h) for h in hits)})")
     if slots.get("ours"):
-        where.append("is_ours")
+        who.append("is_ours")
     if slots.get("pl"):
-        where.append("is_private_label")
+        who.append("is_private_label")
+    having = ""
+    if label != "dollar_share_pct":
+        where += who
+    elif who:
+        mine = f"sum(dollars) FILTER (WHERE {' AND '.join(who)})"
+        whole = dim in ("brand", "description")       # these share one total; a retailer, region or week has its own
+        expr = f"100 * {mine} / " + ("sum(sum(dollars)) OVER ()" if whole else "sum(dollars)")
+        having = f"\n{'QUALIFY' if whole else 'HAVING'} {mine} > 0"      # HAVING would drop the others before the total is taken
+    if _compares(slots):
+        return _change_sql(slots, dim, label, expr, where, having, notes)
     t = slots.get("time") or {}
     if t.get("kind") == "weeks":
         n = int(t["n"])
@@ -333,9 +358,33 @@ def build(slots: dict) -> tuple[str, str]:
     top = slots.get("top")
     sql = (f"SELECT {dim}, {expr} AS {label}\nFROM v_sales\n"
            + (f"WHERE {' AND '.join(where)}\n" if where else "")
-           + f"GROUP BY {dim}\nORDER BY {order}"
+           + f"GROUP BY {dim}{having}\nORDER BY {order}"
            + (f"\nLIMIT {int(top)}" if top else ""))
     return sql, f"Rule-based translation: {label} by {dim}" + (f", {', '.join(notes)}" if notes else "")
+
+
+def _compares(slots: dict) -> bool:
+    return bool(slots.get("change")) and slots.get("dim") not in ("week_ending", "period_4wk")     # a trend shows its own change
+
+
+def _change_sql(slots: dict, dim: str, label: str, expr: str, where: list[str], having: str, notes: list[str]) -> tuple[str, str]:
+    """The measure now and in the same weeks a year earlier, like-for-like as on Home, biggest change first."""
+    t = slots.get("time") or {}
+    weeks = {"latest": 1, "weeks": t.get("n")}.get(t.get("kind"), 52)
+    if t.get("kind") in ("all", "year") or weeks > 52:
+        raise ValueError("I can compare up to the last 52 weeks with the year before. Try: 'which retailer is losing sales last 13 weeks'.")
+    end = "(SELECT max(week_ending) FROM v_sales)"
+    part = lambda bucket, back: (f"SELECT {dim}, {expr} AS v FROM v_sales_lfl\n  WHERE " + " AND ".join(
+        [*where, f"l52_bucket = '{bucket}'", *([f"week_ending > {end} - INTERVAL {7 * weeks + back} DAY"] if weeks < 52 else [])])
+        + f"\n  GROUP BY {dim}{having}")
+    none = "0" if label in ("dollars", "units", "dollar_share_pct", "promo_weeks") else "NULL"      # nothing sold is 0, but has no price
+    was, now = f"coalesce(p.v, {none})", f"coalesce(n.v, {none})"
+    pct = f", round(100 * ({now} - {was}) / nullif({was}, 0), 1) AS change_pct" if label in ("dollars", "units", "avg_price") else ""
+    sql = (f"WITH n AS ({part('L52', 0)}),\np AS ({part('P52', 364)})\n"
+           f"SELECT {dim}, {now} AS {label}, {was} AS year_ago, round({now} - {was}, 2) AS change{pct}\nFROM n FULL JOIN p USING ({dim})\n"
+           f"ORDER BY change {'ASC' if slots['change'] == 'down' else 'DESC'} NULLS LAST, {dim}" + (f"\nLIMIT {int(slots['top'])}" if slots.get("top") else ""))
+    notes = [*notes, f"last {weeks} weeks against the same weeks a year earlier, like-for-like"]
+    return sql, f"Rule-based translation: change in {label} by {dim}, {', '.join(notes)}"
 
 
 def describe(slots: dict) -> str:
@@ -343,7 +392,7 @@ def describe(slots: dict) -> str:
     if not slots.get("metric"):
         return ""
     dim = slots.get("dim") or "brand"
-    parts = [f"{LABEL_WORDS[slots['metric']]} by {DIM_WORDS[dim]}"]
+    parts = [f"{'change in ' if _compares(slots) else ''}{LABEL_WORDS[slots['metric']]} by {DIM_WORDS[dim]}"]
     if slots.get("top"):
         parts[0] = f"top {slots['top']}: " + parts[0]
     for field in FIELDS:
@@ -359,6 +408,10 @@ def describe(slots: dict) -> str:
     t = slots.get("time") or {}
     parts.append({"weeks": f"last {t.get('n')} weeks", "latest": "latest week", "year": str(t.get("y")),
                   "all": "all weeks"}.get(t.get("kind"), "latest 52 weeks" if dim != "week_ending" else "all weeks"))
+    if _compares(slots):
+        if dim not in ("brand", "description") and not (slots.get("ours") or slots.get("pl") or slots.get("filters", {}).get("brand")):
+            parts.insert(1, "all brands")
+        parts[-1] += f" against a year earlier, biggest {'falls' if slots['change'] == 'down' else 'gains'} first"
     return " · ".join(parts)
 
 
