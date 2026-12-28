@@ -241,6 +241,19 @@ def test_a_forecast_by_month(tmp_path):
     assert f["total"]["change"] == pytest.approx(0.10, abs=0.02)
 
 
+def test_forecasts_side_by_side_match_each_part_alone(tmp_path):
+    a = pd.read_csv(seasonal(tmp_path, 131))
+    b = a.assign(Product="Rye", **{"Sales $": a["Sales $"] * 2}).iloc[60:]                   # launched later, too short to forecast
+    c = a.assign(Product="Bun", **{"Sales $": a["Sales $"].iloc[::-1].to_numpy()})
+    pd.concat([a, b, c]).to_csv(tmp_path / "three.csv", index=False)
+    id = add(tmp_path / "three.csv")["id"]
+    rows = {r["name"]: r for r in anyview.view(id, by="product")["forecasts"]}
+    assert set(rows) == {"White", "Rye", "Bun"} and "there are 71" in rows["Rye"]["why"]
+    alone = anyview.view(id, by="product", only="product", value="White")
+    assert rows["White"]["total"] == alone["forecast"]["total"] and rows["White"]["backtest"] == alone["forecast"]["backtest"]
+    assert alone["forecasts"] == []                                                         # nothing to compare
+
+
 def test_no_forecast_is_explained(tmp_path):
     def why(**k):
         v = anyview.view(**k)
