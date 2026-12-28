@@ -81,7 +81,7 @@ datasets:
 serve:
 	@echo "API http://localhost:8000/docs   Web http://localhost:3000"
 	@trap 'kill 0' EXIT; \
-	  .venv/bin/uvicorn api.main:app --port 8000 --reload --reload-dir api --reload-dir growthlens & \
+	  .venv/bin/uvicorn api.main:app --port 8000 --timeout-keep-alive 120 --reload --reload-dir api --reload-dir growthlens & \
 	  (cd web && npm run dev) & \
 	  wait
 
