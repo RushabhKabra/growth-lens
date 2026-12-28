@@ -21,15 +21,16 @@ type More = {
 type List = { datasets: Meta[]; uploads: boolean; max_mb: number; fields: Record<string, string>; sure: number };
 type Total = { value: number | null; now: number | null; was: number | null; change: number | null };
 type Row = { name: string; value: number | null; share?: number | null; change: number | null; adds?: number | null; sale_share?: number | null };
+type Guess = {
+  total: { value: number; low: number; high: number; year_ago: number; change: number };
+  backtest: { origins: number; total_error: number; naive_total_error: number };
+};
 type View = {
   dataset: Meta; measure: Measure; by: string; one: string; partial: string[]; gaps: number;
   compare: { label: string; against: string; seasonal: boolean; left_out: number } | null;
   totals: Partial<Record<Measure, Total>>; trend: { period: string; value: number | null; partial: boolean }[]; breakdown: Row[];
-  forecast: {
-    n: number; one: string; tested: number; history: { period: string; value: number | null }[]; next: Ahead[];
-    total: { value: number; low: number; high: number; year_ago: number; change: number };
-    backtest: { origins: number; total_error: number; naive_total_error: number };
-  } | null;
+  forecast: { n: number; one: string; tested: number; history: { period: string; value: number | null }[]; next: Ahead[] } & Guess | null;
+  forecasts: ({ name: string; why?: string } & Partial<Guess>)[];
   few: { products: number; few: number; measure: Measure } | null;
   drivers: { was: number; price: number; volume: number; new: number; gone: number; now: number } | null;
   promotions: { share: number | null; depth: number | null; lift: number | null; lift_why: string | null; by: { name: string; share: number; depth: number | null }[] } | null;
@@ -245,6 +246,20 @@ function Results({ v, f }: { v: View; f: (x: number | null | undefined, m?: Meas
         </Card>}
 
         {v.forecast && <Outlook o={v.forecast} what={LABEL[measure]} f={f} />}
+
+        {v.forecast && v.forecasts.length > 0 && <Card title={`Next ${v.forecast.n} ${v.forecast.one}s by ${DIM[v.by].toLowerCase()}`} className="span2"
+          note={`${meta.counts[v.by] > v.forecasts.length ? `Showing ${v.forecasts.length} of ${num(meta.counts[v.by])}. ` : ""}The errors are how far off past ${v.forecast.n}-${v.forecast.one} totals were. Where the forecast's error is red, last year's figure was as close or closer. Each row is forecast on its own, so the rows may not add up exactly to the total above.`}>
+          <div className="table-wrap"><table data-testid="dataset-forecasts">
+            <thead><tr><th>{DIM[v.by]}</th><th className="n">Forecast</th><th className="n">Likely range</th><th className="n">vs last year</th><th className="n">Error</th><th className="n">&quot;Last year&quot; error</th></tr></thead>
+            <tbody>{v.forecasts.map((r) => (
+              <tr key={r.name}><td>{r.name}</td>
+                {r.total && r.backtest ? <><td className="n">{f(r.total.value)}</td><td className="n muted">{f(r.total.low)} to {f(r.total.high)}</td>
+                  <td className={`n ${tone(r.total.change)}`}>{change(r.total.change)}</td>
+                  <td className={`n ${r.backtest.total_error < r.backtest.naive_total_error ? "" : "neg"}`}>{pct(r.backtest.total_error, 0, false)}</td>
+                  <td className="n muted">{pct(r.backtest.naive_total_error, 0, false)}</td></>
+                  : <td colSpan={5} className="muted small">No forecast: {r.why}.</td>}</tr>))}</tbody>
+          </table></div>
+        </Card>}
 
         {v.breakdown.length > 0 && <Card title={`${LABEL[measure]} by ${DIM[v.by].toLowerCase()}`} className="span2" note={[
           compare && `Figures are for the ${compare.label}.`, meta.counts[v.by] > v.breakdown.length && `Showing ${v.breakdown.length} of ${num(meta.counts[v.by])}.`,
