@@ -280,6 +280,15 @@ def test_a_dataset_that_changes_during_the_backup_is_read_again(tmp_path, monkey
     assert backup._dataset(folder) == {}
 
 
+def test_the_restore_test_ignores_what_a_slow_query_prints(tmp_path, monkeypatch, dataset):
+    """DuckDB draws a progress bar on standard output once a query takes over two seconds, after the program's own lines."""
+    (tmp_path / "sitecustomize.py").write_text("import atexit\natexit.register(print, '100% ▕████▏ (<1 second remaining)')\n", encoding="utf-8")
+    out = backup.make(tmp_path / "b")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("PYTHONUTF8", "1")
+    assert backup.check(out["file"]) is None
+
+
 def test_a_bad_backup_is_noticed(tmp_path, monkeypatch):
     out = backup.make(tmp_path / "b")
     whole = open(out["file"], "rb").read()

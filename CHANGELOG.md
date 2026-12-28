@@ -5,6 +5,7 @@ Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 ## 0.22.0: datasets in the backup (2026-12-28)
 - `make backup` now includes everything on Your datasets: the data, the column corrections, the files added later and the choice of our brands. Before, they were left out.
 - The restore test opens every dataset and counts its rows. Backups made before this still restore.
+- Fixed: the restore test stopped with "Extra data" when a query took more than two seconds, although the backup itself was fine.
 
 ## 0.21.0: more than one API server (2026-12-27)
 Phase 5 of docs/SYSTEM_DESIGN.md. Off unless it is set up: one server works as before.
