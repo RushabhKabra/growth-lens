@@ -21,6 +21,7 @@ import re
 import shutil
 import unicodedata
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 
@@ -201,6 +202,12 @@ class Source:
     def tidy(self) -> None:
         for p in self.made:
             p.unlink(missing_ok=True)
+
+    def __enter__(self) -> Source:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.tidy()
 
     def _one(self, p: Path) -> tuple[str, list[str]]:
         if p.suffix.lower() == ".parquet":
@@ -577,7 +584,7 @@ def load(src: Source, name: str, mapping: dict[str, str], options: dict, who: st
         raise
 
 
-def _when(con, cols: dict[str, str], mapping: dict[str, str], options: dict, wide: dict | None, table: str) -> str:
+def _when(cols: dict[str, str], options: dict, wide: dict | None) -> str:
     order = "day" if options.get("order") == "day" else "month"
     if wide and wide["kind"] != "dates":
         n = f"(CAST(regexp_extract(_when, '(\\d+)$', 1) AS INT) - {int(options.get('first', wide['first']))})"
@@ -613,7 +620,7 @@ def _read(con, src: Source, mapping: dict[str, str], options: dict, to: Path) ->
         extra["weekly"] = bool({"week", "wk"} & set(words(mapping["part"]))) or (top or 0) > 12
     if {"sales", "units", "price"} <= set(cols) and "old_price" not in cols:
         del cols["price"]                    # what was really paid is sales over units; a list price would only compete
-    picks = [f"{_when(con, cols, mapping, options | extra, wide, table)} AS d"]
+    picks = [f"{_when(cols, options | extra, wide)} AS d"]
     picks += [f"nullif(trim({cols[r]}), '') AS {r}" if r in cols else f"NULL::VARCHAR AS {r}" for r in TEXT]
     picks += [f"{number_sql(cols[r], comma, 'price' in r)} AS {r}" if r in cols else f"NULL::DOUBLE AS {r}" for r in NUMERIC]
     con.execute(f"COPY (SELECT {', '.join(picks)} FROM {table}) TO {lit(to)} (FORMAT parquet, COMPRESSION zstd)")
@@ -623,6 +630,9 @@ def _read(con, src: Source, mapping: dict[str, str], options: dict, to: Path) ->
             "part": {"rows": rows, "bad": bad, "repeated": src.repeated, "first": first and str(first), "last": last and str(last)}}
 
 
+SAME_DAY = " AND ".join(f"a.{c} IS NOT DISTINCT FROM b.{c}" for c in ("d", "store", "region"))
+
+
 def _lines(folder: Path, parts: list[dict]) -> str:
     """Every row that counts. A part that replaces takes the place of earlier rows for the same day in the same shop."""
     out = []
@@ -630,7 +640,7 @@ def _lines(folder: Path, parts: list[dict]) -> str:
         mine = f"SELECT * FROM read_parquet({lit(folder / f'lines-{p["part"]}.parquet')})"
         for later in (x for x in parts[i + 1:] if x["replaces"]):
             mine = (f"SELECT a.* FROM ({mine}) a WHERE NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT d, store, region FROM read_parquet({lit(folder / f'lines-{later["part"]}.parquet')})) b "
-                    "WHERE a.d IS NOT DISTINCT FROM b.d AND a.store IS NOT DISTINCT FROM b.store AND a.region IS NOT DISTINCT FROM b.region)")
+                    f"WHERE {SAME_DAY})")
         out.append(mine)
     return " UNION ALL ".join(f"({x})" for x in out)
 
@@ -794,14 +804,28 @@ def folder_of(dataset_id: str) -> Path:
     return root() / dataset_id
 
 
+def meta_of(dataset_id: str) -> dict:
+    return json.loads((folder_of(dataset_id) / "meta.json").read_text())
+
+
+@contextmanager
+def _scratch():
+    """A folder to work in, gone afterwards. The dot keeps it out of the list of datasets."""
+    tmp = root() / f".tmp-{uuid.uuid4().hex[:8]}"
+    tmp.mkdir(parents=True)
+    try:
+        yield tmp
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def remember(layout_id: str) -> dict | None:
     """How the last file with these same columns was read."""
     return next(({"mapping": m["mapping"], "options": m["options"], "name": m["name"]} for m in saved() if m["layout"] == layout_id), None)
 
 
 def _parts(dataset_id: str) -> tuple[Path, dict]:
-    folder = folder_of(dataset_id)
-    meta = json.loads((folder / "meta.json").read_text())
+    folder, meta = folder_of(dataset_id), meta_of(dataset_id)
     if not meta.get("parts"):
         raise CantRead("This dataset was loaded before files could be added to it. Load its file again as a new dataset, then add to that one")
     return folder, meta
@@ -830,11 +854,8 @@ KEYS = ("d", "product", "product_name", "brand", "category", "store", "region")
 def check_more(dataset_id: str, src: Source) -> dict:
     """What a new file would add to a dataset, and whether it covers days that are already there. Changes nothing."""
     folder, meta = _parts(dataset_id)
-    tmp = root() / f".check-{uuid.uuid4().hex[:8]}"
-    tmp.mkdir(parents=True)
-    con = duckdb.connect()
-    try:
-        got = _read(con, src, *_fit(con, src, meta), tmp / "new.parquet")
+    with _scratch() as tmp, duckdb.connect() as con:
+        _read(con, src, *_fit(con, src, meta), tmp / "new.parquet")
         dated = "d IS NOT NULL" if "date" in meta["roles"] else "true"
         con.execute(f"CREATE VIEW new AS SELECT * FROM read_parquet({lit(tmp / 'new.parquet')}) WHERE {dated} AND ({' OR '.join(f'{m} IS NOT NULL' for m in MEASURES)})")
         con.execute(f"CREATE VIEW old AS {_lines(folder, meta['parts'])}")
@@ -842,20 +863,16 @@ def check_more(dataset_id: str, src: Source) -> dict:
         if not usable:
             raise CantRead("None of the rows in this file can be used. Check that it has dates and numbers in the same columns as before")
         con.execute("CREATE TEMP TABLE met AS SELECT DISTINCT d, store, region FROM new")
-        join = "a.d IS NOT DISTINCT FROM b.d AND a.store IS NOT DISTINCT FROM b.store AND a.region IS NOT DISTINCT FROM b.region"
-        con.execute(f"CREATE TEMP TABLE hit AS SELECT a.* FROM old a SEMI JOIN met b ON {join}")
+        con.execute(f"CREATE TEMP TABLE hit AS SELECT a.* FROM old a SEMI JOIN met b ON {SAME_DAY}")
         there, days = con.execute("SELECT count(*), count(DISTINCT d) FROM hit").fetchone()
         same = con.execute(f"SELECT count(*) FROM (SELECT {', '.join(KEYS)} FROM new) a SEMI JOIN (SELECT DISTINCT {', '.join(KEYS)} FROM hit) b ON "
                            + " AND ".join(f"a.{k} IS NOT DISTINCT FROM b.{k}" for k in KEYS)).fetchone()[0] if there else 0
-        inside = con.execute("SELECT count(*) FROM new a SEMI JOIN hit b ON " + join).fetchone()[0] if there else 0
+        inside = con.execute(f"SELECT count(*) FROM new a SEMI JOIN hit b ON {SAME_DAY}").fetchone()[0] if there else 0
         what = next((r for r in ("product", "product_name", "brand", "store") if r in meta["roles"]), None)
         known = con.execute(f"SELECT avg(CASE WHEN {what} IN (SELECT DISTINCT {what} FROM old WHERE {what} IS NOT NULL) THEN 1.0 ELSE 0 END) FROM new WHERE {what} IS NOT NULL").fetchone()[0] if what else None
-        return {"rows": got["part"]["rows"] + got["part"]["bad"], "usable": usable, "first": first and str(first), "last": last and str(last), "have_first": meta["first"], "have_last": meta["last"],
+        return {"usable": usable, "first": first and str(first), "last": last and str(last), "have_first": meta["first"], "have_last": meta["last"],
                 "overlap": {"days": days, "rows": there, "same": same} if there else None,
                 "suggest": "replace" if there and same >= 0.5 * inside else "add", "stranger": known is not None and known < 0.1}
-    finally:
-        con.close()
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _again(folder: Path, meta: dict, parts: list[dict], tmp: Path) -> dict:
@@ -863,12 +880,9 @@ def _again(folder: Path, meta: dict, parts: list[dict], tmp: Path) -> dict:
     for p in parts:
         if not (tmp / f"lines-{p['part']}.parquet").exists():
             (tmp / f"lines-{p['part']}.parquet").symlink_to(folder / f"lines-{p['part']}.parquet")
-    con = duckdb.connect(str(tmp / "work.duckdb"))
-    try:
+    with duckdb.connect(str(tmp / "work.duckdb")) as con:
         made = _build(con, tmp, parts, meta["roles"], meta["options"])
-    finally:
-        con.close()
-    now = json.loads((folder / "meta.json").read_text())
+    now = meta_of(folder.name)
     if now["loaded_at"] != meta["loaded_at"]:
         raise CantRead("Someone else changed this dataset at the same time. Try again")
     new = now | made | {"parts": parts, "files": [f for p in parts for f in p["files"]], "loaded_at": datetime.now().isoformat(timespec="milliseconds")}
@@ -885,17 +899,11 @@ def add_more(dataset_id: str, src: Source, how: str, who: str = "", files: list[
     if how not in ("add", "replace"):
         raise CantRead("Say whether to add to the days already there or replace them")
     folder, meta = _parts(dataset_id)
-    tmp = root() / f".more-{uuid.uuid4().hex[:8]}"
-    tmp.mkdir(parents=True)
-    con = duckdb.connect()
-    try:
+    with _scratch() as tmp, duckdb.connect() as con:
         n = meta["parts"][-1]["part"] + 1
         got = _read(con, src, *_fit(con, src, meta), tmp / f"lines-{n}.parquet")
         part = {"part": n, "files": files or [p.name for p in src.paths], "by": who, "at": datetime.now().isoformat(timespec="milliseconds"), "replaces": how == "replace", **got["part"]}
         return _again(folder, meta, [*meta["parts"], part], tmp)
-    finally:
-        con.close()
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def undo_more(dataset_id: str) -> dict:
@@ -903,20 +911,15 @@ def undo_more(dataset_id: str) -> dict:
     folder, meta = _parts(dataset_id)
     if len(meta["parts"]) < 2:
         raise CantRead("Nothing has been added to this dataset since it was loaded")
-    tmp = root() / f".more-{uuid.uuid4().hex[:8]}"
-    tmp.mkdir(parents=True)
-    try:
+    with _scratch() as tmp:
         new = _again(folder, meta, meta["parts"][:-1], tmp)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
     (folder / f"lines-{meta['parts'][-1]['part']}.parquet").unlink(missing_ok=True)
     return new
 
 
 def choose_brands(dataset_id: str, brands: list[str]) -> dict:
     """Which brands are "ours" on the brand prices page. Kept with the dataset."""
-    path = folder_of(dataset_id) / "meta.json"
-    meta = json.loads(path.read_text())
+    path, meta = folder_of(dataset_id) / "meta.json", meta_of(dataset_id)
     have = {b for (b,) in duckdb.execute(f"SELECT DISTINCT brand FROM read_parquet({lit(path.with_name('facts.parquet'))})").fetchall()} if "brand" in meta["dims"] else set()
     if unknown := [b for b in brands if b not in have]:
         raise CantRead(f"This dataset has no brand called {unknown[0]}")
@@ -928,9 +931,8 @@ def choose_brands(dataset_id: str, brands: list[str]) -> dict:
 
 
 def remove(dataset_id: str) -> str:
-    folder = folder_of(dataset_id)
-    name = json.loads((folder / "meta.json").read_text())["name"]
-    shutil.rmtree(folder)
+    name = meta_of(dataset_id)["name"]
+    shutil.rmtree(folder_of(dataset_id))
     return name
 
 

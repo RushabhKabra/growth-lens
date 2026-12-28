@@ -123,8 +123,7 @@ def _lit(v: str) -> str:
 
 
 def _vocab() -> dict:
-    con = db.connect(read_only=True)
-    try:
+    with db.connect(read_only=True) as con:
         get = lambda sql: [r[0] for r in con.execute(sql).fetchall()]
         return {"brand": get("SELECT DISTINCT brand FROM dim_product"),
                 "segment": get("SELECT DISTINCT segment FROM dim_product"),
@@ -132,8 +131,6 @@ def _vocab() -> dict:
                 "region": get("SELECT DISTINCT region FROM dim_market"),
                 "tag": attributes.names(),
                 "year": [int(y) for y in get("SELECT DISTINCT year FROM dim_week ORDER BY 1")]}
-    finally:
-        con.close()
 
 
 METRICS = [  # (keywords, sql expression, label)
@@ -368,10 +365,6 @@ def describe(slots: dict) -> str:
 def is_follow_up(question: str, context: dict) -> bool:
     text = question.lower()
     return bool(context) and (_metric(text) is None or bool(FOLLOW_UP_CUE.search(text)))
-
-
-def rule_based(question: str) -> tuple[str, str]:
-    return build(parse(question))
 
 
 def llm(question: str) -> tuple[str, str]:

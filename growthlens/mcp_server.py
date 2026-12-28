@@ -13,7 +13,6 @@ Why: Crisp's MCP server and NIQ's AI connector; replica/features.csv "Connector 
 """
 from __future__ import annotations
 
-import json
 import math
 from datetime import date, datetime
 

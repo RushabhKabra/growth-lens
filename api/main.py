@@ -116,6 +116,11 @@ async def already_running(_request: Request, e: loads.AlreadyRunning):
     return JSONResponse({"detail": str(e)}, status_code=423)
 
 
+@app.exception_handler(anydata.CantRead)
+async def cant_read(_request: Request, e: anydata.CantRead):
+    return JSONResponse({"detail": str(e)}, status_code=404 if "no such dataset" in str(e) else 400)
+
+
 def cant_reach(e: shared.Unavailable) -> JSONResponse:
     return JSONResponse({"detail": str(e)}, status_code=503)
 
@@ -927,18 +932,12 @@ def datasets():
 
 @app.get("/api/datasets/view")
 def dataset_view(id: str, measure: str = "", by: str = "", only: str = "", value: str = ""):
-    try:
-        return anyview.view(id, measure, by, only, value)
-    except anydata.CantRead as e:
-        raise HTTPException(404 if "no such dataset" in str(e) else 400, str(e))
+    return anyview.view(id, measure, by, only, value)
 
 
 @app.get("/api/datasets/brand-prices")
 def dataset_brand_prices(id: str = "", weeks: int = 13, against: str = ""):
-    try:
-        return shelf.view(id, weeks, against)
-    except anydata.CantRead as e:
-        raise HTTPException(404 if "no such dataset" in str(e) else 400, str(e))
+    return shelf.view(id, weeks, against)
 
 
 class OurBrands(BaseModel):
@@ -949,32 +948,32 @@ class OurBrands(BaseModel):
 @app.post("/api/datasets/brands")
 def dataset_brands(body: OurBrands, request: Request):
     """Which brands in a price file are ours."""
-    try:
-        meta = anydata.choose_brands(body.id, body.brands)
-    except anydata.CantRead as e:
-        raise HTTPException(404 if "no such dataset" in str(e) else 400, str(e))
+    meta = anydata.choose_brands(body.id, body.brands)
     audit.log("dataset_brands_chosen", actor(request), dataset=body.id, brands=", ".join(meta["ours"]))
     return {"ours": meta["ours"]}
 
 
-@app.post("/api/datasets/look")
-async def dataset_look(request: Request, file: UploadFile = File(...)):
-    """What the columns of a new file seem to be. Nothing is loaded yet."""
+async def _preview(request: Request, file: UploadFile, read, **about) -> dict:
+    """Keep the file for later and say what `read` finds in it. Nothing is loaded yet."""
     upload_id, dest, size = await _receive(file, anydata.SUFFIXES)
 
-    def read() -> dict:
-        src = anydata.Source([dest])
-        try:
-            return anydata.look(src)
-        finally:
-            src.tidy()
+    def work() -> dict:
+        with anydata.Source([dest]) as src:
+            return read(src)
     try:
-        found = await run_in_threadpool(read)
+        found = await run_in_threadpool(work)
     except Exception as e:
         dest.unlink(missing_ok=True)
         raise HTTPException(400, str(e) if isinstance(e, anydata.CantRead) else "The file could not be read. Is it a normal table, with one header row?")
-    audit.log("dataset_file_previewed", actor(request), file=file.filename, bytes=size, upload_id=upload_id)
-    return {**found, "upload_id": upload_id, "filename": file.filename, "before": anydata.remember(found["layout"])}
+    audit.log("dataset_file_previewed", actor(request), file=file.filename, bytes=size, upload_id=upload_id, **about)
+    return {**found, "upload_id": upload_id, "filename": file.filename}
+
+
+@app.post("/api/datasets/look")
+async def dataset_look(request: Request, file: UploadFile = File(...)):
+    """What the columns of a new file seem to be."""
+    found = await _preview(request, file, anydata.look)
+    return {**found, "before": anydata.remember(found["layout"])}
 
 
 class NewDataset(BaseModel):
@@ -993,15 +992,8 @@ class NewDataset(BaseModel):
 def dataset_add(body: NewDataset, request: Request):
     path = _hub_file(body.upload_id)
     options = body.model_dump(include={"comma", "currency", "order", "start", "wide_measure"})
-    src = None
-    try:
-        src = anydata.Source([path])
+    with anydata.Source([path]) as src:
         meta = anydata.load(src, body.name, body.mapping, options, actor(request), [Path(body.filename).name[:120]])
-    except anydata.CantRead as e:
-        raise HTTPException(400, str(e))
-    finally:
-        if src:
-            src.tidy()
     path.unlink(missing_ok=True)
     audit.log("dataset_added", actor(request), dataset=meta["id"], file=body.filename, rows=meta["used"])
     return meta
@@ -1013,22 +1005,8 @@ class WhichDataset(BaseModel):
 
 @app.post("/api/datasets/more/look")
 async def dataset_more_look(request: Request, id: str, file: UploadFile = File(...)):
-    """What a new file would add to a dataset that is already loaded. Nothing changes yet."""
-    upload_id, dest, size = await _receive(file, anydata.SUFFIXES)
-
-    def read() -> dict:
-        src = anydata.Source([dest])
-        try:
-            return anydata.check_more(id, src)
-        finally:
-            src.tidy()
-    try:
-        found = await run_in_threadpool(read)
-    except Exception as e:
-        dest.unlink(missing_ok=True)
-        raise HTTPException(400, str(e) if isinstance(e, anydata.CantRead) else "The file could not be read. Is it a normal table, with one header row?")
-    audit.log("dataset_file_previewed", actor(request), file=file.filename, bytes=size, upload_id=upload_id, dataset=id)
-    return {**found, "upload_id": upload_id, "filename": file.filename}
+    """What a new file would add to a dataset that is already loaded."""
+    return await _preview(request, file, lambda src: anydata.check_more(id, src), dataset=id)
 
 
 class MoreData(BaseModel):
@@ -1041,15 +1019,8 @@ class MoreData(BaseModel):
 @app.post("/api/datasets/more")
 def dataset_more(body: MoreData, request: Request):
     path = _hub_file(body.upload_id)
-    src = None
-    try:
-        src = anydata.Source([path])
+    with anydata.Source([path]) as src:
         meta = anydata.add_more(body.id, src, body.how, actor(request), [Path(body.filename).name[:120]])
-    except anydata.CantRead as e:
-        raise HTTPException(400, str(e))
-    finally:
-        if src:
-            src.tidy()
     path.unlink(missing_ok=True)
     audit.log("dataset_file_added", actor(request), dataset=body.id, file=body.filename, how=body.how, rows=meta["used"])
     return meta
@@ -1058,19 +1029,13 @@ def dataset_more(body: MoreData, request: Request):
 @app.post("/api/datasets/undo")
 def dataset_undo(body: WhichDataset, request: Request):
     """Take the file added last out of a dataset."""
-    try:
-        meta = anydata.undo_more(body.id)
-    except anydata.CantRead as e:
-        raise HTTPException(400, str(e))
+    meta = anydata.undo_more(body.id)
     audit.log("dataset_file_taken_out", actor(request), dataset=body.id, rows=meta["used"])
     return meta
 
 
 @app.post("/api/datasets/remove")
 def dataset_remove(body: WhichDataset, request: Request):
-    try:
-        name = anydata.remove(body.id)
-    except anydata.CantRead as e:
-        raise HTTPException(404, str(e))
+    name = anydata.remove(body.id)
     audit.log("dataset_removed", actor(request), dataset=body.id)
     return {"removed": name}

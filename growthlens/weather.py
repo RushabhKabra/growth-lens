@@ -69,20 +69,22 @@ def _get(url: str, params: dict, timeout: float = 30.0, waits: tuple = RETRY_WAI
     raise RuntimeError("unreachable")
 
 
-def fetch_history(start: str = "2014-01-01", end: str | None = None) -> pd.DataFrame:
-    """Daily mean temperature and precipitation for every city, from the Open-Meteo archive."""
-    end = end or date.today().isoformat()
+def _cities(url: str, pause: float = 0, timeout: float = 30.0, waits: tuple = RETRY_WAITS, **ask) -> pd.DataFrame:
+    """Daily mean temperature and precipitation for every city."""
     frames = []
     for region, cities in CITIES.items():
         for city, lat, lon, w in cities:
-            js = _get(ARCHIVE_URL, {"latitude": lat, "longitude": lon, "start_date": start, "end_date": end,
-                                    "daily": "temperature_2m_mean,precipitation_sum",
-                                    "timezone": "America/Toronto"}, timeout=120)
-            d = js["daily"]
+            d = _get(url, {"latitude": lat, "longitude": lon, **ask, "daily": "temperature_2m_mean,precipitation_sum",
+                           "timezone": "America/Toronto"}, timeout=timeout, waits=waits)["daily"]
             frames.append(pd.DataFrame({"region": region, "city": city, "weight": w, "date": d["time"],
                                         "temp_c": d["temperature_2m_mean"], "precip_mm": d["precipitation_sum"]}))
-            time.sleep(1)                                           # be polite to a free API
-    df = pd.concat(frames, ignore_index=True)
+            time.sleep(pause)
+    return pd.concat(frames, ignore_index=True)
+
+
+def fetch_history(start: str = "2014-01-01", end: str | None = None) -> pd.DataFrame:
+    """The Open-Meteo archive, saved for the model."""
+    df = _cities(ARCHIVE_URL, pause=1, timeout=120, start_date=start, end_date=end or date.today().isoformat())     # be polite to a free API
     HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(HISTORY_FILE, index=False)
     return df
@@ -146,16 +148,7 @@ def forecast(timeout: float = 4.0) -> dict:
     if hit and time.time() - hit[0] < 3600:
         return hit[1]
     try:
-        frames = []
-        for region, cities in CITIES.items():
-            for city, lat, lon, w in cities:
-                js = _get(FORECAST_URL, {"latitude": lat, "longitude": lon, "forecast_days": 16,
-                                         "daily": "temperature_2m_mean,precipitation_sum",
-                                         "timezone": "America/Toronto"}, timeout=timeout, waits=(1,))     # a person is waiting
-                d = js["daily"]
-                frames.append(pd.DataFrame({"region": region, "city": city, "weight": w, "date": d["time"],
-                                            "temp_c": d["temperature_2m_mean"], "precip_mm": d["precipitation_sum"]}))
-        daily = pd.concat(frames, ignore_index=True)
+        daily = _cities(FORECAST_URL, timeout=timeout, waits=(1,), forecast_days=16)         # a person is waiting
         out = {"available": True, "source": f"Open-Meteo forecast, {ATTRIBUTION}", "daily": daily}
     except Exception as e:                                          # network blocked, timeout, API change
         out = {"available": False, "reason": f"Open-Meteo forecast not reachable from this server ({type(e).__name__})."}

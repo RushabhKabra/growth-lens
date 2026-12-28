@@ -155,8 +155,7 @@ def check(rules: list[dict] | None = None) -> tuple[str | None, list[dict]]:
     """Evaluate every rule. Returns (latest data week, firing alerts). Does not touch the register."""
     rules = rules if rules is not None else load_rules()
     latest, firing, cache = None, [], {}
-    con = db.connect(read_only=True)
-    try:
+    with db.connect(read_only=True) as con:
         for r in rules:
             kind = r["metric"] if r["metric"] in ("promo_net", "oos_lost") else "sales"
             k = (kind, r["by"], r["weeks"])
@@ -182,8 +181,6 @@ def check(rules: list[dict] | None = None) -> tuple[str | None, list[dict]]:
         if latest is None:
             row = con.execute("SELECT max(week_ending) FROM v_sales_lfl").fetchone()
             latest = str(row[0]) if row and row[0] else None
-    finally:
-        con.close()
     return latest, firing
 
 

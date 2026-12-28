@@ -30,8 +30,7 @@ EVENT_COLUMNS = ["brand", "segment", "market", "start", "weeks", "group", "incre
 
 def _series() -> pd.DataFrame:
     """Weekly units, seasonal baseline and promo flags for every brand x segment x market."""
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         combos = con.execute("SELECT brand, segment, market, bool_or(is_ours) FROM v_sales GROUP BY 1, 2, 3 ORDER BY 1, 2, 3").fetchall()
         load_all_promo_series(con)
         frames = []
@@ -45,8 +44,6 @@ def _series() -> pd.DataFrame:
                                              index=ix, trend=config.ASSUMPTIONS["baseline_trend"])
             s["post"] = metrics.post_promo_mask(s.on_promo.to_numpy(bool), config.ASSUMPTIONS["post_promo_weeks"])
             frames.append(s.assign(brand=brand, segment=seg, market=market, ours=ours))
-    finally:
-        con.close()
     return pd.concat(frames, ignore_index=True)
 
 

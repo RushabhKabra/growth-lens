@@ -63,14 +63,11 @@ def _results() -> dict[str, pd.DataFrame]:
     ev = analytics.add_roi(analytics._portfolio_events(104))
     if ev.empty:                                       # no promotions of ours: an empty table, columns kept
         ev = pd.DataFrame(columns=EVENT_COLUMNS)
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         # events are per brand and segment; with several items there, they hang on the best seller, once
         upc = con.execute("""SELECT p.brand, p.segment, arg_max(p.upc, coalesce(s.dollars, 0)) AS upc FROM dim_product p
                              LEFT JOIN (SELECT upc, sum(dollars) AS dollars FROM fact_market_sales GROUP BY 1) s USING (upc)
                              WHERE p.is_ours GROUP BY 1, 2""").df()
-    finally:
-        con.close()
     ev = ev.merge(upc, on=["brand", "segment"], how="left")
     promo = pd.DataFrame({
         "UPC": ev.upc, "Brand": ev.brand, "Segment": ev.segment, "Market": ev.market,

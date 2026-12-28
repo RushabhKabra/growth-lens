@@ -34,8 +34,7 @@ def premium_brand() -> str:
 
 
 def filters() -> dict:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         get = lambda sql: [r[0] for r in con.execute(sql).fetchall()]
         return {
             "brands": get("SELECT DISTINCT brand FROM dim_product ORDER BY 1"),
@@ -49,24 +48,19 @@ def filters() -> dict:
             "company": company.profile(),
             "latest_week": str(con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]),
         }
-    finally:
-        con.close()
 
 
 # ------------------------------------------------------------------ overview / sales (C)
 def overview() -> dict:
     k = q("overview_kpis").iloc[0]
     dq = q("quality_summary")
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         lfl = con.execute("SELECT count(DISTINCT (market, week_ending)), string_agg(DISTINCT market, ', ') "
                           "FROM v_lfl_excluded").fetchone()
         dq_rows = con.execute("SELECT check_name, entity, detail, week_ending FROM dq_issues "
                               "WHERE check_name IN ('feed_level', 'pos_vs_shipments', 'missing_week') "
                               "ORDER BY 1, 2, 4").fetchall()
         names = [b for (b,) in con.execute("SELECT DISTINCT banner FROM dim_market").fetchall()]
-    finally:
-        con.close()
     return {
         "latest_week": str(pd.Timestamp(k.latest_week).date()),
         "our_dollars_l52": float(k.our_dollars_l52),
@@ -135,8 +129,7 @@ def share(segment: str = "All", region: str = "All", attr: str = "All") -> dict:
     """Dollar share, like-for-like L52 vs P52. "Who took our share" comes from panel
     switching (households that actually moved), not from splitting our loss across
     gainers, which adds up by construction (Council 2 fix 7)."""
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         au = attributes.sql_filter(attr)
         trend = q("share_trend", con, segment=segment, region=region, attr_upcs=au)
         chg = q("share_change", con, segment=segment, region=region, attr_upcs=au)
@@ -145,8 +138,6 @@ def share(segment: str = "All", region: str = "All", attr: str = "All") -> dict:
                          "WHERE from_brand IN (SELECT unnest(?::VARCHAR[])) ORDER BY from_brand, share_pct DESC",
                          [ours]).df()
         excluded = con.execute("SELECT count(DISTINCT (market, week_ending)) FROM v_lfl_excluded").fetchone()[0]
-    finally:
-        con.close()
     our_change = float(chg[chg.is_ours].share_chg_pts.sum())
     gainers = chg[(~chg.is_ours) & (chg.share_chg_pts > 0)][["brand", "share_chg_pts"]]
     return {"trend": _records(trend), "change": _records(chg), "our_change_pts": our_change,
@@ -161,13 +152,10 @@ def share(segment: str = "All", region: str = "All", attr: str = "All") -> dict:
 def pricing(brand: str | None = None, segment: str | None = None) -> dict:
     lead = company.profile()["start"]["price"]
     brand, segment = brand or lead[0], segment or lead[1]
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         trend = q("price_trend", con, segment=segment)
         gaps = q("price_gaps", con)
         inp = q("elasticity_input", con, brand=brand, segment=segment)
-    finally:
-        con.close()
     # without a promotion flag, deals and regular prices can't be told apart, so no elasticity
     est = metrics.log_log_elasticity(inp) if len(inp) > 30 and not company.lacks("promotions") else None
     return {"trend": _records(trend), "gaps": _records(gaps), "elasticity": est,
@@ -190,13 +178,10 @@ def price_margin(brand: str, segment: str, change_week: str | None = None) -> di
     change_week = change_week or company.price_change_week(brand, segment)
     if change_week is None:
         return {}
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         d = q("price_margin_input", con, brand=brand, segment=segment, change_week=change_week)
         list0 = con.execute("SELECT avg(list_price) FROM dim_product WHERE brand = ? AND segment = ?",
                             [brand, segment]).fetchone()[0]
-    finally:
-        con.close()
     if d.empty or d.period.nunique() < 2 or list0 is None:
         return {}
     keep = 1 - A["retailer_margin_pct"]
@@ -429,8 +414,7 @@ def promotions(brand: str | None = None, segment: str | None = None, market: str
     lead = company.profile()["start"]["promo"]
     brand, segment, market = brand or lead[0], segment or lead[1], market or lead[2]
     a = assumptions(overrides)
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         series = promo_series(brand, segment, market, con)
         # unit-weighted list price over the segment's items (Council 2: not a plain average)
         lp = con.execute("""SELECT sum(p.list_price * s.units) / sum(s.units)
@@ -440,8 +424,6 @@ def promotions(brand: str | None = None, segment: str | None = None, market: str
         cal = q("promo_calendar", con)
         hol = dict(con.execute("SELECT week_ending, holidays FROM v_region_week WHERE region = ? AND holidays IS NOT NULL",
                                [market.split(" - ")[-1]]).fetchall())
-    finally:
-        con.close()
     s, ev = promo_events(series, lp, None, _season_index(segment, market, series, seasonal_on))
     ev = add_roi(add_switching(ev, segment), a)
     if len(ev):
@@ -492,8 +474,7 @@ def _all_events(seasonal_on: bool = True) -> pd.DataFrame:
            config.SEASONAL["fourier_k"], config.SEASONAL["warm_normal_c"], seasonal_on)
     if key in _PORTFOLIO_CACHE:
         return _PORTFOLIO_CACHE[key]
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         lp = con.execute("SELECT s.brand, s.segment, s.market, sum(p.list_price * s.units) / sum(s.units) "
                          "FROM v_sales s JOIN dim_product p USING (upc) WHERE s.is_ours GROUP BY ALL ORDER BY 1, 2, 3").fetchall()
         load_all_promo_series(con)
@@ -504,8 +485,6 @@ def _all_events(seasonal_on: bool = True) -> pd.DataFrame:
             if ev.empty:
                 continue
             frames.append(ev.assign(brand=brand, segment=seg, market=market))
-    finally:
-        con.close()
     ev = pd.DataFrame()
     if frames:                                             # the money for all of them in one go
         ev = add_roi(pd.concat(frames, ignore_index=True))
@@ -528,12 +507,9 @@ def _pnl(ev: pd.DataFrame, by: str) -> list[dict]:
 def _tag_pairs(attr: str) -> set[tuple[str, str]]:
     """(brand, segment) of our products carrying a tag. Our promotions are measured per brand and
     segment, and each of our brands has one item per segment, so this maps a tag onto them."""
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         rows = con.execute("SELECT DISTINCT brand, segment FROM dim_product WHERE is_ours AND list_contains(?, upc)",
                            [attributes.members(attr)]).fetchall()
-    finally:
-        con.close()
     return set(rows)
 
 
@@ -573,8 +549,7 @@ def promo_portfolio(weeks: int = 52, overrides: dict | None = None, attr: str = 
 
 # ------------------------------------------------------------------ data quality (B)
 def quality() -> dict:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         issues = con.execute("SELECT * FROM dq_issues").df()
         streams = con.execute("""
             SELECT banner, region, has_pos_feed,
@@ -586,8 +561,6 @@ def quality() -> dict:
             FROM recon_weekly GROUP BY ALL ORDER BY 1, 2""").df()
         run = con.execute("SELECT * FROM dq_runs ORDER BY run_at DESC LIMIT 1").df()
         loads = con.execute("SELECT * FROM load_log").df()
-    finally:
-        con.close()
     from . import feeds, register
     issues = register.with_status(issues)                  # somebody may have acknowledged one since
     note_path = config.RUNS_DIR / f"{run.run_id[0]}_methods.md"
@@ -604,11 +577,8 @@ def recon_stream(banner: str, region: str) -> list[dict]:
 
 # ------------------------------------------------------------------ panel (G)
 def panel() -> dict:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         sw = con.execute("SELECT * FROM fact_switching ORDER BY from_brand, share_pct DESC").df()
-    finally:
-        con.close()
     return {"trend": _records(q("panel_trend")), "switching": _records(sw)}
 
 
@@ -704,11 +674,8 @@ def money(x: float) -> str:
 
 # ------------------------------------------------------------------ calendar, weather and drivers
 def _our_segments() -> list[str]:
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         return [r[0] for r in con.execute("SELECT DISTINCT segment FROM dim_product WHERE is_ours ORDER BY 1").fetchall()]
-    finally:
-        con.close()
 
 
 def planning_calendar(region: str | None = None, year: int | None = None) -> dict:
@@ -747,12 +714,9 @@ def planning_calendar(region: str | None = None, year: int | None = None) -> dic
 def weather_view(weeks: int = 13, segment: str | None = None) -> dict:
     """Recent weeks vs normal per region, what that did to one segment (buns in the demo), and the live forecast."""
     segment = segment or company.profile()["start"]["segment"]
-    con = connect(read_only=True)
-    try:
+    with connect(read_only=True) as con:
         latest = con.execute("SELECT max(week_ending) FROM dim_week").fetchone()[0]
         wx = con.execute("SELECT * FROM fact_weather").df()
-    finally:
-        con.close()
     bm = seasonal.fit(segment)
     per_degree = bm["weather_per_degree"]
     source = wx.source.iloc[0] if len(wx) else "none"

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import DatasetForm, { type Look } from "@/components/DatasetForm";
 import { Card, Kpi, PageHead, Select, Status } from "@/components/ui";
-import { postJSON, qs, useApi } from "@/lib/api";
+import { postJSON, qs, upload, useApi } from "@/lib/api";
 import { useCanEdit } from "@/lib/me";
 import { AXIS, C, num, pct, tone } from "@/lib/format";
 
@@ -60,15 +60,11 @@ export default function DatasetsPage() {
   const all = list.data?.datasets ?? [];
   const current = all.find((d) => d.id === picked) ?? all[0];
 
-  const upload = async (file: File, maxMb: number) => {
+  const choose = async (file: File, maxMb: number) => {
     setErr(null); setBusy(true);
     try {
       if (file.size > maxMb * 1024 * 1024) throw new Error(`This file is larger than ${maxMb} MB. Load it from the terminal instead: make dataset FILE=path NAME="its name"`);
-      const fd = new FormData();
-      fd.append("file", file);
-      const r = await fetch("/api/datasets/look", { method: "POST", body: fd });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? "The file could not be read");
-      setLook(await r.json());
+      setLook(await upload<Look>("/api/datasets/look", file));
     } catch (e) { setErr(String((e as Error).message)); } finally { setBusy(false); }
   };
 
@@ -85,7 +81,7 @@ export default function DatasetsPage() {
             : canEdit && !look && <Card title="Add a file" note={`CSV, Excel or Parquet, up to ${list.data.max_mb} MB. It needs one column of numbers: units sold, sales value or a price. Dates, products, brands, stores and regions are used when they are there.`}>
               <label className="field">Choose a file
                 <input type="file" accept=".csv,.tsv,.txt,.xlsx,.parquet" disabled={busy} data-testid="dataset-file"
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f, list.data!.max_mb); }} /></label>
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) choose(f, list.data!.max_mb); }} /></label>
               {busy && <p className="muted" role="status">Reading the file…</p>}
               {err && <p className="error" role="alert">{err}</p>}
             </Card>}
@@ -151,11 +147,7 @@ function AddMore({ meta, maxMb, onChanged }: { meta: Meta; maxMb: number; onChan
   const check = (file: File) => run("Reading the file…", async () => {
     setFound(null);
     if (file.size > maxMb * 1024 * 1024) throw new Error(`This file is larger than ${maxMb} MB. Add it from the terminal instead: make dataset-more FILE=path TO="${meta.name}"`);
-    const fd = new FormData();
-    fd.append("file", file);
-    const r = await fetch(`/api/datasets/more/look?${qs({ id: meta.id })}`, { method: "POST", body: fd });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? "The file could not be read");
-    const m: More = await r.json();
+    const m = await upload<More>(`/api/datasets/more/look?${qs({ id: meta.id })}`, file);
     setFound(m); setHow(m.suggest);
   });
   const add = () => run("Adding…", async () => {

@@ -121,12 +121,9 @@ def holds(mapped: pd.DataFrame, source_type: str) -> dict:
         return {"hold": [], "approvable": False}
     known: set = set()
     if config.DB_PATH.exists():
-        con = db.connect(read_only=True)
-        try:
+        with db.connect(read_only=True) as con:
             known = {w for (w,) in con.execute("SELECT DISTINCT week_ending FROM stg_syndicated "
                                                "WHERE week_ending IS NOT NULL").fetchall()}
-        finally:
-            con.close()
     far = timedelta(weeks=MAX_GAP_WEEKS + 1)
     gaps = lambda weeks: {(a, b) for a, b in zip(weeks, weeks[1:]) if b - a > far}
     new = sorted(gaps(sorted(known | set(mapped.week_ending.dropna()))) - gaps(sorted(known)))   # not ones already loaded
@@ -141,11 +138,8 @@ def check_or_first(mapped: pd.DataFrame, source_type: str) -> dict:
     from . import company, pipeline
     if source_type != "syndicated":
         raise company.NeedsData("Load the market data first: the other files are matched to its retailers and weeks")
-    con = pipeline.first_model(mapped)
-    try:
+    with pipeline.first_model(mapped) as con:
         return check(mapped, source_type, con)
-    finally:
-        con.close()
 
 
 def lines(result: dict) -> list[str]:

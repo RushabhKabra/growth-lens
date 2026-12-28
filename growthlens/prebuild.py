@@ -56,11 +56,8 @@ INPUTS = ("dim_product", "dim_market", "dim_week", "dim_holiday", "fact_weather"
 def _inputs() -> str:
     """Everything the planner reads. A load of store sales, shipments or panel data leaves it as it was. The order of
     the rows doesn't count, because a rebuild may write them in another."""
-    con = db.connect(read_only=True)
-    try:
+    with db.connect(read_only=True) as con:
         rows = [con.execute(f"SELECT count(*), sum(hash(t)), bit_xor(hash(t)) FROM {name} t").fetchall()[0] for name in INPUTS]
-    finally:
-        con.close()
     return hashlib.sha256(repr((rows, company.settings(), code_version())).encode()).hexdigest()
 
 
