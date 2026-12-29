@@ -16,7 +16,7 @@ type Wx = { source: string; synthetic: boolean; latest_week: string; segment: st
   recent: { region: string; week_ending: string; temp_c: number; temp_normal_c: number; temp_anomaly_c: number; effect: number }[];
   forecast: { available: boolean; reason?: string; source?: string; weeks?: { region: string; week_ending: string; temp_c: number; temp_normal_c: number; temp_anomaly_c: number; effect: number }[] } };
 
-const pc = (x: number, d = 0) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(d)}%`;
+const pc = (x: number, d = 0) => { const s = Math.abs(x * 100).toFixed(d); return `${Number(s) === 0 ? "" : x > 0 ? "+" : "−"}${s}%`; };
 const tint = (x: number) => (x >= 0.08 ? "pos" : x <= -0.06 ? "neg" : "muted");
 
 export default function CalendarPage() {

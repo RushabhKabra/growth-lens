@@ -199,6 +199,7 @@ test("availability shows what is out now and repeat problems", async ({ page }) 
   await page.getByLabel("Retailer").selectOption("Lakeshore Foods");
   await expect(page.getByText("Nothing is out in the latest week.")).toBeVisible();
   await page.goto("/alerts");
+  await expect(page.locator("tr", { hasText: "Sales lost to empty shelves, by retailer" }).last()).toContainText("> $100");
   await expect(page.getByText(/lost to empty or near-empty shelves/)).toBeVisible();
 });
 
@@ -281,7 +282,8 @@ test("a tag added before a slow page load finishes stays on screen", async ({ pa
 test("each retailer card downloads a buyer deck", async ({ page }) => {
   await page.goto("/talking-points");
   await expect(page.getByTestId("deck-download")).toHaveCount(4);
-  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("deck-download").first().click()]);
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("deck-download").first().click(),
+    expect(page.getByTestId("deck-download").first()).toHaveText("Building the deck…")]);
   expect(dl.suggestedFilename()).toMatch(/^buyer_deck_.+\.pptx$/);
 });
 

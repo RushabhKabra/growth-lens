@@ -18,13 +18,13 @@ export default function ExportsPage() {
   };
   return (
     <>
-      <PageHead title="Power BI and exports" lede="A star schema (3 dimensions, 4 facts) as Parquet and CSV, plus a DAX measures file, so the same model can live in Power BI.">
+      <PageHead title="Power BI and exports" lede="Everything in the app as linked tables (a star schema), in Parquet and CSV, with ready-made DAX measures, so the same model can live in Power BI.">
         {canEdit && <button onClick={run} disabled={busy} data-testid="pbi-run">{busy ? "Exporting…" : "Export star schema"}</button>}
       </PageHead>
       <EmptyNote />
       {err && <p className="error" role="alert">{err}</p>}
       <div className="grid g2">
-        <Card title="Model" note="All relationships are many-to-one, single direction, from the facts to the dimensions.">
+        <Card title="How the main tables link" note="All relationships are many-to-one, single direction, from the facts to the dimensions.">
           <pre className="mono small" style={{ margin: 0 }}>{`DimProduct[UPC]        ◀── FactMarketSales, FactPOS, FactShipments
 DimMarket[Market]      ◀── FactMarketSales, FactPOS, FactShipments
 DimWeek[WeekEnding]    ◀── FactMarketSales, FactPOS, FactShipments

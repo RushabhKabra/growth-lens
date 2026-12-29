@@ -74,7 +74,7 @@ export default function QualityPage() {
         </div>
       )}
       <div className="grid g3">
-        <Card title="Issues" className="span2" note={data?.run?.[0] ? `Run ${data.run[0].run_id}. Auto-fixes are listed with the rule applied; nothing is changed silently.` : undefined}>
+        <Card title="Issues" className="span3" note={data?.run?.[0] ? `Run ${data.run[0].run_id}. Auto-fixes are listed with the rule applied; nothing is changed silently.` : undefined}>
           <div className="toolbar" style={{ marginBottom: 8 }}>
             <Select label="Severity" value={sev} options={["All", "high", "medium", "low"]} onChange={setSev} />
             <Select label="Status" value={stat} options={["All", "new", "recurring", "acknowledged"]} onChange={setStat} />
@@ -82,19 +82,19 @@ export default function QualityPage() {
           </div>
           <div className="table-wrap">
             <table className="phone-cards" data-testid="issue-table">
-              <thead><tr><th>Severity</th><th>Status</th><th>Check</th><th>Where</th><th>Week</th><th>What we found</th><th>Action</th><th>Owner</th></tr></thead>
+              <thead><tr><th>Severity</th><th>Status</th><th>Check</th><th>Where</th><th>What we found</th><th>Owner</th></tr></thead>
               <tbody>
                 {issues.map((i, k) => (
                   <tr key={k}><td><Severity level={i.severity} /></td><td><span className="chip">{i.status}</span><div className="small muted">since {i.first_seen?.slice(0, 10)}</div></td>
-                    <td className="mono">{i.check_name}</td><td className="lead">{i.entity}<div className="small muted">{i.source}</div></td>
-                    <td data-label={i.week_ending ? "Week" : undefined}>{i.week_ending ?? ""}</td><td className="lead">{i.detail}</td><td className="lead small" data-label="Action">{i.action}</td>
+                    <td className="mono">{i.check_name}</td><td className="lead">{i.entity}<div className="small muted">{i.source}{i.week_ending && ` · week ${i.week_ending}`}</div></td>
+                    <td className="lead">{i.detail}<div className="small"><span className="muted">Action:</span> {i.action}</div></td>
                     <td className="lead"><AckForm issue={i} canEdit={canEdit} onDone={() => setNonce((n) => n + 1)} /></td></tr>
                 ))}
               </tbody>
             </table>
           </div>
         </Card>
-        <Card title="Feed status" note={data ? `As of ${data.as_of}. Due dates use each vendor's usual delay after the period ends (an assumption, in config.py).` : undefined}>
+        <Card title="Feed status" className="span3" note={data ? `As of ${data.as_of}. Due dates assume each vendor's usual delay after the period ends.` : undefined}>
           <div className="table-wrap"><table data-testid="feed-status">
             <thead><tr><th>Source</th><th>Last week</th><th>Next due</th><th>Status</th></tr></thead>
             <tbody>{(data?.feeds ?? []).map((f) => (

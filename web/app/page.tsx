@@ -144,7 +144,7 @@ export default function HomePage() {
                       <td className="n">{money(b.dollars_l52, 2)}</td>
                       <td className={`n ${tone(b.yoy_pct)}`}>{pct(b.yoy_pct)}</td>
                       <td className={`n ${tone(r?.sales_yoy)}`}>{pct(r?.sales_yoy)}</td>
-                      <td className={`n ${tone(r?.share_chg_pts)}`}>{pts(r?.share_chg_pts)}</td>
+                      <td className={`n ${tone(r?.share_chg_pts, 0.05)}`}>{pts(r?.share_chg_pts)}</td>
                     </tr>
                   );
                 })}
@@ -153,7 +153,7 @@ export default function HomePage() {
                 <tfoot><tr><th>All banners</th><td className="n"><strong>{money(totalL52, 2)}</strong></td>
                   <td className={`n ${tone(d.our_yoy)}`}><strong>{pct(d.our_yoy)}</strong></td>
                   <td className={`n ${tone(total4?.sales_yoy)}`}><strong>{pct(total4?.sales_yoy)}</strong></td>
-                  <td className={`n ${tone(total4?.share_chg_pts)}`}><strong>{pts(total4?.share_chg_pts)}</strong></td></tr></tfoot>
+                  <td className={`n ${tone(total4?.share_chg_pts, 0.05)}`}><strong>{pts(total4?.share_chg_pts)}</strong></td></tr></tfoot>
               )}
             </table>
           </div>
@@ -167,7 +167,7 @@ export default function HomePage() {
               <div key={r.brand}>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                   <span>{r.brand}{r.is_ours ? " (ours)" : co?.private_label_brands.includes(r.brand) ? " (private label)" : ""}</span>
-                  <strong className={tone(r.share_chg_pts)}>{pts(r.share_chg_pts)}</strong>
+                  <strong className={tone(r.share_chg_pts, 0.05)}>{pts(r.share_chg_pts)}</strong>
                 </div>
                 <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(2, (Math.abs(r.share_chg_pts) / maxMove) * 100)}%`, background: colourFor(r.brand, co) }} /></div>
               </div>

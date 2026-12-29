@@ -1,9 +1,35 @@
 "use client";
+import { useState } from "react";
 import { Card, PageHead, Status } from "@/components/ui";
-import { useApi } from "@/lib/api";
+import { call, useApi } from "@/lib/api";
 import { useCanEdit } from "@/lib/me";
 
 type Banner = { banner: string; points: string[]; do_not_quote: string[] };
+
+/** Building takes about 10 seconds on the free host, so the button says so instead of looking dead. */
+function DeckButton({ banner }: { banner: string }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const build = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const r = await call(`/api/deck?banner=${encodeURIComponent(banner)}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? "The deck could not be built");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = r.headers.get("content-disposition")?.match(/filename="(.+?)"/)?.[1] ?? "buyer-deck.pptx";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <button className="secondary" data-testid="deck-download" onClick={build} disabled={busy}>{busy ? "Building the deck…" : "Download buyer deck (.pptx)"}</button>
+      <span className="small muted" style={{ marginLeft: 10 }} role="status">{busy ? "This takes about 10 seconds." : "9 slides, opens in Keynote. Buyer-safe numbers only."}</span>
+      {err && <p className="error" role="alert">{err}</p>}
+    </>
+  );
+}
 
 export default function TalkingPointsPage() {
   const canEdit = useCanEdit();
@@ -18,11 +44,9 @@ export default function TalkingPointsPage() {
           <Card key={b.banner} title={b.banner}
                 note={b.do_not_quote.length ? <><strong>Don&apos;t quote:</strong> {b.do_not_quote.join("; ")}</> : "Nothing from this retailer is on the don't-quote list this week."}>
             <ul>{b.points.map((p) => <li key={p} style={{ marginBottom: 6 }}>{p}</li>)}</ul>
-            {canEdit && <p style={{ marginTop: 12 }}>
-              <a className="btn secondary" data-testid="deck-download" download
-                 href={`/api/deck?banner=${encodeURIComponent(b.banner)}`}>Download buyer deck (.pptx)</a>
-              <span className="small muted" style={{ marginLeft: 10 }}>9 slides, opens in Keynote. Buyer-safe numbers only.</span>
-            </p>}
+            {canEdit && <div style={{ marginTop: 12 }}>
+              <DeckButton banner={b.banner} />
+            </div>}
           </Card>
         ))}
       </div>

@@ -108,8 +108,9 @@ form.card input { width: 100%; }
 .neg { color: var(--c-neg); }
 
 .toolbar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.toolbar + .card { margin-top: 16px; }
 label.field { display: grid; gap: 3px; font-size: 13px; color: var(--c-ink-2); }
-select, input[type="text"], input[type="password"], textarea {
+select, textarea, input:is([type="text"], [type="password"], [type="number"], [type="search"], [type="date"]) {
   font: inherit; font-size: 14px; color: var(--c-ink); background: var(--c-surface);
   border: 1px solid var(--c-line-strong); border-radius: var(--radius); padding: 6px 9px; min-height: 36px;
 }
@@ -124,17 +125,27 @@ button:hover:not(:disabled), .btn:hover { filter: brightness(1.1); }
 button.secondary:hover:not(:disabled), .btn.secondary:hover { filter: none; border-color: var(--c-accent); }
 
 table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-th { text-align: left; color: var(--c-muted); font-size: 12px; font-weight: 600; padding: 9px 10px; border-bottom: 1px solid var(--c-line-strong); white-space: nowrap; background: #faf9f6; }
+th { text-align: left; color: var(--c-muted); font-size: 12px; font-weight: 600; padding: 9px 10px; border-bottom: 1px solid var(--c-line-strong); white-space: nowrap; background: rgb(90 80 40 / 0.035); }
 td { padding: 9px 10px; border-bottom: 1px solid var(--c-line); vertical-align: top; }
 td.n, th.n { text-align: right; }
 td.n { white-space: nowrap; }
+th { vertical-align: bottom; }
+th.n { white-space: normal; }          /* long titles wrap before the table has to scroll */
 tbody tr:hover { background: #faf8f4; }
 th button.sort { all: unset; cursor: pointer; }
 th button.sort:hover { color: var(--c-ink); }
 th button.sort:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
 tr.clickable { cursor: pointer; }
 tr.selected { background: var(--c-accent-bg); }
-.table-wrap { overflow-x: auto; }
+/* Tables scroll inside their card, with a shadow at the edge while there is more to see. */
+.table-wrap {
+  overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--c-surface) 30%, transparent) left / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--c-surface) 30%, transparent) right / 32px 100% no-repeat local,
+    linear-gradient(to right, rgb(0 0 0 / 0.16), transparent) left / 12px 100% no-repeat scroll,
+    linear-gradient(to left, rgb(0 0 0 / 0.16), transparent) right / 12px 100% no-repeat scroll;
+}
 
 .sev { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; text-transform: capitalize; }
 .sev.high { color: var(--c-high); background: #fbedec; }
@@ -197,6 +208,7 @@ tr.selected { background: var(--c-accent-bg); }
 
 /* Phones and narrow windows (the sidebar and the page no longer fit side by side). Kept last so it wins. */
 @media (max-width: 808px) {
+  .shell { align-content: flex-start; }                    /* a short page doesn't stretch the top bar */
   .nav { position: sticky; z-index: 20; height: auto; max-height: 100dvh; flex-basis: 100%; padding: 8px 16px; display: block; }
   .nav-bar { display: flex; align-items: center; justify-content: space-between; }
   .nav .brand { padding: 4px 0; }
@@ -222,21 +234,11 @@ tr.selected { background: var(--c-accent-bg); }
   /* 16px stops iPhones zooming in when a field is tapped; 44px is a comfortable touch target. */
   label.field { max-width: 100%; grid-template-columns: minmax(0, 1fr); }          /* a long name in a menu stays on the screen */
   select, textarea, input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px; min-height: 44px; max-width: 100%; }
-  input[type="number"] { font-family: inherit; padding: 6px 9px; border: 1px solid var(--c-line-strong); border-radius: var(--radius); }
   input[type="checkbox"] { width: 20px; height: 20px; }
   button, .btn { min-height: 44px !important; }
   .sql-peek summary { padding: 11px 0; }
   pre { max-width: 100%; overflow-x: auto; }
 
-  /* Tables scroll inside their card, with a shadow at the edge while there is more to see. */
-  .table-wrap {
-    background:
-      linear-gradient(to right, var(--c-surface) 30%, transparent) left / 32px 100% no-repeat local,
-      linear-gradient(to left, var(--c-surface) 30%, transparent) right / 32px 100% no-repeat local,
-      linear-gradient(to right, rgb(0 0 0 / 0.16), transparent) left / 12px 100% no-repeat scroll,
-      linear-gradient(to left, rgb(0 0 0 / 0.16), transparent) right / 12px 100% no-repeat scroll;
-  }
-  .table-wrap th { background: none; }
   .table-wrap table:not(.heat) td:not(.n):not([style]) { min-width: 100px; }
   .chip { white-space: nowrap; }
 

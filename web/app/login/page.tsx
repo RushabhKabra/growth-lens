@@ -54,7 +54,7 @@ function LoginForm() {
       <input id="password" name="password" type="password" autoComplete="current-password" required />
       {error && <p className="neg" role="alert">{error}</p>}
       <button type="submit" disabled={busy} style={{ marginTop: 16 }}>{busy ? "Signing in…" : "Sign in"}</button>
-      <p className="small muted">Accounts are set up by an admin with <code>python -m growthlens.auth</code>.</p>
+      <p className="small muted">No account yet? Ask the person who runs Growth Lens for you.</p>
     </form>
   );
 }

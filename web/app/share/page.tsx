@@ -60,7 +60,7 @@ export default function SharePage() {
         <Card title="Who took our share?" note={data?.method}>
           {data && (
             <>
-              <p>Our brands moved <strong className={tone(data.our_change_pts)}>{pts(data.our_change_pts)}</strong> of dollar share.
+              <p>Our brands moved <strong className={tone(data.our_change_pts, 0.05)}>{pts(data.our_change_pts)}</strong> of dollar share.
                 {data.gainers.length ? <> Gaining: {data.gainers.map((g) => `${g.brand} ${pts(g.gain_pts)}`).join(", ")}.</> : null}</p>
               <p className="small" style={{ marginTop: 8 }}>{co?.missing.includes("switching") ? "Where our lost volume went needs a brand-switching file, which hasn't been loaded."
                 : `Where ${lead}'s lost volume went (household panel):`}</p>
@@ -80,7 +80,7 @@ export default function SharePage() {
                 <tr key={r.brand}>
                   <td><strong style={{ color: r.is_ours ? C.ours : undefined }}>{r.brand}</strong></td><td>{r.manufacturer}</td>
                   <td className="n">{money(r.d_l52)}</td><td className="n">{(r.share_l52 * 100).toFixed(1)}%</td>
-                  <td className="n">{(r.share_p52 * 100).toFixed(1)}%</td><td className={`n ${tone(r.share_chg_pts)}`}>{pts(r.share_chg_pts)}</td>
+                  <td className="n">{(r.share_p52 * 100).toFixed(1)}%</td><td className={`n ${tone(r.share_chg_pts, 0.05)}`}>{pts(r.share_chg_pts)}</td>
                 </tr>
               ))}
             </tbody>

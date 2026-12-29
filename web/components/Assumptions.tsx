@@ -53,7 +53,7 @@ export function AssumptionsPanel({ defaults, values, setValues }: { defaults?: M
       ))}
       <button type="submit">Recalculate</button>
       {changed && <button type="button" className="secondary" onClick={() => setValues({})}>Back to defaults</button>}
-      <span className="small muted">{changed ? "What-if: not the defaults in config.py." : "Defaults from growthlens/config.py."}</span>
+      <span className="small muted">{changed ? "What-if: not the defaults." : "These are the defaults."}</span>
     </form>
   );
 }
