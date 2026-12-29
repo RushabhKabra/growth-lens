@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pandas as pd
 import pytest
 
-from growthlens import anydata, anyview, askfile
+from growthlens import anydata, anyview, askfile, filereport
 
 
 @pytest.fixture(autouse=True)
@@ -484,3 +484,30 @@ def test_context_from_the_browser_is_not_trusted(client, tmp_path):
     r = client.post("/api/datasets/ask", json={"id": i, "question": "what about units", "context": bad})
     assert r.status_code == 200 and r.json()["context"] == {"metric": "units"}
     assert client.post("/api/datasets/ask", json={"id": "../x", "question": "total sales"}).status_code == 404
+
+
+# ------------------------------------------------------------ the report
+
+def test_the_report_says_what_the_page_says(client, tmp_path):
+    i = two_brands(tmp_path)
+    v = anyview.view(i, "sales", "brand")
+    up, down = (filereport.movers(v["dataset"], "sales", "store", d) for d in (False, True))
+    assert ([r["name"] for r in up], [r["name"] for r in down], down[0]["pct"]) == (["Shop 2"], ["Shop 1"], pytest.approx(-0.1))
+    said = " ".join(filereport.headlines(v, "store", up, down))
+    assert f"Sales were {filereport.show(v['totals']['sales']['now'], 'sales', '$')} in the latest 52 weeks, up 5.0% on a year earlier." in said
+    assert "came from prices" in said and "The store or retailer that lost most was Shop 1: −$416 (−10.0%)." in said and "next 13 weeks" in said
+    v["forecast"]["backtest"]["total_error"] = 9                                                # a forecast that did worse than last year says so
+    assert "Treat it with care" in " ".join(filereport.headlines(v, "store", up, down))
+    r = client.get("/api/datasets/report", params={"id": i})
+    assert r.content.startswith(b"%PDF") and "test-report-2025-12-27.pdf" in r.headers["content-disposition"]
+    assert client.get("/api/datasets/report", params={"id": "../x"}).status_code == 404
+
+
+@pytest.mark.parametrize("text", ["Item,Price\nLoaf,2\nBun,1\n", "Units\n3\n4\n", "Item,Units\n<b>Łódź & ₹ 'x',3\nBun,-1\n",
+                                  "Date,Item,Units\n2024-01-01,Loaf,3\n2024-01-02,Loaf,0\n"])
+def test_a_small_or_odd_file_still_gets_a_report(tmp_path, text):
+    assert filereport.pdf(add(write(tmp_path, text))["id"])[0].startswith(b"%PDF")
+
+
+def test_how_the_report_writes_numbers():
+    assert filereport.show(-0.001, "sales", "$") == "$0" and filereport.show(-1234567, "sales", "£") == "−£1.23M" and filereport.pct(-0.05) == "−5.0%"
