@@ -166,7 +166,7 @@ export default function HubPage() {
             </div>
           </Card>
         )}
-        <Card title="Saved mappings" className="span2" note="Stored as JSON in the data folder's mappings/, keyed by a hash of the column names.">
+        <Card title="Saved mappings" className="span2" note="A file with the same column names is mapped the same way next time.">
           <div className="table-wrap"><table>
             <thead><tr><th>Type</th><th>Layout</th><th>Fields mapped</th><th>Saved</th></tr></thead>
             <tbody>{(src.data?.mappings ?? []).map((m) => (

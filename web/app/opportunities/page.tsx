@@ -18,7 +18,7 @@ export default function OpportunitiesPage() {
       <Card title={`Top ${rows.length} opportunities: ${money(total)} a year in retail sales, about ${money(totalNet)} of year-1 net margin to us`} note={<>{data?.method} Use it to rank gaps, not as a forecast.</>}>
         <div className="table-wrap">
           <table data-testid="opp-table">
-            <thead><tr><th>#</th><th>Item</th><th>Market</th><th className="n">%ACV</th><th className="n">Target</th><th className="n">Velocity $/pt/wk</th><th className="n">Price index</th><th className="n">Retail sales upside / yr</th><th className="n">Year-1 net margin</th><th style={{ width: 140 }}></th><th>Why</th></tr></thead>
+            <thead><tr><th>#</th><th>Item</th><th>Market</th><th className="n">%ACV</th><th className="n">Target</th><th className="n">Velocity $/pt/wk</th><th className="n">Price index</th><th className="n">Retail sales upside / yr</th><th className="n">Year-1 net margin</th><th>Why</th></tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={r.description + r.market}>
@@ -27,9 +27,9 @@ export default function OpportunitiesPage() {
                   <td className="n">{r.velocity.toFixed(1)}</td>
                   <td className="n" style={{ color: (r.price_index ?? 0) > 110 ? C.neg : undefined }}>{r.price_index?.toFixed(0) ?? "–"}</td>
                   <td className="n">{money(r.upside_annual)}</td>
-                  <td className={`n ${r.year1_net_margin < 0 ? "neg" : ""}`}><strong>{money(r.year1_net_margin)}</strong></td>
-                  <td><div style={{ height: 10, width: `${(100 * Math.max(0, r.year1_net_margin)) / max}%`, background: C.ours, borderRadius: 2 }} /></td>
-                  <td className="small">{r.why}</td>
+                  <td className={`n ${r.year1_net_margin < 0 ? "neg" : ""}`}><strong>{money(r.year1_net_margin)}</strong>
+                    <div style={{ height: 6, marginTop: 4, marginLeft: "auto", width: `${(100 * Math.max(0, r.year1_net_margin)) / max}%`, background: C.ours, borderRadius: 2 }} /></td>
+                  <td className="small" style={{ minWidth: 220 }}>{r.why}</td>
                 </tr>
               ))}
             </tbody>

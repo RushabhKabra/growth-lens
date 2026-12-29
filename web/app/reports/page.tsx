@@ -38,11 +38,11 @@ export default function ReportsPage() {
         <Card title="How the numbers stay honest">
           <ul className="list-clean small">
             <li>Every number is computed in Python and SQL from the model.</li>
-            <li>Commentary is filled from templates. An LLM is off by default; if switched on (GL_REPORT_LLM=on), it may only rephrase, and any new number makes us discard its text.</li>
+            <li>Commentary is filled from templates. An AI model is off by default; if switched on, it may only rephrase, and any new number makes us discard its text.</li>
             <li>The Assumptions & limitations section is always included.</li>
           </ul>
-          <h2 style={{ marginTop: 14 }}>Schedule it</h2>
-          <p className="small">Run <span className="mono">make weekly</span> from cron or launchd every Monday at 7:00. Examples are in <span className="mono">ops/</span>.</p>
+          {canEdit && <><h2 style={{ marginTop: 14 }}>Schedule it</h2>
+          <p className="small">Run <span className="mono">make weekly</span> from cron or launchd every Monday at 7:00. Examples are in <span className="mono">ops/</span>.</p></>}
         </Card>
       </div>
     </>

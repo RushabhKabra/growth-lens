@@ -210,3 +210,8 @@ def test_calendar_weather_and_drivers_endpoints():
     assert p_on["summary"]["baseline_method"].startswith("seasonal")
     assert p_off["summary"]["baseline_method"].startswith("plain")
     assert any(e.get("holiday") for e in p_on["events"])
+
+
+def test_money_in_sentences_puts_the_minus_first():
+    from growthlens.analytics import money
+    assert [money(x) for x in (-146_000, -2_500_000, -0.2, 0, 9_763)] == ["-$146K", "-$2.50M", "$0", "$0", "$9,763"]

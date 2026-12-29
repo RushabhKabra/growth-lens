@@ -75,7 +75,7 @@ export default function AssortmentPage() {
                       <td className="n">{i.acv.toFixed(0)}</td>
                       <td className={`n ${tone(i.yoy_pct)}`}>{pct(i.yoy_pct)}</td>
                       <td>{i.verdict === "keep" ? "Keep" : <span className={`chip ${i.verdict === "grow" ? "ok" : ""}`}>{VERDICT[i.verdict]}</span>}</td>
-                      <td className="n">{money(i.cut_cost_us)}{i.we_keep_pct > 0 && <div className="muted" style={{ fontSize: 12 }}>we keep {pct(i.we_keep_pct, 0, false)}</div>}</td>
+                      <td className="n">{money(i.cut_cost_us)}{i.we_keep_pct > 0 && <div className="muted" style={{ fontSize: 12, whiteSpace: "normal" }}>we keep {pct(i.we_keep_pct, 0, false)}</div>}</td>
                     </tr>))}</tbody>
                 </table>
               </div>

@@ -113,7 +113,7 @@ def _results() -> dict[str, pd.DataFrame]:
         "MedianNetLift": pf.get("median_net_lift_pct"), f"Plan{yr}Events": len(plan),
         f"Plan{yr}OurMargin": float(plan.OurMargin.sum()) if len(plan) else 0.0,
         f"Plan{yr}RetailerGain": float(plan.RetailerGain.sum()) if len(plan) else 0.0,
-        "Basis": "Like-for-like, latest 52 weeks vs prior 52; same figures as the app's landing page"}])
+        "Basis": "Like-for-like, latest 52 weeks vs prior 52; same figures as the app's Home page"}])
     return {"FactPromoEvent": promo, "FactPromoPlan": plan, "SwitchRates": rates, "KpiOverview": kpi}
 
 

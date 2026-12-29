@@ -69,7 +69,7 @@ export function Status({ loading, error }: { loading: boolean; error: string | n
       </div>
     );
   }
-  if (error) return <p className="error" role="alert">Could not load: {error}. Is the API running (make dev)?</p>;
+  if (error) return <p className="error" role="alert">Could not load: {error}. Try again in a moment.</p>;
   if (loading) return <p className="muted" aria-live="polite">Loading…</p>;
   return null;
 }

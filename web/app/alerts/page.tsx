@@ -14,10 +14,12 @@ type Cleared = { alert_key: string; label: string; scope: string; message: strin
 type Rule = { id: string; label: string; metric: string; by: string; weeks: number; op: string; threshold: number; high: number | null };
 type AlertsData = { latest_week: string | null; alerts: Alert[]; cleared: Cleared[]; counts: Record<string, number>; rules: Rule[]; rules_file: string };
 
+const DOLLARS = ["promo_net", "oos_lost"];
+const dollars = (v: number) => `${v < 0 ? "-" : ""}$${Math.abs(Math.round(v)).toLocaleString()}`;
 const fmtLimit = (metric: string, v: number | null) =>
-  v === null ? "–" : metric === "sales_yoy" ? `${(v * 100).toFixed(0)}%` : metric === "promo_net" ? `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString()}` : `${v} pts`;
+  v === null ? "–" : metric === "sales_yoy" ? `${(v * 100).toFixed(0)}%` : DOLLARS.includes(metric) ? dollars(v) : `${v} pts`;
 const fmtValue = (metric: string, v: number) =>
-  metric === "sales_yoy" ? `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%` : metric === "promo_net" ? `${v < 0 ? "-" : ""}$${Math.abs(Math.round(v)).toLocaleString()}` : `${v > 0 ? "+" : ""}${v.toFixed(1)} pts`;
+  metric === "sales_yoy" ? `${v > 0 ? "+" : ""}${(v * 100).toFixed(1)}%` : DOLLARS.includes(metric) ? dollars(v) : `${v > 0 ? "+" : ""}${v.toFixed(1)} pts`;
 
 /** Where to look next for each kind of alert. */
 const NEXT: Record<string, { href: string; label: string }> = {
@@ -25,6 +27,7 @@ const NEXT: Record<string, { href: string; label: string }> = {
   share_chg_pts: { href: "/share", label: "Open Market share" },
   price_index_chg: { href: "/pricing", label: "Open Pricing" },
   promo_net: { href: "/trade-spend", label: "Open Trade spend" },
+  oos_lost: { href: "/availability", label: "Open Availability" },
 };
 
 type Tab = "all" | "high" | "new" | "acknowledged";
@@ -140,7 +143,7 @@ export default function AlertsPage() {
 
       <div className="row">
         <div id="rules" className="wide">
-          <Card title="Rules" note={data ? <>Edit the thresholds in <span className="mono">{data.rules_file}</span>; the next check uses them.</> : undefined}>
+          <Card title="Rules" note={data && canEdit ? <>Edit the thresholds in <span className="mono">{data.rules_file}</span>; the next check uses them.</> : undefined}>
             <div className="table-wrap">
               <table data-testid="alert-rules">
                 <thead><tr><th>Rule</th><th className="n">Weeks</th><th className="n">Fires</th><th className="n">High</th></tr></thead>

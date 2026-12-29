@@ -198,7 +198,7 @@ def price_margin(brand: str, segment: str, change_week: str | None = None) -> di
             "margin_change_pct": float(a.margin / b.margin - 1),
             "margin_change_per_week": float(a.margin - b.margin),
             "method": "Regular (non-promo) weeks, 26 weeks before vs after the change, all markets. Unit cost held at "
-                      "its pre-increase level; margin assumptions as in config.py. Not adjusted for category trend "
+                      "its pre-increase level; margins are the standard assumptions. Not adjusted for category trend "
                       "or seasonality, so it shows direction and size, not a precise effect."}
 
 
@@ -669,7 +669,8 @@ def talking_points() -> dict:
 
 
 def money(x: float) -> str:
-    return f"${x / 1e6:.2f}M" if abs(x) >= 1e6 else f"${x / 1e3:,.0f}K" if abs(x) >= 1e4 else f"${x:,.0f}"
+    a, sign = abs(x), "-" if x <= -0.5 else ""
+    return sign + (f"${a / 1e6:.2f}M" if a >= 1e6 else f"${a / 1e3:,.0f}K" if a >= 1e4 else f"${a:,.0f}")
 
 
 # ------------------------------------------------------------------ calendar, weather and drivers

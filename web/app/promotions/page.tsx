@@ -95,7 +95,7 @@ export default function PromotionsPage() {
       {!error?.startsWith(NEEDS_DATA) && <Card title="Assumptions" className="small"><AssumptionsPanel defaults={data?.defaults} values={asm.values} setValues={asm.setValues} /></Card>}
       <div style={{ height: 12 }} />
       <Status loading={loading} error={error} />
-      {s.scope && <p className="small muted" style={{ margin: "0 0 8px" }} data-testid="promo-scope">Scope: {s.scope}. The portfolio figure for all items and markets is on the landing page and in the Monday report. Baseline: {s.baseline_method}.</p>}
+      {s.scope && <p className="small muted" style={{ margin: "0 0 8px" }} data-testid="promo-scope">Scope: {s.scope}. The portfolio figure for all items and markets is on Home and in the weekly report. Baseline: {s.baseline_method}.</p>}
       <div className="grid g5" style={{ marginBottom: 16 }}>
         <Kpi testId="kpi-switching" label="Where the extra units came from"
              value={s.own_switch_rate !== undefined ? `${pct(1 - s.own_switch_rate - (s.comp_switch_rate ?? 0), 0, false)} new` : "…"}
