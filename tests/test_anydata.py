@@ -250,7 +250,7 @@ def test_forecasts_side_by_side_match_each_part_alone(tmp_path):
     rows = {r["name"]: r for r in anyview.view(id, by="product")["forecasts"]}
     assert set(rows) == {"White", "Rye", "Bun"} and "there are 71" in rows["Rye"]["why"]
     alone = anyview.view(id, by="product", only="product", value="White")
-    assert rows["White"]["total"] == alone["forecast"]["total"] and rows["White"]["backtest"] == alone["forecast"]["backtest"]
+    assert rows["White"] == {"name": "White", **alone["forecast"]}
     assert alone["forecasts"] == []                                                         # nothing to compare
 
 
@@ -510,4 +510,4 @@ def test_a_small_or_odd_file_still_gets_a_report(tmp_path, text):
 
 
 def test_how_the_report_writes_numbers():
-    assert filereport.show(-0.001, "sales", "$") == "$0" and filereport.show(-1234567, "sales", "£") == "−£1.23M" and filereport.pct(-0.05) == "−5.0%"
+    assert [filereport.show(x, "sales", "$") for x in (-0.001, 19_640, 20_000, 99_990, 123_456)] == ["$0", "$19.6K", "$20K", "$100K", "$123K"] and filereport.show(-1234567, "sales", "£") == "−£1.23M" and filereport.pct(-0.05) == "−5.0%"

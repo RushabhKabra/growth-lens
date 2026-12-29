@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import DatasetForm, { type Look } from "@/components/DatasetForm";
 import ForecastChart, { type Ahead } from "@/components/ForecastChart";
@@ -26,12 +26,13 @@ type Guess = {
   total: { value: number; low: number; high: number; year_ago: number; change: number };
   backtest: { origins: number; total_error: number; naive_total_error: number };
 };
+type Outlook = { n: number; one: string; tested: number; history: { period: string; value: number | null }[]; next: Ahead[] } & Guess;
 type View = {
   dataset: Meta; measure: Measure; by: string; one: string; partial: string[]; gaps: number;
   compare: { label: string; against: string; seasonal: boolean; left_out: number } | null;
   totals: Partial<Record<Measure, Total>>; trend: { period: string; value: number | null; partial: boolean }[]; breakdown: Row[];
-  forecast: { n: number; one: string; tested: number; history: { period: string; value: number | null }[]; next: Ahead[] } & Guess | null;
-  forecasts: ({ name: string; why?: string } & Partial<Guess>)[];
+  forecast: Outlook | null;
+  forecasts: ({ name: string; why?: string } & Partial<Outlook>)[];
   few: { products: number; few: number; measure: Measure } | null;
   drivers: { was: number; price: number; volume: number; new: number; gone: number; now: number } | null;
   promotions: { share: number | null; depth: number | null; lift: number | null; lift_why: string | null; by: { name: string; share: number; depth: number | null }[] } | null;
@@ -53,7 +54,7 @@ function show(x: number | null | undefined, m: Measure, currency: string): strin
   if (m === "price") return `${sign}${c}${a.toFixed(2)}`;
   if (a >= 1e9) return `${sign}${c}${(a / 1e9).toFixed(2)}B`;
   if (a >= 1e6) return `${sign}${c}${(a / 1e6).toFixed(2)}M`;
-  if (a >= 1e4) return `${sign}${c}${(a / 1e3).toFixed(0)}K`;
+  if (a >= 1e4) return `${sign}${c}${Number((a / 1e3).toFixed(a < 1e5 ? 1 : 0))}K`;
   return `${sign}${c}${num(a, a < 100 ? 2 : 0)}`;
 }
 
@@ -201,17 +202,68 @@ function AddMore({ meta, maxMb, onChanged }: { meta: Meta; maxMb: number; onChan
   );
 }
 
-function Outlook({ o, what, f }: { o: NonNullable<View["forecast"]>; what: string; f: (x: number) => string }) {
+function WholeForecast({ o, what, f }: { o: Outlook; what: string; f: (x: number) => string }) {
+  return (
+    <section className="card span2" data-testid="dataset-forecast">
+      <ForecastText id="dataset-forecast" o={o} what={what} f={f} />
+      <p className="muted small">It takes the same {o.one}s last year, moves them by the growth in the latest {o.n} {o.one}s, and softens the ups and downs. It doesn&apos;t know about planned promotions, price changes or holidays that move, such as Easter. The test only covers the latest {o.tested} {o.one}s, so other times of the year may go differently.</p>
+    </section>
+  );
+}
+
+function ForecastText({ id, o, what, f }: { id: string; o: Outlook; what: string; f: (x: number) => string }) {
   const { total: t, backtest: b } = o;
   const worse = b.total_error >= b.naive_total_error;
   const off = (x: number) => pct(x, 1, false);
   return (
-    <section className="card span2" data-testid="dataset-forecast">
-      <ForecastChart testId="dataset-forecast-chart" title={`${what}: the next ${o.n} ${o.one}s`} history={o.history} next={o.next} one={o.one} show={f} />
+    <>
+      <ForecastChart testId={`${id}-chart`} title={`${what}: the next ${o.n} ${o.one}s`} history={o.history} next={o.next} one={o.one} show={f} />
       <p><strong>{f(t.value)}</strong> expected in total, likely between {f(t.low)} and {f(t.high)}. That is {pct(t.change)} on the same {o.one}s last year ({f(t.year_ago)}).</p>
-      <p className={worse ? "neg" : ""} data-testid="dataset-forecast-trust">Tested on {b.origins} past starting points, the {o.n}-{o.one} total was {off(b.total_error)} off on average. Repeating last year&apos;s figures was {off(b.naive_total_error)} off{worse ? ", so last year is the better guide here." : "."}</p>
-      <p className="muted small">It takes the same {o.one}s last year, moves them by the growth in the latest {o.n} {o.one}s, and softens the ups and downs. It doesn&apos;t know about planned promotions, price changes or holidays that move, such as Easter. The test only covers the latest {o.tested} {o.one}s, so other times of the year may go differently.</p>
-    </section>
+      <p className={worse ? "neg" : ""} data-testid={`${id}-trust`}>Tested on {b.origins} past starting points, the {o.n}-{o.one} total was {off(b.total_error)} off on average. Repeating last year&apos;s figures was {off(b.naive_total_error)} off{worse ? ", so last year is the better guide here." : "."}</p>
+    </>
+  );
+}
+
+type Forecasted = View["forecasts"][number];
+/** Column title, and what it sorts by. */
+const COLUMNS: [string, (r: Forecasted) => string | number | undefined][] = [
+  ["", (r) => r.name], ["Forecast", (r) => r.total?.value], ["Likely range", (r) => r.total?.low],
+  ["vs last year", (r) => r.total?.change], ["Error", (r) => r.backtest?.total_error], ["\"Last year\" error", (r) => r.backtest?.naive_total_error]];
+
+/** One forecast per product, store or other part: sort by any column, open a row for its own chart. */
+function Forecasts({ v, one, f }: { v: View; one: Outlook; f: (x: number | null | undefined) => string }) {
+  const [sort, setSort] = useState<{ col: number; down: boolean } | null>(null);          // null: largest first, as it arrives
+  const [picked, setPicked] = useState("");
+  const chart = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (picked) chart.current?.scrollIntoView({ block: "nearest" }); }, [picked]);
+  const dim = DIM[v.by], open = v.forecasts.find((r) => r.name === picked && r.total);
+  const rows = !sort ? v.forecasts : [...v.forecasts].sort((a, b) => {
+    const [x, y] = [a, b].map(COLUMNS[sort.col][1]);
+    if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined);        // no forecast: always last
+    return (typeof x === "string" ? x.localeCompare(String(y), undefined, { numeric: true }) : x - Number(y)) * (sort.down ? -1 : 1);
+  });
+  return (
+    <Card title={`Next ${one.n} ${one.one}s by ${dim.toLowerCase()}`} className="span2"
+      note={`${v.dataset.counts[v.by] > v.forecasts.length ? `Showing the largest ${v.forecasts.length} of ${num(v.dataset.counts[v.by])}. ` : ""}The errors are how far off past ${one.n}-${one.one} totals were. Where the forecast's error is red, last year's figure was as close or closer. Each row is forecast on its own, so the rows may not add up exactly to the total above.`}>
+      {open && <div ref={chart} data-testid="row-forecast" style={{ marginBottom: 16, scrollMarginTop: 12 }}>
+        <ForecastText id="row-forecast" o={open as Outlook} what={open.name} f={f} />
+        <button className="secondary" onClick={() => setPicked("")}>Close chart</button>
+      </div>}
+      <p className="muted small">Choose a row to see its chart, or a column title to sort.</p>
+      <div className="table-wrap"><table data-testid="dataset-forecasts">
+        <thead><tr>{COLUMNS.map(([title], i) => (
+          <th key={title} className={i ? "n" : ""} aria-sort={sort?.col === i ? (sort.down ? "descending" : "ascending") : undefined}>
+            <button className="sort" onClick={() => setSort({ col: i, down: sort?.col === i ? !sort.down : i > 0 })}>{title || dim}<span aria-hidden="true">{sort?.col === i ? (sort.down ? " ↓" : " ↑") : " ↕"}</span></button></th>))}</tr></thead>
+        <tbody>{rows.map((r) => !r.total || !r.backtest
+          ? <tr key={r.name}><td>{r.name}</td><td colSpan={5} className="muted small">No forecast: {r.why}.</td></tr>
+          : <tr key={r.name} className={`clickable ${r === open ? "selected" : ""}`} tabIndex={0} aria-selected={r === open}
+              onClick={() => setPicked(r.name)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPicked(r.name); } }}>
+              <td>{r.name}</td><td className="n">{f(r.total.value)}</td><td className="n muted">{f(r.total.low)} to {f(r.total.high)}</td>
+              <td className={`n ${tone(r.total.change)}`}>{change(r.total.change)}</td>
+              <td className={`n ${r.backtest.total_error < r.backtest.naive_total_error ? "" : "neg"}`}>{pct(r.backtest.total_error, 0, false)}</td>
+              <td className="n muted">{pct(r.backtest.naive_total_error, 0, false)}</td></tr>)}</tbody>
+      </table></div>
+    </Card>
   );
 }
 
@@ -248,21 +300,9 @@ function Results({ v, f }: { v: View; f: (x: number | null | undefined, m?: Meas
             </LineChart></ResponsiveContainer></div>
         </Card>}
 
-        {v.forecast && <Outlook o={v.forecast} what={LABEL[measure]} f={f} />}
+        {v.forecast && <WholeForecast o={v.forecast} what={LABEL[measure]} f={f} />}
 
-        {v.forecast && v.forecasts.length > 0 && <Card title={`Next ${v.forecast.n} ${v.forecast.one}s by ${DIM[v.by].toLowerCase()}`} className="span2"
-          note={`${meta.counts[v.by] > v.forecasts.length ? `Showing ${v.forecasts.length} of ${num(meta.counts[v.by])}. ` : ""}The errors are how far off past ${v.forecast.n}-${v.forecast.one} totals were. Where the forecast's error is red, last year's figure was as close or closer. Each row is forecast on its own, so the rows may not add up exactly to the total above.`}>
-          <div className="table-wrap"><table data-testid="dataset-forecasts">
-            <thead><tr><th>{DIM[v.by]}</th><th className="n">Forecast</th><th className="n">Likely range</th><th className="n">vs last year</th><th className="n">Error</th><th className="n">&quot;Last year&quot; error</th></tr></thead>
-            <tbody>{v.forecasts.map((r) => (
-              <tr key={r.name}><td>{r.name}</td>
-                {r.total && r.backtest ? <><td className="n">{f(r.total.value)}</td><td className="n muted">{f(r.total.low)} to {f(r.total.high)}</td>
-                  <td className={`n ${tone(r.total.change)}`}>{change(r.total.change)}</td>
-                  <td className={`n ${r.backtest.total_error < r.backtest.naive_total_error ? "" : "neg"}`}>{pct(r.backtest.total_error, 0, false)}</td>
-                  <td className="n muted">{pct(r.backtest.naive_total_error, 0, false)}</td></>
-                  : <td colSpan={5} className="muted small">No forecast: {r.why}.</td>}</tr>))}</tbody>
-          </table></div>
-        </Card>}
+        {v.forecast && v.forecasts.length > 0 && <Forecasts key={v.measure + v.by} v={v} one={v.forecast} f={f} />}
 
         {v.breakdown.length > 0 && <Card title={`${LABEL[measure]} by ${DIM[v.by].toLowerCase()}`} className="span2" note={[
           compare && `Figures are for the ${compare.label}.`, meta.counts[v.by] > v.breakdown.length && `Showing ${v.breakdown.length} of ${num(meta.counts[v.by])}.`,

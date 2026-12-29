@@ -312,7 +312,7 @@ class View:
         for r in self.rows(f"SELECT coalesce({self.by}, 'Not given') AS name, period, sum({self.measure}) AS v FROM f WHERE list_contains(?, coalesce({self.by}, 'Not given')) GROUP BY 1, 2", [names]):
             got[r["name"]][r["period"]] = r["v"] or 0.0
         found = ((name, self._outlook(sold)) for name, sold in got.items())
-        return [{"name": name, "why": o} if isinstance(o, str) else {"name": name, "total": o["total"], "backtest": o["backtest"]} for name, o in found]
+        return [{"name": name, "why": o} if isinstance(o, str) else {"name": name, **o} for name, o in found]
 
     def _outlook(self, got: dict[date, float]) -> dict | str:
         """The next quarter, with ranges from how far off the same rule was on this data's own past. Text says why there is none.
