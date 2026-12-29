@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import DatasetForm, { type Look } from "@/components/DatasetForm";
@@ -123,6 +124,7 @@ function Dataset({ meta, maxMb, canEdit, onChanged, onRemoved }: { meta: Meta; m
         {by && <Select label="Break down by" value={by} options={meta.dims} labels={DIM} onChange={setBy} />}
         {by && <Select label="Show" value={only} options={["", ...meta.dims]} labels={EVERYTHING} onChange={(d) => { setOnly(d); setValue(d ? v?.choices[d]?.[0] ?? "" : ""); }} />}
         {only && v && <Select label={DIM[only]} value={value} options={v.choices[only] ?? []} onChange={setValue} />}
+        <Link className="link-more" href={`/ask?dataset=${meta.id}`} data-testid="dataset-ask">Ask about this file →</Link>
       </div>
       <Status loading={loading && !v} error={error} />
       {v && <Results v={v} f={f} />}

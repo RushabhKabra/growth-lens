@@ -62,7 +62,7 @@ def _windows(first: date, last: date, grain: str) -> dict | None:
 
 
 class View:
-    def __init__(self, dataset_id: str, measure: str = "", by: str = "", only: str = "", value: str = "", latest: int = 0):
+    def __init__(self, dataset_id: str, measure: str = "", by: str = "", only: str = "", value: str = "", latest: int = 0, where: str = ""):
         folder = anydata.folder_of(dataset_id)
         self.meta = m = anydata.meta_of(dataset_id)
         self.con = duckdb.connect()
@@ -71,7 +71,7 @@ class View:
         if self.measure not in m["measures"] or (self.by and self.by not in m["dims"]) or (only and only not in m["dims"]):
             raise anydata.CantRead("This dataset has no such column")
         self.con.execute(f"CREATE VIEW everything AS SELECT * FROM read_parquet({anydata.lit(folder / 'facts.parquet')})")
-        self.con.execute(f"CREATE TABLE f AS SELECT * FROM everything {f'WHERE {only} = ?' if only else ''}", [value] if only else None)
+        self.con.execute(f"CREATE TABLE f AS SELECT * FROM everything {f'WHERE {only} = ?' if only else f'WHERE {where}' if where else ''}", [value] if only else None)
         self.con.execute(f"CREATE VIEW days AS SELECT * FROM read_parquet({anydata.lit(folder / 'days.parquet')})")
         self.filtered = bool(only)
         self.latest = latest                       # compare only the latest so many weeks (0: as long a stretch as the data allows)

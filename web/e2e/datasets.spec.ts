@@ -73,3 +73,33 @@ test("two years of weekly sales get a forecast, and a price doesn't", async ({ p
   await page.getByTestId("dataset-remove").click();
   await page.getByTestId("dataset-remove-yes").click();
 });
+
+test("the Assistant answers questions about a loaded file", async ({ page }) => {
+  const name = `${NAME} questions`;
+  const weeks = Array.from({ length: 104 }, (_, i) => new Date(Date.UTC(2024, 0, 6 + 7 * i)).toISOString().slice(0, 10));
+  const rows = ["Week,Store,Product,Units,Sales", ...weeks.flatMap((w, i) => [`${w},North,Loaf,${i < 52 ? 100 : 80},${i < 52 ? 200 : 160}`, `${w},South,Loaf,50,100`])];
+  await page.goto("/datasets");
+  await page.getByTestId("dataset-file").setInputFiles({ name: "questions.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n")) });
+  await page.getByTestId("dataset-name").fill(name);
+  await page.getByTestId("dataset-load").click();
+  await expect(page.getByTestId("total-sales")).toContainText("29K");
+  await page.getByTestId("dataset-ask").click();
+  await expect(page.getByRole("combobox", { name: "Ask about" }).locator("option:checked")).toHaveText(name);
+  await page.getByTestId("ask-input").fill("which store is losing sales");
+  await page.getByTestId("ask-submit").click();
+  const first = page.getByTestId("ask-result").locator("tbody tr").first();
+  await expect(first).toContainText("North");
+  await expect(first).toContainText("-20");
+  await expect(page.getByTestId("ask-sql")).toHaveCount(0);
+  await page.getByTestId("ask-input").fill("units in December");
+  await page.getByTestId("ask-submit").click();
+  await expect(page.getByTestId("ask-ignored")).toContainText("december");
+  await page.getByRole("combobox", { name: "Ask about" }).selectOption("");
+  await expect(page.getByTestId("ask-result")).toHaveCount(0);
+  await page.goto("/datasets");
+  await page.getByRole("combobox", { name: "Dataset" }).selectOption({ label: name });
+  await expect(page.getByTestId("total-sales")).toContainText("29K");
+  await page.getByTestId("dataset-remove").click();
+  await page.getByTestId("dataset-remove-yes").click();
+  await expect(page.getByText(name)).toHaveCount(0);
+});

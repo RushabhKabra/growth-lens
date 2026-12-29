@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pandas as pd
 import pytest
 
-from growthlens import anydata, anyview
+from growthlens import anydata, anyview, askfile
 
 
 @pytest.fixture(autouse=True)
@@ -421,3 +421,66 @@ def test_only_analysts_load_and_the_online_demo_never_does():
     from api import main
     for path in ("/api/datasets/look", "/api/datasets/add", "/api/datasets/remove", "/api/datasets/more/look", "/api/datasets/more", "/api/datasets/undo"):
         assert main.ROLE_NEEDED[path] == "analyst" and path in main.OFF_IN_PUBLIC_DEMO
+
+
+# ------------------------------------------------------------ questions in plain English
+
+def two_brands(tmp_path):
+    """Shop 1 sells less in the second year, Shop 2 more. ON is a region, and one brand is called Best."""
+    rows = [(d, f"Shop {s}", "ON" if s == 1 else "Quebec", b, f"{b} {kind}", 10, 10.0 * k * (0.9 if s == 1 and i >= 52 else 1.2 if i >= 52 else 1))
+            for i, d in enumerate(days("2024-01-06", 104, 7)) for s in (1, 2) for b, k in (("Oak & Rye", 3), ("Best", 1)) for kind in ("Rye Bread", "Buns")]
+    p = tmp_path / "two.csv"
+    pd.DataFrame(rows, columns=["Week Ending", "Store", "Region", "Brand", "Product", "Units", "Sales $"]).to_csv(p, index=False)
+    return add(p)["id"]
+
+
+def first(answer):
+    return list(answer["rows"][0].values())
+
+
+def test_questions_agree_with_the_datasets_page(tmp_path):
+    i = two_brands(tmp_path)
+    for measure in ("sales", "units", "price"):
+        for by in ("store", "brand", "product", "region"):
+            page = {r["name"]: r for r in anyview.view(i, measure, by)["breakdown"]}
+            said = askfile.ask(i, f"change in {'average price' if measure == 'price' else measure} by {by}")
+            assert len(said["rows"]) == len(page)
+            for r in said["rows"]:
+                assert r["change %"] == pytest.approx(100 * page[r[by]]["change"], abs=0.06)
+    assert askfile.ask(i, "total sales")["rows"][0]["sales ($)"] == pytest.approx(anyview.view(i, "sales")["totals"]["sales"]["value"], abs=0.01)
+    losing = askfile.ask(i, "which store is losing sales?")
+    assert (first(losing)[0], losing["rows"][0]["change %"], losing["ignored"]) == ("Shop 1", -10.0, [])
+    assert first(askfile.ask(i, "which store is growing"))[0] == "Shop 2"
+    assert askfile.ask(i, "share by brand")["rows"] == [{"brand": "Oak & Rye", "share (%)": 75.0}, {"brand": "Best", "share (%)": 25.0}]
+    assert {r["share (%)"] for r in askfile.ask(i, "share of Oak & Rye by store")["rows"]} == {75.0}
+
+
+def test_names_and_dates_in_a_question(tmp_path):
+    i = two_brands(tmp_path)
+    ask = lambda q, c=None: askfile.ask(i, q, c)
+    assert ask("sales in ON by brand")["context"]["filters"] == {"region": ["ON"]}
+    assert "filters" not in ask("sales growth on last year by brand")["context"]                 # the word 'on' isn't the region
+    assert ask("sales of rye bread by brand")["row_count"] == 2                                  # part of a name finds every product with it
+    assert ask("units in December")["ignored"] == ["december"] and ask("sales of muffins")["ignored"] == ["muffins"]
+    assert ask("units last 13 weeks")["rows"][0]["units"] == 13 * 8 * 10
+    assert ask("lowest 1 store by sales")["rows"][0]["store"] == "Shop 1"
+    a = ask("units by brand last 13 weeks")
+    b = ask("only Shop 1", a["context"])
+    assert b["follow_up"] and b["rows"][0]["units"] == 13 * 2 * 10
+    assert ask("every store", b["context"])["rows"] == a["rows"]
+
+
+def test_what_a_file_cannot_answer_is_said(tmp_path):
+    i = add(write(tmp_path, "Item,Price\nLoaf,2\nBun,1\n"))["id"]
+    assert first(askfile.ask(i, "which product is cheapest")) == ["Bun", 1.0]
+    for q in ("sales by product", "price by store", "price by month", "which product price rose", "forecast the price", "how many products", "hello there"):
+        with pytest.raises(anydata.CantRead):
+            askfile.ask(i, q)
+
+
+def test_context_from_the_browser_is_not_trusted(client, tmp_path):
+    i = two_brands(tmp_path)
+    bad = {"metric": "dollars; DROP", "dim": "period) --", "filters": {"brand": ["x' OR 1=1", 3], "d": ["y"]}, "time": {"kind": "year", "y": "2024 OR 1"}, "top": True}
+    r = client.post("/api/datasets/ask", json={"id": i, "question": "what about units", "context": bad})
+    assert r.status_code == 200 and r.json()["context"] == {"metric": "units"}
+    assert client.post("/api/datasets/ask", json={"id": "../x", "question": "total sales"}).status_code == 404
