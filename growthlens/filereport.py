@@ -32,7 +32,8 @@ def show(x: float | None, measure: str, currency: str, signed: bool = False) -> 
         return f"{c}{a:.2f}"
     for size, letter, digits in ((1e9, "B", 2), (1e6, "M", 2), (1e4, "K", 0)):
         if a >= size:
-            return f"{c}{a / (1e3 if letter == 'K' else size):,.{digits}f}{letter}"
+            n = f"{a / (1e3 if letter == 'K' else size):,.{1 if 1e4 <= a < 1e5 else digits}f}"
+            return f"{c}{n.removesuffix('.0')}{letter}"
     return f"{c}{a:,.0f}" if a >= 100 or a == int(a) else f"{c}{a:.2f}"
 
 

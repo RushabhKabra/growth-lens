@@ -57,7 +57,7 @@ test("a file it can't use is explained", async ({ page }) => {
 
 test("two years of weekly sales get a forecast, and a price doesn't", async ({ page }) => {
   const weeks = Array.from({ length: 104 }, (_, i) => new Date(Date.UTC(2024, 0, 6 + 7 * i)).toISOString().slice(0, 10));
-  const rows = ["Week,Product,Units,Sales", ...weeks.map((w, i) => `${w},Loaf,${100 + i},${(100 + i) * 2}`), ...weeks.slice(90).map((w) => `${w},Bun,5,10`)];
+  const rows = ["Week,Product,Units,Sales", ...weeks.map((w, i) => `${w},Loaf,${100 + i},${(100 + i) * 2}`), ...weeks.map((w, i) => `${w},Roll,${20 + (i % 3)},${40 + 2 * (i % 3)}`), ...weeks.slice(90).map((w) => `${w},Bun,5,10`)];
   await page.goto("/datasets");
   await page.getByTestId("dataset-file").setInputFiles({ name: "weeks.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n")) });
   await page.getByTestId("dataset-name").fill(`E2E made-up weeks ${Date.now()}`);
@@ -69,6 +69,19 @@ test("two years of weekly sales get a forecast, and a price doesn't", async ({ p
   await expect(page.getByTestId("dataset-forecast-chart").locator("path.recharts-line-curve").first()).toBeVisible();
   await expect(page.getByTestId("dataset-forecasts").locator("tr", { hasText: "Loaf" })).toContainText("%");
   await expect(page.getByTestId("dataset-forecasts").locator("tr", { hasText: "Bun" })).toContainText("there are 14");
+  const table = page.getByTestId("dataset-forecasts"), names = () => table.locator("tbody tr td:first-child").allInnerTexts();
+  expect(await names()).toEqual(["Loaf", "Roll", "Bun"]);
+  await table.getByRole("button", { name: "Forecast" }).click();
+  await table.getByRole("button", { name: "Forecast" }).click();
+  await expect(table.locator("th[aria-sort=ascending]")).toContainText("Forecast");
+  expect(await names()).toEqual(["Roll", "Loaf", "Bun"]);                                 // smallest first, no forecast last
+  await table.locator("tr", { hasText: "Bun" }).click();
+  await expect(page.getByTestId("row-forecast")).toHaveCount(0);
+  await table.locator("tr", { hasText: "Roll" }).press("Enter");
+  await expect(page.getByTestId("row-forecast")).toContainText("Roll: the next 13 weeks");
+  await expect(page.getByTestId("row-forecast-chart").locator("path.recharts-line-curve").first()).toBeVisible();
+  await page.getByRole("button", { name: "Close chart" }).click();
+  await expect(page.getByTestId("row-forecast")).toHaveCount(0);
   await page.getByLabel("Measure").selectOption("price");
   await expect(page.getByTestId("dataset-missing")).toContainText("not prices");
   await expect(page.getByTestId("dataset-forecast")).toHaveCount(0);
@@ -84,7 +97,7 @@ test("the Assistant answers questions about a loaded file", async ({ page }) => 
   await page.getByTestId("dataset-file").setInputFiles({ name: "questions.csv", mimeType: "text/csv", buffer: Buffer.from(rows.join("\n")) });
   await page.getByTestId("dataset-name").fill(name);
   await page.getByTestId("dataset-load").click();
-  await expect(page.getByTestId("total-sales")).toContainText("29K");
+  await expect(page.getByTestId("total-sales")).toContainText("29.1K");
   await page.getByTestId("dataset-ask").click();
   await expect(page.getByRole("combobox", { name: "Ask about" }).locator("option:checked")).toHaveText(name);
   await page.getByTestId("ask-input").fill("which store is losing sales");
@@ -100,7 +113,7 @@ test("the Assistant answers questions about a loaded file", async ({ page }) => 
   await expect(page.getByTestId("ask-result")).toHaveCount(0);
   await page.goto("/datasets");
   await page.getByRole("combobox", { name: "Dataset" }).selectOption({ label: name });
-  await expect(page.getByTestId("total-sales")).toContainText("29K");
+  await expect(page.getByTestId("total-sales")).toContainText("29.1K");
   await page.getByTestId("dataset-remove").click();
   await page.getByTestId("dataset-remove-yes").click();
   await expect(page.getByText(name)).toHaveCount(0);
