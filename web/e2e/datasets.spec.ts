@@ -63,6 +63,8 @@ test("two years of weekly sales get a forecast, and a price doesn't", async ({ p
   await page.getByTestId("dataset-name").fill(`E2E made-up weeks ${Date.now()}`);
   await page.getByTestId("dataset-load").click();
   await expect(page.getByTestId("dataset-forecast")).toContainText("Sales: the next 13 weeks");
+  const [report] = await Promise.all([page.waitForEvent("download"), page.getByTestId("dataset-report").click()]);
+  expect(report.suggestedFilename()).toMatch(/^e2e-made-up-weeks-.*-report-2025-12-27\.pdf$/);
   await expect(page.getByTestId("dataset-forecast-trust")).toContainText("13 past starting points");
   await expect(page.getByTestId("dataset-forecast-chart").locator("path.recharts-line-curve").first()).toBeVisible();
   await expect(page.getByTestId("dataset-forecasts").locator("tr", { hasText: "Loaf" })).toContainText("%");

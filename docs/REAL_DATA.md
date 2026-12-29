@@ -175,6 +175,9 @@ in the product's name). Choose which brands are yours, and it compares them with
 price changes on a year ago, and the same product in different shops. Brands are only compared in the same shop and the same kind of product:
 the file's own category, or else the kind of bread read from the product's name. It uses middle prices, with sale prices included.
 
+**Download report (PDF)** on **Your datasets** makes a short summary of the file: totals, what changed, what moved sales, the biggest gains and
+falls, and the forecast. It is made on your computer when you press it, and Growth Lens keeps no copy.
+
 **Assistant** can answer questions about a loaded file: choose the file at the top of the page, then ask "top 5 products last 13 weeks" or
 "which store is losing sales". Changes are measured over the same weeks as on **Your datasets**, so the two agree. Words it couldn't use are
 listed with the answer. These questions are always answered on your computer, also with `GL_NLQ_MODE=llm`. It can't forecast, count or answer

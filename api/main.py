@@ -15,7 +15,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from api import answers
@@ -34,6 +34,7 @@ from growthlens import (
     config,
     db,
     deck,
+    filereport,
     forecast,
     filecheck,
     loads,
@@ -942,6 +943,14 @@ def dataset_ask(body: AskFile, request: Request):
     out = askfile.ask(body.id, body.question, body.context)
     audit.log("question", actor(request), dataset=body.id, question=body.question[:200], follow_up=out["follow_up"], rows=out["row_count"])
     return out
+
+
+@app.get("/api/datasets/report")
+def dataset_report(id: str, request: Request):
+    """Made when asked for and not kept, so removing a dataset leaves no copy of its figures behind."""
+    body, name = filereport.pdf(id)
+    audit.log("report_built", actor(request), dataset=id, pdf=name)
+    return Response(body, media_type="application/pdf", headers={"content-disposition": f'attachment; filename="{name}"', "cache-control": "no-store"})
 
 
 @app.get("/api/datasets/view")
