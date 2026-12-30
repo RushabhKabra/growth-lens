@@ -7,6 +7,7 @@ Weeks missing or cut short in one of the two stretches are left out of both.
 from __future__ import annotations
 
 import functools
+import time
 from datetime import date, timedelta
 
 import duckdb
@@ -392,5 +393,9 @@ def _view(dataset_id: str, loaded_at: str, measure: str, by: str, only: str, val
 
 
 def view(dataset_id: str, measure: str = "", by: str = "", only: str = "", value: str = "") -> dict:
-    meta = anydata.meta_of(dataset_id)
-    return _view(dataset_id, meta["loaded_at"], measure, by, only, value)
+    ask = (measure, by, only, value)
+    try:
+        return _view(dataset_id, anydata.meta_of(dataset_id)["loaded_at"], *ask)
+    except duckdb.Error:                           # its files were swapped or removed mid-read: read what is there now
+        time.sleep(0.2)
+        return _view(dataset_id, anydata.meta_of(dataset_id)["loaded_at"], *ask)

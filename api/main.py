@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import os
 import time
 import urllib.parse
@@ -13,6 +14,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import duckdb
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -121,6 +123,17 @@ async def already_running(_request: Request, e: loads.AlreadyRunning):
 @app.exception_handler(anydata.CantRead)
 async def cant_read(_request: Request, e: anydata.CantRead):
     return JSONResponse({"detail": str(e)}, status_code=404 if "no such dataset" in str(e) else 400)
+
+
+@app.exception_handler(FileNotFoundError)
+@app.exception_handler(duckdb.IOException)
+async def dataset_gone(request: Request, e: Exception):
+    """A dataset removed while it was being read. Left unhandled, the server also drops the connection, and with it the
+    next request on it."""
+    if not request.url.path.startswith("/api/datasets") or (isinstance(e, duckdb.IOException) and "No files found" not in str(e)):
+        raise e
+    logging.getLogger("uvicorn.error").warning("Dataset files missing: %s", e)
+    return JSONResponse({"detail": "This dataset's files are no longer there. It may have just been removed"}, status_code=404)
 
 
 def cant_reach(e: shared.Unavailable) -> JSONResponse:
