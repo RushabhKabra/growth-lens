@@ -109,6 +109,17 @@ test("the Assistant answers questions about a loaded file", async ({ page }) => 
   await page.getByTestId("ask-input").fill("units in December");
   await page.getByTestId("ask-submit").click();
   await expect(page.getByTestId("ask-ignored")).toContainText("december");
+  await page.getByTestId("ask-input").fill("hello there");
+  await page.getByTestId("ask-submit").click();
+  const offers = page.getByTestId("ask-offers").getByRole("button");
+  await expect(offers).toHaveCount(4);
+  for (const q of await offers.allTextContents()) {            // each one it offers works
+    await page.getByTestId("ask-input").fill("hello there");
+    await page.getByTestId("ask-submit").click();
+    await page.getByTestId("ask-offers").getByRole("button", { name: q, exact: true }).click();
+    await expect(page.getByTestId("ask-offers")).toHaveCount(0);
+    await expect(page.getByTestId("ask-thread")).toContainText(q);
+  }
   await page.getByRole("combobox", { name: "Ask about" }).selectOption("");
   await expect(page.getByTestId("ask-result")).toHaveCount(0);
   await page.goto("/datasets");

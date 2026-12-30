@@ -131,3 +131,8 @@ def test_company_json_sets_assumptions_and_catches_typos(tmp_path):
     f.write_text(json.dumps({"name": "Acme", "assumptions": {"gross_margin": 0.42}}))
     r = subprocess.run([sys.executable, "-c", show], cwd=config.ROOT, env=env, text=True, capture_output=True)
     assert r.returncode == 1 and "gross_margin isn't a setting" in r.stderr
+
+
+def test_every_question_the_assistant_offers_works_here(runs):
+    for mode, r in runs.items():
+        assert len(r["offers"]) >= 5 and {q: s for q, s in r["offers"].items() if s != 200} == {}, mode

@@ -83,6 +83,21 @@ test("ask in plain English shows SQL and a result", async ({ page }) => {
   await shot(page, "ask-answered");
 });
 
+test("a question it can't answer offers ones it can, and choosing one answers it", async ({ page }) => {
+  await page.goto("/ask");
+  await page.getByTestId("ask-input").fill("profit = 0");
+  await page.getByTestId("ask-submit").click();
+  const offers = page.getByTestId("ask-offers").getByRole("button");
+  await expect(offers.first()).toBeVisible();
+  expect(await offers.count()).toBeGreaterThanOrEqual(3);
+  await page.getByTestId("ask-offers").getByRole("button", { name: "did our promotions make money" }).click();
+  await expect(page.getByTestId("ask-answer")).toContainText("trade spend");
+  await expect(page.getByTestId("ask-offers")).toHaveCount(0);
+  await expect(page.getByTestId("ask-sql")).toHaveCount(0);
+  await page.getByTestId("ask-page").click();
+  await expect(page).toHaveURL(/trade-spend/);
+});
+
 test("ask a follow-up that changes only what it mentions", async ({ page }) => {
   await page.goto("/ask");
   await page.getByTestId("ask-input").fill("share by brand in Quebec last 13 weeks");

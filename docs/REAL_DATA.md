@@ -180,7 +180,7 @@ falls, and the forecast. It is made on your computer when you press it, and Grow
 
 **Assistant** can answer questions about a loaded file: choose the file at the top of the page, then ask "top 5 products last 13 weeks" or
 "which store is losing sales". Changes are measured over the same weeks as on **Your datasets**, so the two agree. Words it couldn't use are
-listed with the answer. These questions are always answered on your computer, also with `GL_NLQ_MODE=llm`. It can't forecast, count or answer
+listed with the answer, and a question it can't answer gets a few it can. These questions are always answered on your computer, also with `GL_NLQ_MODE=llm`. It can't forecast, count or answer
 questions about promotions there.
 
 **What it doesn't do:** the promotion planner and the buyer deck still need the full setup above. A

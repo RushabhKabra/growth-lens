@@ -479,6 +479,14 @@ def test_what_a_file_cannot_answer_is_said(tmp_path):
             askfile.ask(i, q)
 
 
+def test_a_reply_it_does_not_understand_is_not_answered_with_the_last_answer(tmp_path):
+    i = two_brands(tmp_path)
+    last = askfile.ask(i, "units by brand")["context"]
+    with pytest.raises(anydata.CantRead, match="didn't understand"):
+        askfile.ask(i, "hello there", last)
+    assert askfile.ask(i, "every brand", last)["follow_up"]
+
+
 def test_context_from_the_browser_is_not_trusted(client, tmp_path):
     i = two_brands(tmp_path)
     bad = {"metric": "dollars; DROP", "dim": "period) --", "filters": {"brand": ["x' OR 1=1", 3], "d": ["y"]}, "time": {"kind": "year", "y": "2024 OR 1"}, "top": True}

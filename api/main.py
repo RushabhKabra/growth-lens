@@ -752,6 +752,9 @@ def ask(body: Ask, request: Request):
         raise HTTPException(400, f"Blocked: {e}")
     except nlq.Busy as e:
         raise HTTPException(429, str(e))
+    except nlq.NotUnderstood as e:
+        audit.log("question", actor(request), question=body.question[:200], understood=False)
+        return JSONResponse({"detail": e.message, "suggestions": e.suggestions}, status_code=422)
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception as e:  # bad SQL from a user edit

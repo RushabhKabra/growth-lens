@@ -101,9 +101,12 @@ def main(demo: Path, folder: Path, mode: str, out: Path) -> None:
         paths += [f"/api/assortment?banner={b}" for b in fx["banners"]]
         paths += [f"/api/pricing?brand={b}&segment={s}" for b, s in (x.split("|") for x in fx["our_segments"])]
         paths += [f"/api/quality/stream?banner={b}&region={r}" for b, r in (m.split(" - ") for m in fx["markets"][:2])]
-        for q in ("our sales by retailer", "Acme Gold sales in 2026", "acme snacks ltd share last 13 weeks"):
+        for q in ("our sales by retailer", "Acme Gold sales in 2026", "acme snacks ltd share last 13 weeks", "are we doing better or worse than the market", "how are Acme Gold sales in March 2026"):
             r = c.post("/api/ask", json={"question": q})
             got["get"][f"ask: {q}"] = [r.status_code, r.json()]
+        from growthlens import askpages, nlq
+        offered = [q for _k, q in askpages.catalogue(nlq._vocab())]
+        got["offers"] = {q: c.post("/api/ask", json={"question": q}).status_code for q in offered}
         for p in paths:
             r = c.get(p)
             got["get"][p] = [r.status_code, r.json() if "json" in r.headers["content-type"] else r.text]
