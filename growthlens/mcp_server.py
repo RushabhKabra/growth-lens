@@ -164,7 +164,7 @@ def store_detail(store: str) -> dict:
 @server.tool(annotations=READ)
 def ask(question: str) -> dict:
     """Ask a question in plain English, like the app's Assistant ('top 5 brands in Quebec last 13 weeks').
-    Returns the SQL it ran and the rows."""
+    Returns the answer in a sentence, the rows, and the SQL it ran or the page whose calculation it used."""
     return _call("ask", lambda: nlq.ask(question), question=question)
 
 

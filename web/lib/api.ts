@@ -30,7 +30,10 @@ export async function postJSON<T>(path: string, body?: unknown): Promise<T> {
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
+  if (!r.ok) {
+    const { detail, suggestions } = await r.json().catch(() => ({}));
+    throw Object.assign(new Error(detail ?? r.statusText), { status: r.status, suggestions });
+  }
   return r.json();
 }
 

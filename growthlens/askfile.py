@@ -26,13 +26,7 @@ SAY = {"sales": "sales", "units": "units", "price": "average price"}
 DAYS = {"day": 1, "days": 7, "week": 7, "month": 30.4, "quarter": 91.3, "year": 365}
 AGAINST = r"\b(?:vs|versus|than|against|compared (?:to|with)|on) (?:last year|the year before|(?:a )?year ago|a year earlier)\b"
 SPAN = re.compile(r"\b(?:last|latest|past|recent|this)\s+(\d{1,4})?\s*(day|week|month|quarter|year)s?\b")
-STOP = set("""a an the of in at on for by per each to and or with from as is are was were be been do does did has have had what which who whose where how when
-    much many me my our we us i it its this that these those show tell give list get can could you please there their them they
-    total totals overall all every any most more less highest best biggest largest greatest main leading top bottom sell sells sold selling seller sellers buy bought
-    sale value amount number money revenue compare compared comparison versus vs against last latest past recent previous ago earlier before year now just only about same
-    instead also plus add then make split break out up over time file data dataset fastest fast going change changed changes difference doing perform performing performance
-    go went come came trends worth made during since expensive cheap not
-    day days weeks months quarter quarters years""".split()) | {w for kws, _d in DIMS for w in kws}
+STOP = nlq.PLAIN_WORDS | {w for kws, _d in DIMS for w in kws}
 
 
 @functools.lru_cache(maxsize=16)
@@ -135,8 +129,8 @@ def parse(question: str, meta: dict, names: dict, follow_up: bool) -> tuple[dict
         ignored += [kw for kws, d in DIMS if d != dim and d not in found and (kw := next((k for k in kws if re.search(rf"\b{k}\b", text)), None))]
     if found:
         slots["filters"] = found
-    if follow_up:
-        slots["clear"] = [d for d in names if re.search(rf"\b(all|every|any) (?:the )?({'|'.join(WORDS[d])})\b", text)]
+    if follow_up and (every := [d for d in names if re.search(rf"\b(all|every|any) (?:the )?({'|'.join(WORDS[d])})\b", text)]):
+        slots["clear"] = every                                    # left out when empty: a reply with no parts wasn't understood
     return slots, ignored
 
 

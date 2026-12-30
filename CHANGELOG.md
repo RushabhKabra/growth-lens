@@ -2,6 +2,14 @@
 
 Dates 2026-12-19 to 2026-12-20. Synthetic demo data only.
 
+## 0.23.0: the Assistant answers harder questions (2026-12-29)
+- A question it can't answer now gets three to five questions it can, to click, in place of a red error. This works for loaded files too.
+- It understands months, quarters and date ranges, "excluding", "over $500K", two breakdowns at once, "Quebec vs Ontario", best and worst weeks, short names and small spelling mistakes.
+- It answers from the app's own pages: what promotions earned, trade spend, the forecast, alerts, distribution gaps, out-of-stocks, stores, brand switching, competitor prices, and us against the market. Each answer links to its page and uses the same calculation.
+- Every answer on company data starts with one plain sentence.
+- Fixed: words that change the meaning were dropped without a warning ("excluding Quebec" showed only Quebec, "March 2026" showed the whole year). They now count, or the question isn't answered.
+- Fixed: for a loaded file, a reply it didn't understand repeated the last answer.
+
 ## 0.22.0: datasets in the backup (2026-12-28)
 - `make backup` now includes everything on Your datasets: the data, the column corrections, the files added later and the choice of our brands. Before, they were left out.
 - The restore test opens every dataset and counts its rows. Backups made before this still restore.
