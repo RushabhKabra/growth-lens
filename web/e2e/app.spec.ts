@@ -385,3 +385,11 @@ test("the versions list shows the live one and asks why before going back", asyn
   await expect(page.getByText("Put aside in the data folder's held/: bad.csv")).toBeVisible();
   expect(asked).toEqual({ id: "older", note: "Wrong units" });
 });
+
+test("in a medium-width window every card on Data health is full width", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto("/quality");
+  await expect(page.getByTestId("versions")).toContainText("live");
+  const widths = await page.locator(".g3 > .card").evaluateAll((cards) => cards.map((c) => (c as HTMLElement).offsetWidth));
+  expect(Math.min(...widths)).toBeGreaterThan(600);
+});

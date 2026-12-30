@@ -3,6 +3,7 @@ import io
 import json
 from datetime import date, timedelta
 
+import duckdb
 import pandas as pd
 import pytest
 
@@ -511,3 +512,34 @@ def test_a_small_or_odd_file_still_gets_a_report(tmp_path, text):
 
 def test_how_the_report_writes_numbers():
     assert [filereport.show(x, "sales", "$") for x in (-0.001, 19_640, 20_000, 99_990, 123_456)] == ["$0", "$19.6K", "$20K", "$100K", "$123K"] and filereport.show(-1234567, "sales", "£") == "−£1.23M" and filereport.pct(-0.05) == "−5.0%"
+
+
+def test_a_dataset_deleted_while_reading_is_a_404(client, tmp_path):
+    p = tmp_path / "s.csv"
+    p.write_text("date,product,units\n" + "".join(f"2026-01-{d:02},Loaf,{d}\n" for d in range(1, 29)))
+    meta = add(p)
+    (anydata.root() / meta["id"] / "facts.parquet").unlink()
+    r = client.get("/api/datasets/view", params={"id": meta["id"]})
+    assert r.status_code == 404 and "no longer there" in r.json()["detail"]
+
+
+def test_a_dataset_swapped_while_reading_is_read_again(tmp_path, monkeypatch):
+    p = tmp_path / "s.csv"
+    p.write_text("date,product,units\n" + "".join(f"2026-01-{d:02},Loaf,{d}\n" for d in range(1, 29)))
+    meta, real, tries = add(p), anyview.View, []
+
+    def garbled_once(*a):
+        tries.append(a)
+        if len(tries) == 1:
+            raise duckdb.Error("don't know what type")
+        return real(*a)
+    monkeypatch.setattr(anyview, "View", garbled_once)
+    assert anyview.view(meta["id"])["measure"] == "units" and len(tries) == 2
+
+
+def test_a_dataset_deleted_while_listing_is_skipped(tmp_path, monkeypatch):
+    class Listed:
+        def glob(self, _):
+            return [tmp_path / "gone" / "meta.json"]
+    monkeypatch.setattr(anydata, "root", Listed)
+    assert anydata.saved() == []

@@ -21,7 +21,7 @@ import re
 import shutil
 import unicodedata
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date, datetime
 from pathlib import Path
 
@@ -794,7 +794,10 @@ def _repeats(con, dims: list[str], used: int) -> float | None:
 # ---------------------------------------------------------------- the saved ones
 
 def saved() -> list[dict]:
-    found = [json.loads(p.read_text()) for p in root().glob("*/meta.json") if not p.parent.name.startswith(".")]
+    found = []
+    for p in root().glob("[!.]*/meta.json"):
+        with suppress(FileNotFoundError):          # deleted by someone else since the folder was listed
+            found.append(json.loads(p.read_text()))
     return sorted(found, key=lambda m: m["loaded_at"], reverse=True)
 
 
